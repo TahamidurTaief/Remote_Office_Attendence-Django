@@ -1,5 +1,6 @@
 import json
-from datetime import date
+import uuid
+from datetime import date, timedelta
 from django.http import JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
@@ -10,9 +11,10 @@ import csv
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, DeleteView, View
 from django.contrib import messages
 from apps.attendance.sync_utils import parse_and_validate_client_time
-from django.db.models import Q, Prefetch
+from django.db.models import Q, Prefetch, Case, When, Value, F
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.db import transaction
+from apps.attendance.scoping import get_scoped_employee_queryset
 from apps.projects.scoping import (
     get_scoped_project_queryset,
     get_scoped_project_or_404,
@@ -237,6 +239,11 @@ class ProjectCreateView(AdminRequiredMixin, CreateView):
                 return self.handle_no_permission()
         return super().dispatch(request, *args, **kwargs)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
     def form_valid(self, form):
         form.instance.created_by = self.request.user
         response = super().form_valid(form)
@@ -298,6 +305,11 @@ class ProjectUpdateView(AdminRequiredMixin, UpdateView):
             return self.handle_no_permission()
         return super().dispatch(request, *args, **kwargs)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         from apps.employees.models import EmployeeProfile
@@ -305,8 +317,14 @@ class ProjectUpdateView(AdminRequiredMixin, UpdateView):
         from django.db.models import Count
         # Tasks list for the task management section
         context['tasks'] = self.object.tasks.select_related('responsible_person').order_by('order')
-        context['task_form'] = ProjectTaskForm()
-        context['employees'] = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+        context['task_form'] = ProjectTaskForm(user=self.request.user, project=self.object)
+        if getattr(self.request.user, 'is_superuser', False):
+            employees_qs = EmployeeProfile.objects.filter(is_active=True)
+        else:
+            employees_qs = get_scoped_employee_queryset(
+                self.request.user, permission_code='projects.edit', action='edit'
+            )
+        context['employees'] = employees_qs.order_by('full_name')
         context['templates'] = TaskTemplate.objects.annotate(items_count=Count('items')).order_by('name')
         return context
 
@@ -449,6 +467,17 @@ class ProjectTaskCreateView(AdminRequiredMixin, CreateView):
     form_class = ProjectTaskForm
     template_name = 'projects/task_form.html'
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        kwargs['project'] = get_scoped_project_or_404(
+            self.request.user,
+            pk=self.kwargs['project_id'],
+            codename='projects.edit',
+            action='edit'
+        )
+        return kwargs
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['project'] = get_scoped_project_or_404(
@@ -559,6 +588,12 @@ class ProjectTaskUpdateView(RoleRequiredMixin, UpdateView):
                 base_qs=super().get_queryset()
             )
         return super().get_object(queryset)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        kwargs['project'] = self.object.project
+        return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -710,6 +745,50 @@ class ProjectTaskReorderView(AdminRequiredMixin, View):
             return redirect('projects:global_task_list')
 
 
+def _parse_int_task_ids(request):
+    raw_ids = request.POST.getlist('task_ids')
+    if not raw_ids and request.POST.get('task_ids_csv'):
+        raw_ids = [x.strip() for x in request.POST.get('task_ids_csv').split(',') if x.strip()]
+    return [int(str(x).strip()) for x in raw_ids if str(x).strip().isdigit()]
+
+
+def _resolve_sync_uuid_retry(request, model_cls, project_id, success_message, success_url):
+    content_type = request.content_type or ''
+    if 'application/json' in content_type:
+        try:
+            data = json.loads(request.body)
+        except (json.JSONDecodeError, ValueError):
+            data = request.POST
+    else:
+        data = request.POST
+
+    sync_uuid = data.get('sync_uuid')
+    if not sync_uuid:
+        return None
+
+    project = get_scoped_project_or_404(
+        request.user,
+        pk=project_id,
+        codename='projects.edit',
+        action='edit'
+    )
+    is_ajax = 'application/json' in content_type or request.headers.get('x-requested-with') == 'XMLHttpRequest'
+    try:
+        parsed_uuid = uuid.UUID(str(sync_uuid))
+    except (ValueError, TypeError, AttributeError):
+        if is_ajax:
+            return JsonResponse({'error': 'Invalid sync_uuid.'}, status=400)
+        return HttpResponse('Invalid sync_uuid.', status=400)
+
+    existing = model_cls.objects.filter(sync_uuid=parsed_uuid, project=project).first()
+    if existing:
+        if is_ajax:
+            return JsonResponse({'success': True, 'id': existing.id})
+        messages.success(request, success_message)
+        return redirect(success_url)
+    return None
+
+
 class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
     required_permission = 'projects.edit'
     action_type = 'edit'
@@ -726,9 +805,7 @@ class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
                 action='edit',
                 select_for_update=True
             )
-            task_ids = request.POST.getlist('task_ids')
-            if not task_ids and request.POST.get('task_ids_csv'):
-                task_ids = [x.strip() for x in request.POST.get('task_ids_csv').split(',') if x.strip()]
+            task_ids = _parse_int_task_ids(request)
 
             new_status = (request.POST.get('new_status') or request.POST.get('status', '')).strip()
 
@@ -742,9 +819,29 @@ class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
                 return redirect('projects:project_detail', pk=pid)
 
             # Restrict update to tasks that belong to this project (prevents IDOR)
+            update_kwargs = {'status': new_status}
+            if new_status == 'Completed':
+                now_ts = timezone.now()
+                update_kwargs.update({
+                    'progress_percent': 100,
+                    'pending_progress_percent': None,
+                    'pending_employee_note': '',
+                    'completed_at': Case(
+                        When(completed_at__isnull=True, then=Value(now_ts)),
+                        default=F('completed_at'),
+                    ),
+                })
+            elif new_status == 'Not Started':
+                update_kwargs.update({
+                    'progress_percent': 0,
+                    'pending_progress_percent': None,
+                    'pending_employee_note': '',
+                })
+
             updated = ProjectTask.objects.filter(
                 pk__in=task_ids, project=project
-            ).select_for_update().update(status=new_status)
+            ).select_for_update().update(**update_kwargs)
+            project.recalculate_progress()
 
             messages.success(request, f'{updated} task(s) updated to "{valid_statuses[new_status]}".')
             return redirect('projects:project_detail', pk=pid)
@@ -766,9 +863,7 @@ class ProjectTaskBulkDeleteView(AdminRequiredMixin, View):
                 action='delete',
                 select_for_update=True
             )
-            task_ids = request.POST.getlist('task_ids')
-            if not task_ids and request.POST.get('task_ids_csv'):
-                task_ids = [x.strip() for x in request.POST.get('task_ids_csv').split(',') if x.strip()]
+            task_ids = _parse_int_task_ids(request)
 
             if not task_ids:
                 messages.error(request, 'No tasks selected for deletion.')
@@ -777,6 +872,7 @@ class ProjectTaskBulkDeleteView(AdminRequiredMixin, View):
             deleted_count, _ = ProjectTask.objects.filter(
                 pk__in=task_ids, project=project
             ).select_for_update().delete()
+            project.recalculate_progress()
 
             messages.success(request, f'Successfully deleted {deleted_count} task(s).')
             return redirect('projects:project_detail', pk=pid)
@@ -877,23 +973,15 @@ class DailyProgressLogCreateView(AdminRequiredMixin, CreateView):
         return context
 
     def post(self, request, *args, **kwargs):
-        content_type = request.content_type or ''
-        if 'application/json' in content_type:
-            try:
-                data = json.loads(request.body)
-            except (json.JSONDecodeError, ValueError):
-                data = request.POST
-        else:
-            data = request.POST
-
-        sync_uuid = data.get('sync_uuid')
-        if sync_uuid:
-            existing = DailyProgressLog.objects.filter(sync_uuid=sync_uuid).first()
-            if existing:
-                if 'application/json' in content_type or request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse({'success': True, 'id': existing.id})
-                messages.success(request, 'Daily progress log added successfully.')
-                return redirect(self.get_success_url())
+        retry_response = _resolve_sync_uuid_retry(
+            request,
+            DailyProgressLog,
+            self.kwargs['project_id'],
+            'Daily progress log added successfully.',
+            self.get_success_url(),
+        )
+        if retry_response is not None:
+            return retry_response
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
@@ -969,6 +1057,12 @@ class DailyProgressLogUpdateView(AdminRequiredMixin, UpdateView):
             )
         return super().get_object(queryset)
 
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        kwargs['project'] = self.object.project
+        return kwargs
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['project'] = self.object.project
@@ -1031,23 +1125,15 @@ class ManpowerDeploymentCreateView(AdminRequiredMixin, CreateView):
         return context
 
     def post(self, request, *args, **kwargs):
-        content_type = request.content_type or ''
-        if 'application/json' in content_type:
-            try:
-                data = json.loads(request.body)
-            except (json.JSONDecodeError, ValueError):
-                data = request.POST
-        else:
-            data = request.POST
-
-        sync_uuid = data.get('sync_uuid')
-        if sync_uuid:
-            existing = ManpowerDeployment.objects.filter(sync_uuid=sync_uuid).first()
-            if existing:
-                if 'application/json' in content_type or request.headers.get('x-requested-with') == 'XMLHttpRequest':
-                    return JsonResponse({'success': True, 'id': existing.id})
-                messages.success(request, 'Manpower requirement added successfully.')
-                return redirect(self.get_success_url())
+        retry_response = _resolve_sync_uuid_retry(
+            request,
+            ManpowerDeployment,
+            self.kwargs['project_id'],
+            'Manpower requirement added successfully.',
+            self.get_success_url(),
+        )
+        if retry_response is not None:
+            return retry_response
         return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
@@ -1118,6 +1204,12 @@ class ManpowerDeploymentUpdateView(AdminRequiredMixin, UpdateView):
                 select_for_update=True
             )
         return super().get_object(queryset)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        kwargs['project'] = self.object.project
+        return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -1236,6 +1328,12 @@ class ProjectMaterialUpdateView(AdminRequiredMixin, UpdateView):
                 select_for_update=True
             )
         return super().get_object(queryset)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        kwargs['project'] = self.object.project
+        return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -2473,11 +2571,6 @@ class ProjectGanttView(RoleRequiredMixin, View):
     3. Multi-Zone / Activity Schedule Matrix View
     """
 
-    def handle_no_permission(self):
-        if self.request.user.is_authenticated:
-            return redirect('/staff/home/')
-        return super().handle_no_permission()
-
     def get(self, request, pk):
         from django.db.models import Prefetch
         import json
@@ -2669,19 +2762,25 @@ class ProjectGanttView(RoleRequiredMixin, View):
         zone_rows = zone_ref['zone_rows']
         project_milestones = zone_ref['project_milestones']
 
+        gantt_payload = {
+            'allTasks': gantt_tasks,
+            'rulerMonths': ruler_months,
+            'monthlySchedule': monthly_data['tasks'],
+            'monthlySlots': monthly_data['slots'],
+            'monthlyMonths': monthly_data['months'],
+            'monthlyPhases': monthly_data['phases'],
+            'plannerDays': planner_days,
+            'plannerTasks': planner_tasks,
+            'zoneStages': zone_stages,
+            'zoneRows': zone_rows,
+            'projectMilestones': project_milestones,
+            'todayPct': today_pct,
+            'totalDays': total_days,
+        }
         context = {
             'project': project,
+            'gantt_payload': gantt_payload,
             'gantt_tasks_json': json.dumps(gantt_tasks),
-            'ruler_months_json': json.dumps(ruler_months),
-            'monthly_schedule_json': json.dumps(monthly_data['tasks']),
-            'monthly_slots_json': json.dumps(monthly_data['slots']),
-            'monthly_months_json': json.dumps(monthly_data['months']),
-            'monthly_phases_json': json.dumps(monthly_data['phases']),
-            'planner_days_json': json.dumps(planner_days),
-            'planner_tasks_json': json.dumps(planner_tasks),
-            'zone_stages_json': json.dumps(zone_stages),
-            'zone_rows_json': json.dumps(zone_rows),
-            'project_milestones_json': json.dumps(project_milestones),
             'chart_start': chart_start,
             'chart_end': chart_end,
             'today': today,

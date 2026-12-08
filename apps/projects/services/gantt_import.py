@@ -1295,10 +1295,25 @@ def check_gantt_import_permission(user: Any, project: Project) -> bool:
     if user.is_superuser or getattr(user, 'role', '') in ['admin', 'system_owner', 'super_admin']:
         return True
 
-    # Check permission engine
+    # Check permission engine (explicit revocation overrides role membership)
     from apps.accounts.engine import PermissionEngine
-    edit_perm = PermissionEngine.evaluate(user, 'projects.edit', branch=project.branch).allowed
-    add_perm = PermissionEngine.evaluate(user, 'projects.add', branch=project.branch).allowed
+    edit_res = PermissionEngine.evaluate(user, 'projects.edit', action_type='update', branch=project.branch)
+    add_res = PermissionEngine.evaluate(user, 'projects.add', action_type='create', branch=project.branch)
+    if (
+        (
+            (not edit_res.allowed and 'explicitly revoked' in edit_res.reason)
+            or (not add_res.allowed and 'explicitly revoked' in add_res.reason)
+        )
+        and not (edit_res.allowed or add_res.allowed)
+    ):
+        return False
+    if (
+        (not edit_res.allowed and 'blocked from system access' in edit_res.reason)
+        or (not add_res.allowed and 'blocked from system access' in add_res.reason)
+    ):
+        return False
+    edit_perm = edit_res.allowed
+    add_perm = add_res.allowed
     can_modify = edit_perm or add_perm
 
     # Project relationship

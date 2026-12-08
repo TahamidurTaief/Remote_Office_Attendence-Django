@@ -418,3 +418,158 @@ class ProjectCottonUITests(TestCase):
         csv_text = resp.content.decode("utf-8")
         self.assertIn("'=CMD('calc')", csv_text)
         self.assertIn("'+SUM(A1:A2)", csv_text)
+
+    def test_revoked_pm_blocked_across_scoping_and_gantt_import(self):
+        from apps.accounts.models import Module, Action, Permission, UserPermissionOverride
+        from apps.projects.scoping import get_scoped_project_queryset
+        from apps.projects.services.gantt_import import check_gantt_import_permission
+
+        mod, _ = Module.objects.get_or_create(code="projects", defaults={"name": "Projects"})
+        act_view, _ = Action.objects.get_or_create(code="view", defaults={"name": "View"})
+        act_edit, _ = Action.objects.get_or_create(code="edit", defaults={"name": "Edit"})
+        perm_view, _ = Permission.objects.get_or_create(
+            codename="projects.view",
+            defaults={"module": mod, "action": act_view, "name": "View Projects"},
+        )
+        perm_edit, _ = Permission.objects.get_or_create(
+            codename="projects.edit",
+            defaults={"module": mod, "action": act_edit, "name": "Edit Projects"},
+        )
+        UserPermissionOverride.objects.create(
+            user=self.staff, permission=perm_view, is_granted=False
+        )
+        UserPermissionOverride.objects.create(
+            user=self.staff, permission=perm_edit, is_granted=False
+        )
+        self.project.project_managers.add(self.emp2)
+
+        qs = get_scoped_project_queryset(self.staff, codename="projects.view", action="view")
+        self.assertFalse(qs.filter(pk=self.project.pk).exists())
+
+        self.assertFalse(check_gantt_import_permission(self.staff, self.project))
+
+    def test_bulk_status_completed_and_last_task_delete_progress_sync(self):
+        self._login(self.admin)
+        self.task1.points = 10
+        self.task1.save()
+        self.task2.points = 10
+        self.task2.save()
+
+        bulk_status_url = reverse("projects:project_task_bulk_status", kwargs={"project_id": self.project.pk})
+        resp = self.client.post(bulk_status_url, {
+            "task_ids": [self.task1.pk, self.task2.pk],
+            "new_status": "Completed",
+        })
+        self.assertEqual(resp.status_code, 302)
+        self.task1.refresh_from_db()
+        self.project.refresh_from_db()
+        self.assertEqual(self.task1.progress_percent, 100)
+        self.assertIsNotNone(self.task1.completed_at)
+        self.assertEqual(self.project.progress_percent, 100)
+
+        bulk_delete_url = reverse("projects:project_task_bulk_delete", kwargs={"project_id": self.project.pk})
+        resp_del = self.client.post(bulk_delete_url, {
+            "task_ids": [self.task1.pk, self.task2.pk],
+        })
+        self.assertEqual(resp_del.status_code, 302)
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.progress_percent, 0)
+
+        # Valid zero-point task must preserve existing project progress
+        Project.objects.filter(pk=self.project.pk).update(progress_percent=50)
+        self.project.refresh_from_db()
+        ProjectTask.objects.create(project=self.project, order=1, activity="Zero point milestone", points=0)
+        self.project.recalculate_progress()
+        self.project.refresh_from_db()
+        self.assertEqual(self.project.progress_percent, 50)
+
+    def test_gantt_escapes_script_injection_and_unicode_via_json_script(self):
+        import re
+        self._login(self.admin)
+        malicious = '</script><script>alert(1)</script> "quotes" & প্রকল্প'
+        ProjectTask.objects.create(
+            project=self.project,
+            order=99,
+            activity=malicious,
+            planned_start=date(2026, 3, 1),
+            planned_finish=date(2026, 3, 5),
+        )
+        gantt_url = reverse("projects:project_gantt", kwargs={"pk": self.project.pk})
+        resp = self.client.get(gantt_url)
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertNotIn("</script><script>alert(1)</script>", html)
+        match = re.search(r'<script id="gantt-payload-data" type="application/json">(.*?)</script>', html, re.S)
+        self.assertIsNotNone(match)
+        payload = json.loads(match.group(1))
+        activities = [t.get("activity", "") for t in payload.get("allTasks", [])]
+        self.assertIn(malicious, activities)
+
+    def test_sync_uuid_validation_and_timedelta_template_shift(self):
+        import uuid
+        from apps.projects.models import DailyProgressLog, TaskTemplate, TaskTemplateItem
+
+        self._login(self.admin)
+        log_url = reverse("projects:progress_log_add", kwargs={"project_id": self.project.pk})
+        bad_resp = self.client.post(
+            log_url,
+            data=json.dumps({"sync_uuid": "not-a-uuid"}),
+            content_type="application/json",
+        )
+        self.assertEqual(bad_resp.status_code, 400)
+
+        other_uuid = uuid.uuid4()
+        other_log = DailyProgressLog.objects.create(
+            project=self.other_project,
+            date=date(2026, 3, 2),
+            planned_work="Other planned",
+            completed_work="Other completed",
+            supervisor_name="Sup",
+            sync_uuid=other_uuid,
+        )
+        cross_resp = self.client.post(
+            log_url,
+            data=json.dumps({"sync_uuid": str(other_uuid)}),
+            content_type="application/json",
+        )
+        # Must not return other_project's log id as a success retry
+        self.assertNotContains(cross_resp, f'"id": {other_log.id}', status_code=cross_resp.status_code)
+
+        tpl = TaskTemplate.objects.create(name="2-Day Template")
+        TaskTemplateItem.objects.create(template=tpl, order=1, activity="T1", default_duration_days=2)
+        apply_url = reverse("projects:project_apply_template", kwargs={"project_id": self.project.pk})
+        apply_resp = self.client.post(apply_url, {
+            "template_id": tpl.pk,
+            "start_date": "2026-01-01",
+        })
+        self.assertEqual(apply_resp.status_code, 302)
+        created = ProjectTask.objects.filter(project=self.project, activity="T1").first()
+        self.assertIsNotNone(created)
+        self.assertEqual(created.planned_start, date(2026, 1, 1))
+        self.assertEqual(created.planned_finish, date(2026, 1, 2))
+
+    def test_material_over_delivery_warning_rendered(self):
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        from apps.projects.forms import ProjectMaterialForm
+
+        form = ProjectMaterialForm(data={
+            "material_name": "Copper Pipe",
+            "unit": "meter",
+            "required_qty": "10.00",
+            "received_qty": "15.00",
+            "remarks": "Buffer stock",
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertTrue(bool(form.over_delivery_warning))
+
+        rf = RequestFactory()
+        req = rf.get("/")
+        req.user = self.admin
+        html = render_to_string(
+            "projects/material_form.html",
+            {"form": form, "project": self.project},
+            request=req,
+        )
+        self.assertIn(form.over_delivery_warning, html)
+

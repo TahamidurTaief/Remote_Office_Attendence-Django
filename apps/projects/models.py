@@ -144,7 +144,10 @@ class Project(models.Model):
         weighted = agg['weighted']
 
         if total_pts == 0:
-            return  # nothing to update if no tasks or all zero points
+            if not self.tasks.exists():
+                Project.objects.filter(pk=self.pk).update(progress_percent=0)
+                self.progress_percent = 0
+            return  # preserve valid zero-point-task progress
 
         progress = round((weighted / total_pts))
         Project.objects.filter(pk=self.pk).update(progress_percent=progress)

@@ -58,13 +58,17 @@ class ProjectForm(forms.ModelForm):
             'branch': forms.Select(attrs={'class': SELECT_INPUT}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
         from apps.employees.models import EmployeeProfile
-        from django.db.models import Q
-        active_employees = EmployeeProfile.objects.filter(is_active=True)
-        active_managers = EmployeeProfile.objects.filter(
-            is_active=True,
+        if user is not None and not getattr(user, 'is_superuser', False):
+            from apps.attendance.scoping import get_scoped_employee_queryset
+            perm_code = 'projects.edit' if (self.instance and self.instance.pk) else 'projects.add'
+            perm_action = 'edit' if (self.instance and self.instance.pk) else 'add'
+            active_employees = get_scoped_employee_queryset(user, permission_code=perm_code, action=perm_action)
+        else:
+            active_employees = EmployeeProfile.objects.filter(is_active=True)
+        active_managers = active_employees.filter(
             is_project_manager=True
         )
         self.fields['project_managers'].queryset = active_managers
@@ -154,8 +158,36 @@ class ProjectTaskForm(forms.ModelForm):
             'assignment_attachment': forms.ClearableFileInput(attrs={'class': TEXT_INPUT}),
         }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, user=None, project=None, **kwargs):
         super().__init__(*args, **kwargs)
+        from apps.employees.models import EmployeeProfile
+        from django.db.models import Q
+        proj = project or getattr(self.instance, 'project', None)
+        if proj is not None:
+            team_qs = EmployeeProfile.objects.filter(
+                Q(is_active=True) & (
+                    Q(managed_projects=proj) |
+                    Q(site_engineer_projects=proj) |
+                    Q(member_projects=proj)
+                )
+            ).distinct().order_by('full_name')
+            if team_qs.exists():
+                self.fields['responsible_person'].queryset = team_qs
+            elif user is not None and not getattr(user, 'is_superuser', False):
+                from apps.attendance.scoping import get_scoped_employee_queryset
+                self.fields['responsible_person'].queryset = get_scoped_employee_queryset(
+                    user, permission_code='projects.edit', action='edit'
+                ).order_by('full_name')
+            else:
+                self.fields['responsible_person'].queryset = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+        elif user is not None and not getattr(user, 'is_superuser', False):
+            from apps.attendance.scoping import get_scoped_employee_queryset
+            self.fields['responsible_person'].queryset = get_scoped_employee_queryset(
+                user, permission_code='projects.edit', action='edit'
+            ).order_by('full_name')
+        else:
+            self.fields['responsible_person'].queryset = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+
         self.fields['points'].required = False
         self.fields['employee_note'].required = False
         self.fields['baseline_start'].required = False

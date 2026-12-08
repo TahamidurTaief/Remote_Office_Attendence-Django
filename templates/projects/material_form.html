@@ -27,6 +27,12 @@
             </div>
             {% endif %}
 
+            {% if form.over_delivery_warning %}
+            <div class="rounded-lg p-3 border border-amber-200 bg-amber-50 text-amber-800 text-xs font-medium" role="status">
+                {{ form.over_delivery_warning }}
+            </div>
+            {% endif %}
+
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
                 <div class="sm:col-span-4">
                     <label for="{{ form.material_name.id_for_label }}" class="ft-label">Material Name *</label>

@@ -249,26 +249,29 @@
 
 </c-page-container>
 
+{{ gantt_payload|json_script:"gantt-payload-data" }}
 <script>
 function ganttChart() {
+    const payloadEl = document.getElementById('gantt-payload-data');
+    const payload = payloadEl ? JSON.parse(payloadEl.textContent) : {};
     return {
         activeViewMode: 'monthly',
         highlightPeriod: 1,
-        allTasks: {{ gantt_tasks_json|safe|default:"[]" }},
-        rulerMonths: {{ ruler_months_json|safe|default:"[]" }},
-        monthlySchedule: {{ monthly_schedule_json|safe|default:"[]" }},
-        monthlySlots: {{ monthly_slots_json|safe|default:"[]" }},
-        monthlyMonths: {{ monthly_months_json|safe|default:"[]" }},
-        monthlyPhases: {{ monthly_phases_json|safe|default:"[]" }},
+        allTasks: payload.allTasks || [],
+        rulerMonths: payload.rulerMonths || [],
+        monthlySchedule: payload.monthlySchedule || [],
+        monthlySlots: payload.monthlySlots || [],
+        monthlyMonths: payload.monthlyMonths || [],
+        monthlyPhases: payload.monthlyPhases || [],
         activeMonthlyPhase: 'all',
-        todayPct: {{ today_pct|default:"null" }},
-        totalDays: {{ total_days|default:0 }},
+        todayPct: payload.todayPct ?? null,
+        totalDays: payload.totalDays ?? 0,
         activeFilter: 'all',
-        plannerDays: {{ planner_days_json|safe|default:"[]" }},
-        plannerTasks: {{ planner_tasks_json|safe|default:"[]" }},
-        zoneStages: {{ zone_stages_json|safe|default:"[]" }},
-        zoneRows: {{ zone_rows_json|safe|default:"[]" }},
-        projectMilestones: {{ project_milestones_json|safe|default:"[]" }},
+        plannerDays: payload.plannerDays || [],
+        plannerTasks: payload.plannerTasks || [],
+        zoneStages: payload.zoneStages || [],
+        zoneRows: payload.zoneRows || [],
+        projectMilestones: payload.projectMilestones || [],
 
         init() {
             this.$nextTick(() => {

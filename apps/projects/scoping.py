@@ -171,6 +171,13 @@ def get_scoped_project_queryset(user, codename='projects.view', action='view', b
     q_filter = Q()
 
     eval_res = PermissionEngine.evaluate(user, codename, action_type=perm_action)
+    if not eval_res.allowed and (
+        'explicitly revoked' in eval_res.reason
+        or 'blocked from system access' in eval_res.reason
+        or 'Read-Only' in eval_res.reason
+    ):
+        return base_qs.none()
+
     if eval_res.allowed:
         scope = eval_res.data_scope
         if scope in (DataScope.GLOBAL, DataScope.COMPANY):
@@ -275,6 +282,13 @@ def get_scoped_project_task_queryset(user, action='view', base_qs=None):
         perm_action = 'update'
 
     eval_res = PermissionEngine.evaluate(user, perm_code, action_type=perm_action)
+    if not eval_res.allowed and (
+        'explicitly revoked' in eval_res.reason
+        or 'blocked from system access' in eval_res.reason
+        or 'Read-Only' in eval_res.reason
+    ):
+        return base_qs.none()
+
     if eval_res.allowed:
         scope = eval_res.data_scope
         if scope in (DataScope.GLOBAL, DataScope.COMPANY):
