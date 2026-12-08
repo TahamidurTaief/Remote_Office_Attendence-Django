@@ -397,7 +397,7 @@ class GanttImportViewTests(TestCase):
         )
 
         # Admin user (permitted)
-        self.admin_user = User.objects.create_user(
+        self.admin_user = User.objects.create_superuser(
             email="admin_view@example.com",
             phone="+8801700888001",
             password="testpassword123",
@@ -424,7 +424,7 @@ class GanttImportViewTests(TestCase):
         self.project.project_members.add(self.staff_profile)
 
         # Another admin user for cross-user isolation test
-        self.other_admin = User.objects.create_user(
+        self.other_admin = User.objects.create_superuser(
             email="other_admin@example.com",
             phone="+8801700888003",
             password="testpassword123",

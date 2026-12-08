@@ -854,6 +854,15 @@ def process_overtime(request, pk):
             return JsonResponse({'success': False, 'error': 'Invalid action.'}, status=400)
 
         ot_req = get_object_or_404(OvertimeRequest, pk=pk)
+        is_manager, is_hr = check_approval_permissions(request.user, ot_req.employee)
+        if not (is_manager or is_hr):
+            if request.headers.get('hx-request'):
+                from django.http import HttpResponseForbidden
+                return HttpResponseForbidden('You do not have permission to process this overtime request.')
+            return JsonResponse({'success': False, 'error': 'Permission denied.'}, status=403)
+        if not request.user.is_superuser and ot_req.employee.user_id == request.user.id:
+            return JsonResponse({'success': False, 'error': 'You cannot approve or reject your own overtime request.'}, status=403)
+
         wf_instance = ot_req.workflow_instance
 
         if wf_instance and not wf_instance.completed_at:
@@ -1255,15 +1264,27 @@ def employee_timeline(request):
         from django.http import HttpResponseForbidden
         from django.template.loader import render_to_string
         return HttpResponseForbidden(render_to_string('cotton/permission_denied_hx.html', {'message': 'You do not have permission to view the timeline.'}, request=request))
-    is_manager = request.user.is_superuser or eval_res.scope in ('global', 'branch', 'department', 'team')
+    is_manager = request.user.is_superuser or (eval_res.allowed and eval_res.scope in ('global', 'branch', 'department', 'team'))
     is_staff = True
         
     selected_employee = None
     if is_manager:
         emp_id = request.GET.get('employee_id')
         if emp_id:
-            from apps.employees.models import EmployeeProfile
-            selected_employee = get_object_or_404(EmployeeProfile, pk=emp_id)
+            from apps.attendance.scoping import get_scoped_employee_or_404
+            from django.core.exceptions import PermissionDenied
+            try:
+                selected_employee = get_scoped_employee_or_404(
+                    request.user, emp_id, permission_code='attendance.view', action='view'
+                )
+            except PermissionDenied:
+                from django.http import HttpResponseForbidden
+                from django.template.loader import render_to_string
+                return HttpResponseForbidden(render_to_string(
+                    'cotton/permission_denied_hx.html',
+                    {'message': 'You do not have permission to view this employee timeline.'},
+                    request=request
+                ))
             
     if not selected_employee:
         selected_employee = get_employee(request.user)

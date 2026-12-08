@@ -30,17 +30,11 @@ from apps.accounts.mixins import AdminRequiredMixin as BaseAdminRequiredMixin, R
 
 
 class AdminRequiredMixin(BaseAdminRequiredMixin):
-    def handle_no_permission(self):
-        if not self.request.user.is_authenticated:
-            return super().handle_no_permission()
-        return redirect('/staff/home/')
+    pass
 
 
 class RoleRequiredMixin(BaseRoleRequiredMixin):
-    def handle_no_permission(self):
-        if not self.request.user.is_authenticated:
-            return super().handle_no_permission()
-        return redirect('/staff/home/')
+    pass
 
 from apps.accounts.engine import PermissionEngine
 from apps.branches.models import Branch
@@ -150,38 +144,47 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
     def get_context_data(self, **kwargs):
         from django.db.models import Count
         context = super().get_context_data(**kwargs)
-        tasks_qs = self.object.tasks.select_related('responsible_person').all().order_by('order')
-
-        # G8 fix: single aggregation query for all status counts
-        from django.db.models import Q as Q_
-        status_counts = self.object.tasks.aggregate(
-            all_count=Count('id'),
-            not_started_count=Count('id', filter=Q_(status='Not Started')),
-            in_progress_count=Count('id', filter=Q_(status='In Progress')),
-            delayed_count=Count('id', filter=Q_(status='Delayed')),
-            completed_count=Count('id', filter=Q_(status='Completed')),
+        all_tasks = list(
+            self.object.tasks.select_related('responsible_person').all().order_by('order')
         )
-        context['all_count'] = status_counts['all_count']
-        context['not_started_count'] = status_counts['not_started_count']
-        context['in_progress_count'] = status_counts['in_progress_count']
-        context['delayed_count'] = status_counts['delayed_count']
-        context['completed_count'] = status_counts['completed_count']
+
+        # Compute status counts, member filter options, and task IDs from a single evaluated list
+        not_started_count = 0
+        in_progress_count = 0
+        delayed_count = 0
+        completed_count = 0
+        members_by_id = {}
+        task_ids = []
+        for t in all_tasks:
+            task_ids.append(t.id)
+            if t.status == 'Not Started':
+                not_started_count += 1
+            elif t.status == 'In Progress':
+                in_progress_count += 1
+            elif t.status == 'Delayed':
+                delayed_count += 1
+            elif t.status == 'Completed':
+                completed_count += 1
+            if t.responsible_person_id and t.responsible_person_id not in members_by_id:
+                members_by_id[t.responsible_person_id] = t.responsible_person
+
+        context['all_count'] = len(all_tasks)
+        context['not_started_count'] = not_started_count
+        context['in_progress_count'] = in_progress_count
+        context['delayed_count'] = delayed_count
+        context['completed_count'] = completed_count
 
         member_id = self.request.GET.get('member')
-        if member_id:
-            try:
-                tasks_qs = tasks_qs.filter(responsible_person_id=int(member_id))
-            except ValueError:
-                pass
-        context['tasks'] = tasks_qs
+        selected_member_id = int(member_id) if member_id and member_id.isdigit() else None
+        if selected_member_id is not None:
+            context['tasks'] = [t for t in all_tasks if t.responsible_person_id == selected_member_id]
+        else:
+            context['tasks'] = all_tasks
 
-        # Get all distinct responsible persons assigned to tasks in this project
-        project_members = EmployeeProfile.objects.filter(assigned_tasks__project=self.object).distinct().order_by('full_name')
-        context['project_members'] = project_members
-        context['selected_member_id'] = int(member_id) if member_id and member_id.isdigit() else None
+        context['project_members'] = sorted(members_by_id.values(), key=lambda e: e.full_name or '')
+        context['selected_member_id'] = selected_member_id
 
         context['templates'] = TaskTemplate.objects.annotate(items_count=Count('items')).order_by('name')
-        # #17 — removed redundant 'project' from select_related (already available via self.object)
         context['progress_logs'] = self.object.progress_logs.select_related('logged_by').all().order_by('-date', '-created_at')
         context['log_form'] = DailyProgressLogForm(initial={'date': date.today()})
         context['manpower_logs'] = self.object.manpower_logs.all().order_by('-date', 'trade')
@@ -189,21 +192,22 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         context['materials'] = self.object.materials.all().order_by('material_name')
         context['material_form'] = ProjectMaterialForm()
 
-        # Get or create sign off from select_related cache if available
         try:
             sign_off = self.object.sign_off
         except ProjectSignOff.DoesNotExist:
             sign_off = ProjectSignOff.objects.create(project=self.object)
         context['sign_off'] = sign_off
 
-        from django.contrib.contenttypes.models import ContentType
-        from apps.notifications.models import ActivityLog
-        task_ids = self.object.tasks.values_list('id', flat=True)
-        ct_task = ContentType.objects.get_for_model(ProjectTask)
-        context['activities'] = ActivityLog.objects.filter(
-            target_content_type=ct_task,
-            target_object_id__in=task_ids
-        ).select_related('actor', 'actor__employee_profile').order_by('-created_at')[:20]
+        if task_ids:
+            from django.contrib.contenttypes.models import ContentType
+            from apps.notifications.models import ActivityLog
+            ct_task = ContentType.objects.get_for_model(ProjectTask)
+            context['activities'] = ActivityLog.objects.filter(
+                target_content_type=ct_task,
+                target_object_id__in=task_ids
+            ).select_related('actor', 'actor__employee_profile').prefetch_related('target').order_by('-created_at')[:20]
+        else:
+            context['activities'] = []
 
         return context
 
@@ -564,6 +568,7 @@ class ProjectTaskUpdateView(RoleRequiredMixin, UpdateView):
     def post(self, request, *args, **kwargs):
         with transaction.atomic():
             self.object = self.get_object()
+            self._old_responsible_person_id = self.object.responsible_person_id
             attachments = request.FILES.getlist('assignment_attachments')
             from django.core.exceptions import ValidationError
             from apps.projects.models import validate_task_attachment
@@ -577,8 +582,7 @@ class ProjectTaskUpdateView(RoleRequiredMixin, UpdateView):
             return super().post(request, *args, **kwargs)
 
     def form_valid(self, form):
-        old_task = ProjectTask.objects.get(pk=self.get_object().pk)
-        old_resp = old_task.responsible_person
+        old_resp_id = getattr(self, '_old_responsible_person_id', None)
         response = super().form_valid(form)
 
         new_task = self.object
@@ -595,7 +599,7 @@ class ProjectTaskUpdateView(RoleRequiredMixin, UpdateView):
                     attachment_type='assignment'
                 )
 
-        if new_task.responsible_person and new_task.responsible_person != old_resp:
+        if new_task.responsible_person and new_task.responsible_person_id != old_resp_id:
             if new_task.responsible_person.user:
                 from apps.notifications.dispatch import log_activity
                 subject = f"Task Assigned: {new_task.activity}"
@@ -1648,7 +1652,8 @@ class ProjectTypeListView(AdminRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        queryset = super().get_queryset()
+        from django.db.models import Count
+        queryset = super().get_queryset().annotate(projects_count=Count('projects'))
         search_query = self.request.GET.get('search', '')
         if search_query:
             queryset = queryset.filter(name__icontains=search_query)
@@ -1720,6 +1725,16 @@ class ProjectTypeDeleteView(AdminRequiredMixin, DeleteView):
         return super().post(request, *args, **kwargs)
 
 
+def _sanitize_csv_cell(value):
+    """Neutralize CSV/Excel formula injection on exported string cells."""
+    if value is None:
+        return ''
+    s = str(value)
+    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + s
+    return s
+
+
 class ExportProjectTasksCSVView(AdminRequiredMixin, View):
     required_permission = 'projects.export'
     action_type = 'export'
@@ -1739,12 +1754,13 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
         tasks = project.tasks.select_related('responsible_person').all().order_by('order')
 
         # Support selective export via task_ids
-        task_ids = request.POST.getlist('task_ids') or request.GET.getlist('task_ids')
-        if not task_ids and request.GET.get('task_ids'):
-            task_ids = [x.strip() for x in request.GET.get('task_ids').split(',') if x.strip()]
-        elif not task_ids and request.POST.get('task_ids_csv'):
-            task_ids = [x.strip() for x in request.POST.get('task_ids_csv').split(',') if x.strip()]
+        raw_ids = request.POST.getlist('task_ids') or request.GET.getlist('task_ids')
+        if not raw_ids and request.GET.get('task_ids'):
+            raw_ids = [x.strip() for x in request.GET.get('task_ids').split(',') if x.strip()]
+        elif not raw_ids and request.POST.get('task_ids_csv'):
+            raw_ids = [x.strip() for x in request.POST.get('task_ids_csv').split(',') if x.strip()]
 
+        task_ids = [int(x) for x in raw_ids if str(x).isdigit()]
         if task_ids:
             tasks = tasks.filter(pk__in=task_ids)
 
@@ -1759,13 +1775,13 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
             resp_name = task.responsible_person.full_name if task.responsible_person else '-'
             writer.writerow([
                 task.order,
-                task.activity,
-                resp_name,
+                _sanitize_csv_cell(task.activity),
+                _sanitize_csv_cell(resp_name),
                 task.planned_start or '-',
                 task.planned_finish or '-',
                 task.duration_days or '-',
-                task.status,
-                task.remarks or ''
+                _sanitize_csv_cell(task.status),
+                _sanitize_csv_cell(task.remarks or '')
             ])
 
         return response
@@ -1791,7 +1807,7 @@ class ExportProjectManpowerCSVView(AdminRequiredMixin, View):
         for log in logs:
             writer.writerow([
                 log.date,
-                log.trade,
+                _sanitize_csv_cell(log.trade),
                 log.required_count,
                 log.present_count if log.present_count is not None else '-'
             ])
@@ -1818,12 +1834,12 @@ class ExportProjectMaterialsCSVView(AdminRequiredMixin, View):
 
         for mat in materials:
             writer.writerow([
-                mat.material_name,
-                mat.unit,
+                _sanitize_csv_cell(mat.material_name),
+                _sanitize_csv_cell(mat.unit),
                 mat.required_qty,
                 mat.received_qty,
                 mat.balance,
-                mat.remarks or ''
+                _sanitize_csv_cell(mat.remarks or '')
             ])
 
         return response
@@ -1956,20 +1972,16 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # G9 fix: use self.object_list (already evaluated by ListView) instead of
-        # calling self.get_queryset() a second time which fires another DB round-trip.
-        tasks = self.object_list
-
-        # Standalone tasks (Individual Tasks)
-        context['individual_tasks'] = tasks.filter(project__isnull=True).order_by('order')
-
-        # Project-based tasks grouped by project
-        project_tasks = tasks.filter(project__isnull=False)
+        # Evaluate self.object_list once and split in Python instead of 2 extra filtered queries
+        all_tasks = list(self.object_list)
+        individual_tasks = sorted((t for t in all_tasks if t.project_id is None), key=lambda x: x.order)
+        context['individual_tasks'] = individual_tasks
 
         from collections import defaultdict
         project_groups = defaultdict(list)
-        for t in project_tasks:
-            project_groups[t.project].append(t)
+        for t in all_tasks:
+            if t.project_id is not None:
+                project_groups[t.project].append(t)
 
         project_list = []
         for proj, proj_tasks in project_groups.items():
@@ -1985,12 +1997,11 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
                 'progress_percent': percent
             })
 
-        # Sort project_list by project name
         project_list.sort(key=lambda x: x['project'].name)
 
         context['project_list'] = project_list
-        context['employees'] = EmployeeProfile.objects.all().order_by('full_name')
-        context['projects'] = get_scoped_project_queryset(self.request.user, codename='projects.view', action='view').order_by('name')
+        context['employees'] = EmployeeProfile.objects.filter(is_active=True).only('id', 'full_name').order_by('full_name')
+        context['projects'] = get_scoped_project_queryset(self.request.user, codename='projects.view', action='view').only('id', 'name').order_by('name')
         context['statuses'] = ProjectTask.STATUS_CHOICES
 
         # Preserve filter selections
@@ -2147,11 +2158,11 @@ def staff_task_complete(request, pk):
 
     with transaction.atomic():
         scoped_qs = get_scoped_project_task_queryset(request.user, action='view')
-        task = scoped_qs.select_for_update().filter(pk=pk).first()
-        if not task:
+        if not scoped_qs.filter(pk=pk).exists():
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
+        task = ProjectTask.objects.select_for_update().get(pk=pk)
 
         employee = getattr(request.user, 'employee_profile', None)
 
@@ -2339,11 +2350,11 @@ def task_add_reply_api(request, pk):
 
     with transaction.atomic():
         scoped_qs = get_scoped_project_task_queryset(request.user, action='view')
-        task = scoped_qs.select_for_update().filter(pk=pk).first()
-        if not task:
+        if not scoped_qs.filter(pk=pk).exists():
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
+        task = ProjectTask.objects.select_for_update().get(pk=pk)
 
         from apps.projects.models import ProjectTaskReply
         ProjectTaskReply.objects.create(
@@ -2382,11 +2393,11 @@ def task_approve_api(request, pk):
 
     with transaction.atomic():
         scoped_qs = get_scoped_project_task_queryset(request.user, action='view')
-        task = scoped_qs.select_for_update().filter(pk=pk).first()
-        if not task:
+        if not scoped_qs.filter(pk=pk).exists():
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
+        task = ProjectTask.objects.select_for_update().get(pk=pk)
 
         employee = getattr(request.user, 'employee_profile', None)
         is_pm = bool(employee and task.project and task.project.project_managers.filter(id=employee.id).exists())
@@ -2997,13 +3008,19 @@ class ProjectGanttImportPreviewView(RoleRequiredMixin, View):
 
         try:
             if action == 'update_field':
-                row_idx = int(request.POST.get('row_idx'))
+                try:
+                    row_idx = int(request.POST.get('row_idx'))
+                except (TypeError, ValueError):
+                    raise GanttImportError("Invalid row index.", code="invalid_row_idx")
                 field = request.POST.get('field')
                 value = request.POST.get('value')
                 GanttImportStagingManager.update_staged_row(batch, row_idx, field, value)
 
             elif action == 'toggle_exclude':
-                row_idx = int(request.POST.get('row_idx'))
+                try:
+                    row_idx = int(request.POST.get('row_idx'))
+                except (TypeError, ValueError):
+                    raise GanttImportError("Invalid row index.", code="invalid_row_idx")
                 current_rows = batch.staged_data.get('rows', [])
                 if 0 <= row_idx < len(current_rows):
                     new_val = not current_rows[row_idx].get('excluded', False)
@@ -3074,9 +3091,13 @@ class ProjectGanttImportConfirmView(RoleRequiredMixin, View):
 
             except GanttImportError as e:
                 if request.headers.get('HX-Request'):
+                    from django.utils.html import format_html
                     return HttpResponse(
-                        f'<div class="p-4 text-xs font-medium text-red-700 bg-red-50 rounded-xl border border-red-200" role="alert">'
-                        f'<strong>Import Error:</strong> {e.message}</div>',
+                        format_html(
+                            '<div class="p-4 text-xs font-medium text-red-700 bg-red-50 rounded-xl border border-red-200" role="alert">'
+                            '<strong>Import Error:</strong> {}</div>',
+                            e.message
+                        ),
                         status=400
                     )
                 messages.error(request, e.message)

@@ -18,19 +18,19 @@
       {# Sheet Selector (if multiple sheets discovered) #}
       {% if sheets %}
       <div class="flex items-center gap-2">
-        <label for="preview-sheet-select" class="text-xs text-gray-500 font-medium">Sheet:</label>
-        <select id="preview-sheet-select"
-                class="ft-input text-xs py-1 px-2.5 min-h-[36px]"
-                hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
-                hx-target="#gantt-import-container"
-                hx-swap="innerHTML"
-                name="sheet">
+        <c-select
+          id="preview-sheet-select"
+          name="sheet"
+          label="Sheet"
+          value="{{ selected_sheet }}"
+          extra_class="min-w-[220px]"
+          attrs='hx-get="{% url "projects:project_gantt_import_preview" project.pk batch.uuid %}" hx-target="#gantt-import-container" hx-swap="innerHTML"'>
           {% for s in sheets %}
             <option value="{{ s.name }}" {% if s.name == selected_sheet %}selected{% endif %}>
               {{ s.name }} ({{ s.total_rows }} rows)
             </option>
           {% endfor %}
-        </select>
+        </c-select>
       </div>
       {% endif %}
     </div>
@@ -75,43 +75,53 @@
   {# ── Toolbar: Filter Bar & Bulk Actions ────────────────────────────── #}
   <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
     {# Filter Pills #}
-    <div class="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-      <button type="button"
-              hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=all"
-              hx-target="#gantt-import-container"
-              hx-swap="innerHTML"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors min-h-[36px] {% if current_filter == 'all' or not current_filter %}bg-indigo-600 text-white{% else %}bg-white border border-gray-200 text-gray-700 hover:bg-gray-50{% endif %}">
-        All ({{ stats.total|default:0 }})
-      </button>
-      <button type="button"
-              hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=valid"
-              hx-target="#gantt-import-container"
-              hx-swap="innerHTML"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors min-h-[36px] {% if current_filter == 'valid' %}bg-emerald-600 text-white{% else %}bg-white border border-gray-200 text-gray-700 hover:bg-gray-50{% endif %}">
-        Valid ({{ stats.valid|default:0 }})
-      </button>
-      <button type="button"
-              hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=warning"
-              hx-target="#gantt-import-container"
-              hx-swap="innerHTML"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors min-h-[36px] {% if current_filter == 'warning' %}bg-amber-600 text-white{% else %}bg-white border border-gray-200 text-gray-700 hover:bg-gray-50{% endif %}">
-        Warnings ({{ stats.warning|default:0 }})
-      </button>
-      <button type="button"
-              hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=invalid"
-              hx-target="#gantt-import-container"
-              hx-swap="innerHTML"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors min-h-[36px] {% if current_filter == 'invalid' %}bg-red-600 text-white{% else %}bg-white border border-gray-200 text-gray-700 hover:bg-gray-50{% endif %}">
-        Invalid ({{ stats.invalid|default:0 }})
-      </button>
+    <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+      <c-button
+        variant="{% if current_filter == 'all' or not current_filter %}primary{% else %}secondary{% endif %}"
+        size="sm"
+        label="All ({{ stats.total|default:0 }})"
+        hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=all"
+        hx-target="#gantt-import-container"
+        hx-swap="innerHTML"
+        extra_class="min-h-[36px]">
+      </c-button>
+      <c-button
+        variant="{% if current_filter == 'valid' %}primary{% else %}secondary{% endif %}"
+        size="sm"
+        label="Valid ({{ stats.valid|default:0 }})"
+        hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=valid"
+        hx-target="#gantt-import-container"
+        hx-swap="innerHTML"
+        extra_class="min-h-[36px]">
+      </c-button>
+      <c-button
+        variant="{% if current_filter == 'warning' %}primary{% else %}secondary{% endif %}"
+        size="sm"
+        label="Warnings ({{ stats.warning|default:0 }})"
+        hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=warning"
+        hx-target="#gantt-import-container"
+        hx-swap="innerHTML"
+        extra_class="min-h-[36px]">
+      </c-button>
+      <c-button
+        variant="{% if current_filter == 'invalid' %}danger{% else %}secondary{% endif %}"
+        size="sm"
+        label="Invalid ({{ stats.invalid|default:0 }})"
+        hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=invalid"
+        hx-target="#gantt-import-container"
+        hx-swap="innerHTML"
+        extra_class="min-h-[36px]">
+      </c-button>
       {% if stats.duplicate %}
-      <button type="button"
-              hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=duplicate"
-              hx-target="#gantt-import-container"
-              hx-swap="innerHTML"
-              class="px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors min-h-[36px] {% if current_filter == 'duplicate' %}bg-purple-600 text-white{% else %}bg-white border border-gray-200 text-gray-700 hover:bg-gray-50{% endif %}">
-        Duplicates ({{ stats.duplicate|default:0 }})
-      </button>
+      <c-button
+        variant="{% if current_filter == 'duplicate' %}primary{% else %}secondary{% endif %}"
+        size="sm"
+        label="Duplicates ({{ stats.duplicate|default:0 }})"
+        hx-get="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}?filter=duplicate"
+        hx-target="#gantt-import-container"
+        hx-swap="innerHTML"
+        extra_class="min-h-[36px]">
+      </c-button>
       {% endif %}
     </div>
 

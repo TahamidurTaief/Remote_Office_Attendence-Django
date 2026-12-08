@@ -335,11 +335,13 @@
                         task(s) selected
                     </span>
                     <span class="text-gray-300 dark:text-gray-700">|</span>
-                    <button type="button"
-                            @click="clearSelection()"
-                            class="text-[11px] text-gray-500 hover:text-primary dark:text-gray-400 dark:hover:text-primary underline cursor-pointer">
-                        Deselect all
-                    </button>
+                    <c-button type="button"
+                              @click="clearSelection()"
+                              variant="ghost"
+                              size="sm"
+                              label="Deselect all"
+                              extra_class="underline">
+                    </c-button>
                 </div>
 
                 <div class="flex items-center gap-2 flex-wrap">

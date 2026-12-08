@@ -3,7 +3,8 @@ import calendar as cal_mod
 from datetime import datetime, date as _date, timedelta
 from collections import defaultdict
 from django.shortcuts import render, redirect, get_object_or_404
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
+from django.views.decorators.http import require_POST
 from django.utils import timezone
 from django.db import models
 from django.db.models import Count, Q, Prefetch
@@ -3709,30 +3710,36 @@ class ExpiredDataView(AdminRequiredMixin, ListView):
         return context
 
 @admin_required
+@require_POST
 def delete_expired_selected(request):
-    if request.method == 'POST':
-        ids = request.POST.getlist('record_ids')
-        if ids:
-            AttendanceLocation.objects.filter(
-                attendance_id__in=ids,
-                attendance__is_expired=True
-            ).delete()
-            Attendance.objects.filter(
-                id__in=ids,
-                is_expired=True
-            ).delete()
-            messages.success(request, f"Deleted {len(ids)} selected records.")
+    from apps.accounts.engine import PermissionEngine
+    if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'attendance.delete', action_type='delete').allowed):
+        return HttpResponseForbidden('You do not have permission to delete expired attendance records.')
+    ids = [i for i in request.POST.getlist('record_ids') if str(i).isdigit()]
+    if ids:
+        AttendanceLocation.objects.filter(
+            attendance_id__in=ids,
+            attendance__is_expired=True
+        ).delete()
+        Attendance.objects.filter(
+            id__in=ids,
+            is_expired=True
+        ).delete()
+        messages.success(request, f"Deleted {len(ids)} selected records.")
     return redirect('admin_panel:expired_data')
 
 @admin_required
+@require_POST
 def delete_all_expired(request):
-    if request.method == 'POST':
-        AttendanceLocation.objects.filter(
-            attendance__is_expired=True
-        ).delete()
-        count, _ = Attendance.objects.filter(
-            is_expired=True).delete()
-        messages.success(request, f"Deleted all {count} expired records.")
+    from apps.accounts.engine import PermissionEngine
+    if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'attendance.delete', action_type='delete').allowed):
+        return HttpResponseForbidden('You do not have permission to delete expired attendance records.')
+    AttendanceLocation.objects.filter(
+        attendance__is_expired=True
+    ).delete()
+    count, _ = Attendance.objects.filter(
+        is_expired=True).delete()
+    messages.success(request, f"Deleted all {count} expired records.")
     return redirect('admin_panel:expired_data')
 
 

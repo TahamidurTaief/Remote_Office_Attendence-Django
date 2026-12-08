@@ -2,39 +2,22 @@
 
 <div class="p-4 max-w-4xl mx-auto space-y-4">
 
-    <div class="flex items-center justify-between">
-        <div>
-            <h1 class="text-[14px] font-semibold" style="color:var(--text)">
-                {% if object %}Edit Template: {{ object.name }}{% else %}Create New Template{% endif %}
-            </h1>
-            <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">Define the steps and roles for this installation template.</p>
-        </div>
-        <c-button href="{% url 'projects:template_list' %}" variant="secondary" icon="arrow-left" label="Back to List" ></c-button>
-    </div>
+    <c-page-header title="{% if object %}Edit Template: {{ object.name }}{% else %}Create New Template{% endif %}" subtitle="Define the steps and roles for this installation template." icon="clipboard-list">
+        <c-slot name="actions">
+            <c-button href="{% url 'projects:template_list' %}" variant="secondary" icon="arrow-left" label="Back to List" ></c-button>
+        </c-slot>
+    </c-page-header>
 
     <!-- Template Name/Desc Form -->
     <c-card padding="md">
         <form method="POST" class="space-y-4">
             {% csrf_token %}
 
-            {% if form.errors %}
-            <div class="rounded-[4px] p-3 border" style="background:rgba(228,30,63,0.06); border-color:rgba(228,30,63,0.25);">
-                <div class="text-[12px] font-semibold" style="color:#E41E3F">Please correct the errors below.</div>
-                <div class="text-[12px] mt-1" style="color:#E41E3F">{{ form.non_field_errors }}</div>
-            </div>
-            {% endif %}
+            <c-form-error-summary :form="form"></c-form-error-summary>
 
             <div class="space-y-3">
-                <div>
-                    <label for="{{ form.name.id_for_label }}" class="ft-label">Template Name *</label>
-                    {{ form.name }}
-                    {% if form.name.errors %}<p class="ft-error-text">{{ form.name.errors.0 }}</p>{% endif %}
-                </div>
-                <div>
-                    <label for="{{ form.description.id_for_label }}" class="ft-label">Description</label>
-                    {{ form.description }}
-                    {% if form.description.errors %}<p class="ft-error-text">{{ form.description.errors.0 }}</p>{% endif %}
-                </div>
+                <c-input name="name" id="{{ form.name.id_for_label }}" label="Template Name" required="true" value="{{ form.name.value|default:'' }}" error="{{ form.name.errors.0 }}"></c-input>
+                <c-textarea name="description" id="{{ form.description.id_for_label }}" label="Description" rows="3" value="{{ form.description.value|default:'' }}" error="{{ form.description.errors.0 }}"></c-textarea>
             </div>
 
             <div class="pt-3 flex justify-end gap-2 border-t" style="border-color:var(--border)">
@@ -49,47 +32,43 @@
     {% if object %}
     <c-card padding="none">
         <div class="px-4 py-3 border-b" style="border-color:var(--border)">
-            <h3 class="text-[13px] font-semibold" style="color:var(--text)">Template Steps & Checklist Items</h3>
-            <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">Configure sequence, activities, responsible departments/roles, and duration offsets.</p>
+            <c-section-header title="Template Steps & Checklist Items" subtitle="Configure sequence, activities, responsible departments/roles, and duration offsets." icon="list-checks"></c-section-header>
         </div>
 
-        <div class="overflow-x-auto">
-            <table class="ft-table">
-                <thead>
-                    <tr>
-                        <th class="w-12">Seq</th>
-                        <th>Activity Description</th>
-                        <th>Default Responsible Role</th>
-                        <th class="w-28">Duration (Days)</th>
-                        <th class="w-24 text-right">Actions</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for item in items %}
-                    <tr>
-                        <td><span class="font-semibold" style="color:var(--text)">{{ item.order }}</span></td>
-                        <td><span style="color:var(--text)">{{ item.activity }}</span></td>
-                        <td><span style="color:var(--text-muted)">{{ item.default_responsible_role|default:"-" }}</span></td>
-                        <td><span style="color:var(--text)">{{ item.default_duration_days|default:"1" }} days</span></td>
-                        <td class="text-right flex items-center justify-end gap-1">
-                            <c-button hx-get="{% url 'projects:template_edit_item' item.pk %}" hx-target="#edit-item-drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="edit-3" title="Edit"></c-button>
-                            <form action="{% url 'projects:template_delete_item' item.pk %}" method="POST" class="inline"
-                                  x-data @submit.prevent="window.confirmAction('Remove this step?', () => $el.submit())">
-                                {% csrf_token %}
-                                <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-650" title="Delete"></c-button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="5" class="py-8 text-center text-[12px] italic" style="color:var(--text-muted)">
-                            No checklist steps defined. Add a step below.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-        </div>
+        <c-table id="template-items-table" extra_class="!border-0 !shadow-none !rounded-none">
+            <c-slot name="header">
+                <th class="w-12">Seq</th>
+                <th>Activity Description</th>
+                <th>Default Responsible Role</th>
+                <th class="w-28">Duration (Days)</th>
+                <th class="w-24 text-right">Actions</th>
+            </c-slot>
+
+            <c-slot name="body">
+                {% for item in items %}
+                <tr>
+                    <td><span class="font-semibold" style="color:var(--text)">{{ item.order }}</span></td>
+                    <td><span style="color:var(--text)">{{ item.activity }}</span></td>
+                    <td><span style="color:var(--text-muted)">{{ item.default_responsible_role|default:"-" }}</span></td>
+                    <td><span style="color:var(--text)">{{ item.default_duration_days|default:"1" }} days</span></td>
+                    <td class="text-right flex items-center justify-end gap-1">
+                        <c-button hx-get="{% url 'projects:template_edit_item' item.pk %}" hx-target="#edit-item-drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="edit-3" title="Edit"></c-button>
+                        <form action="{% url 'projects:template_delete_item' item.pk %}" method="POST" class="inline"
+                              x-data @submit.prevent="window.confirmAction('Remove this step?', () => $el.submit())">
+                            {% csrf_token %}
+                            <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-650" title="Delete"></c-button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </c-slot>
+
+            {% if not items %}
+            <c-slot name="empty">
+                <c-empty-state icon="list-checks" title="No checklist steps defined" description="Add a step below to start building this template."></c-empty-state>
+            </c-slot>
+            {% endif %}
+        </c-table>
 
         <!-- Add Item Form -->
         <div class="p-4 border-t" style="border-color:var(--border); background:var(--surface-2)">

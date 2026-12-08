@@ -25,13 +25,18 @@ def _parse_comma_separated(value, default=None):
 
 # ── ENVIRONMENT & RUNTIME FLAGS ──────────────────────────────────────────────
 
-DEBUG = os.getenv('DEBUG', 'True').lower() in ('true', '1', 'yes')
+_is_prod_db = bool(os.getenv('DATABASE_URL') or os.getenv('DB_HOST'))
+DEBUG = os.getenv('DEBUG', 'False' if _is_prod_db else 'True').lower() in ('true', '1', 'yes')
 
 SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-development-only-key-fieldtrack-attendance-2026')
 
-# Hosts Configuration
+# Hosts Configuration (fail closed without '*' in production)
 _env_allowed = _parse_comma_separated(os.getenv('ALLOWED_HOSTS'))
-ALLOWED_HOSTS = _env_allowed if _env_allowed else ['trackme.signtechlimited.com', 'localhost', '127.0.0.1', '*']
+ALLOWED_HOSTS = _env_allowed if _env_allowed else (
+    ['trackme.signtechlimited.com', 'localhost', '127.0.0.1', '*']
+    if DEBUG else
+    ['trackme.signtechlimited.com', 'localhost', '127.0.0.1']
+)
 
 # CSRF Trusted Origins
 _default_csrf_origins = [
@@ -191,7 +196,7 @@ elif os.getenv('DB_HOST'):
             'ENGINE': 'django.db.backends.postgresql',
             'NAME': os.getenv('DB_NAME', 'trackme'),
             'USER': os.getenv('DB_USER', 'trackme'),
-            'PASSWORD': os.getenv('DB_PASSWORD', '#trackme@'),
+            'PASSWORD': os.getenv('DB_PASSWORD', ''),
             'HOST': os.getenv('DB_HOST'),
             'PORT': int(os.getenv('DB_PORT', '5432')),
             'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '600')),
@@ -391,10 +396,7 @@ if DEBUG and ENABLE_DEBUG_TOOLBAR:
             DEBUG and ENABLE_DEBUG_TOOLBAR
             and not request.headers.get('HX-Request')
             and not request.headers.get('X-Requested-With')
-            and (
-                request.META.get('REMOTE_ADDR') in INTERNAL_IPS or
-                request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip() in INTERNAL_IPS
-            )
+            and request.META.get('REMOTE_ADDR') in INTERNAL_IPS
         ),
     }
 

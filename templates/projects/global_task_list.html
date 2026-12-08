@@ -3,13 +3,11 @@
         <c-sidebar active_href="{{ request.path }}"></c-sidebar>
     </c-slot>
 
-
     <c-command-palette></c-command-palette>
 
     <div class="p-4 max-w-7xl mx-auto space-y-4" x-data="{
         activeTab: localStorage.getItem('global_task_list_tab') || 'individual',
         expandedProject: null,
-        showDrawer: false,
         drawerMode: 'view',
         drawerTaskId: null,
         loadingDetail: false,
@@ -34,25 +32,20 @@
         openDrawer(taskId, mode = 'view') {
             this.drawerTaskId = taskId;
             this.drawerMode = mode;
-            this.showDrawer = true;
             this.loadingDetail = true;
             this.detailedTask = null;
             this.saveError = null;
             this.saveSuccess = null;
             this.activeFileIndex = 0;
             this.newReplyMessage = '';
+            this.$dispatch('open-drawer', { id: 'global-task-drawer' });
 
             fetch(`/projects/tasks/${taskId}/detail-api/`)
-            .then(res =>
-        <c-page-header title="Task Management">
-            <c-slot name="actions">
-                <c-button href="{% url 'projects:global_task_add' %}" variant="accent" icon="plus" label="Create Individual Task"></c-button>
-            </c-slot>
-        </c-page-header> res.json())
+            .then(res => res.json())
             .then(data => {
                 if (data.error) {
-                    alert(data.error);
-                    this.showDrawer = false;
+                    if (window.showToast) window.showToast(data.error, 'error');
+                    this.$dispatch('close-drawer', { id: 'global-task-drawer' });
                 } else {
                     this.detailedTask = data;
                     this.editForm = {
@@ -66,17 +59,15 @@
                         remarks: data.remarks || ''
                     };
                     this.$nextTick(() => {
-                        if (window.lucide) {
-                            window.lucide.createIcons();
-                        }
+                        if (window.lucide) window.lucide.createIcons();
                         const el = document.getElementById('drawer-replies-scroll');
                         if (el) el.scrollTop = el.scrollHeight;
                     });
                 }
             })
-            .catch(err => {
-                alert('Failed to load task details.');
-                this.showDrawer = false;
+            .catch(() => {
+                if (window.showToast) window.showToast('Failed to load task details.', 'error');
+                this.$dispatch('close-drawer', { id: 'global-task-drawer' });
             })
             .finally(() => {
                 this.loadingDetail = false;
@@ -84,7 +75,7 @@
         },
 
         closeDrawer() {
-            this.showDrawer = false;
+            this.$dispatch('close-drawer', { id: 'global-task-drawer' });
             this.drawerTaskId = null;
             this.saveError = null;
             this.saveSuccess = null;
@@ -95,9 +86,7 @@
             this.saveError = null;
             this.saveSuccess = null;
             this.$nextTick(() => {
-                if (window.lucide) {
-                    window.lucide.createIcons();
-                }
+                if (window.lucide) window.lucide.createIcons();
                 if (mode === 'view') {
                     const el = document.getElementById('drawer-replies-scroll');
                     if (el) el.scrollTop = el.scrollHeight;
@@ -171,15 +160,13 @@
             .then(data => {
                 if (data.success) {
                     this.saveSuccess = 'Task updated successfully!';
+                    if (window.showToast) window.showToast('Task updated successfully.', 'success');
                     fetch(`/projects/tasks/${this.drawerTaskId}/detail-api/`)
                     .then(r => r.json())
                     .then(updated => {
                         this.detailedTask = updated;
-                        setTimeout(() => {
-                            this.drawerMode = 'view';
-                            this.saveSuccess = null;
-                            window.location.reload();
-                        }, 700);
+                        this.drawerMode = 'view';
+                        setTimeout(() => { window.location.reload(); }, 450);
                     });
                 } else {
                     let errText = 'Failed to save changes.';
@@ -190,7 +177,7 @@
                     this.saveError = errText;
                 }
             })
-            .catch(err => {
+            .catch(() => {
                 this.saveError = 'Network error while saving changes.';
             })
             .finally(() => {
@@ -221,12 +208,12 @@
                         const el = document.getElementById('drawer-replies-scroll');
                         if (el) el.scrollTop = el.scrollHeight;
                     });
-                } else {
-                    alert(data.error || 'Failed to submit reply.');
+                } else if (window.showToast) {
+                    window.showToast(data.error || 'Failed to submit reply.', 'error');
                 }
             })
-            .catch(err => {
-                alert('Error submitting reply.');
+            .catch(() => {
+                if (window.showToast) window.showToast('Error submitting reply.', 'error');
             })
             .finally(() => {
                 this.submittingReply = false;
@@ -234,188 +221,163 @@
         },
 
         approveTask(taskId) {
-            if (!confirm('Are you sure you want to approve this task and mark it as completed?')) return;
-            fetch(`/projects/tasks/${taskId}/approve-api/`, {
-                method: 'POST',
-                headers: {
-                    'X-CSRFToken': '{{ csrf_token }}'
-                }
-            })
-            .then(res => res.json())
-            .then(data => {
-                if (data.success) {
-                    this.detailedTask.status = data.status;
-                    window.location.reload();
-                } else {
-                    alert(data.error || 'Failed to approve task.');
-                }
-            })
-            .catch(err => {
-                alert('Error approving task.');
+            window.confirmAction('Approve this task and mark it as completed?', () => {
+                fetch(`/projects/tasks/${taskId}/approve-api/`, {
+                    method: 'POST',
+                    headers: {
+                        'X-CSRFToken': '{{ csrf_token }}'
+                    }
+                })
+                .then(res => res.json())
+                .then(data => {
+                    if (data.success) {
+                        this.detailedTask.status = data.status;
+                        if (window.showToast) window.showToast('Task approved!', 'success');
+                        window.location.reload();
+                    } else if (window.showToast) {
+                        window.showToast(data.error || 'Failed to approve task.', 'error');
+                    }
+                })
+                .catch(() => {
+                    if (window.showToast) window.showToast('Error approving task.', 'error');
+                });
             });
         }
     }">
-        <!-- Header Summary & Actions -->
-        <c-card padding="md" extra_class="mb-4">
-            <c-slot name="header">
-                <div class="flex flex-col sm:flex-row justify-between sm:items-center gap-3 w-full">
-                    <div>
-                        <h2 class="text-sm font-bold text-gray-800 leading-none">Task Assignment Control</h2>
-                        <p class="text-[11px] text-gray-400 mt-1">Monitor, filter, and assign tasks across all active workspaces.</p>
-                    </div>
-                    <div class="flex gap-2 shrink-0">
-                        <c-button href="{% url 'projects:global_task_add' %}" variant="primary" icon="plus" label="Create Individual Task" size="sm"></c-button>
-                    </div>
-                </div>
+
+        <c-page-header title="Task Management" subtitle="Monitor, filter, and assign tasks across all active workspaces." icon="check-square">
+            <c-slot name="actions">
+                <c-button href="{% url 'projects:global_task_add' %}" variant="accent" icon="plus" label="Create Individual Task"></c-button>
             </c-slot>
-        </c-card>
+        </c-page-header>
 
         <!-- Filters Section -->
-        <c-card padding="md">
-            <form method="GET" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 items-end">
-                <!-- Filter Employee -->
-                <c-select name="employee" label="Employee" value="{{ selected_employee }}" id="filter_employee" extra_class="w-full">
-                    <option value="">-- All Employees --</option>
-                    {% for emp in employees %}
-                    <option value="{{ emp.id }}" {% if selected_employee == emp.id|stringformat:"s" %}selected{% endif %}>{{ emp.full_name }}</option>
-                    {% endfor %}
-                </c-select>
+        <c-card padding="sm">
+            <c-filter-bar method="get" action="{% url 'projects:global_task_list' %}">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 flex-1 items-end">
+                    <c-select name="employee" label="Employee" value="{{ selected_employee }}" id="filter_employee">
+                        <option value="">-- All Employees --</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp.id }}" {% if selected_employee == emp.id|stringformat:"s" %}selected{% endif %}>{{ emp.full_name }}</option>
+                        {% endfor %}
+                    </c-select>
 
-                <!-- Filter Project -->
-                <c-select name="project" label="Project" value="{{ selected_project }}" id="filter_project" extra_class="w-full">
-                    <option value="">-- All Projects --</option>
-                    {% for proj in projects %}
-                    <option value="{{ proj.id }}" {% if selected_project == proj.id|stringformat:"s" %}selected{% endif %}>{{ proj.name }}</option>
-                    {% endfor %}
-                </c-select>
+                    <c-select name="project" label="Project" value="{{ selected_project }}" id="filter_project">
+                        <option value="">-- All Projects --</option>
+                        {% for proj in projects %}
+                        <option value="{{ proj.id }}" {% if selected_project == proj.id|stringformat:"s" %}selected{% endif %}>{{ proj.name }}</option>
+                        {% endfor %}
+                    </c-select>
 
-                <!-- Filter Status -->
-                <c-select name="status" label="Status" value="{{ selected_status }}" id="filter_status" extra_class="w-full">
-                    <option value="">-- All Statuses --</option>
-                    {% for st_val, st_lbl in statuses %}
-                    <option value="{{ st_val }}" {% if selected_status == st_val %}selected{% endif %}>{{ st_lbl }}</option>
-                    {% endfor %}
-                </c-select>
+                    <c-select name="status" label="Status" value="{{ selected_status }}" id="filter_status">
+                        <option value="">-- All Statuses --</option>
+                        {% for st_val, st_lbl in statuses %}
+                        <option value="{{ st_val }}" {% if selected_status == st_val %}selected{% endif %}>{{ st_lbl }}</option>
+                        {% endfor %}
+                    </c-select>
 
-                <!-- Date Range: Start -->
-                <c-input type="date" name="date_start" label="Planned Start From" value="{{ selected_date_start }}" id="filter_date_start" extra_class="w-full"></c-input>
+                    <c-input type="date" name="date_start" label="Planned Start From" value="{{ selected_date_start }}" id="filter_date_start"></c-input>
 
-                <!-- Date Range: End -->
-                <div class="flex items-end gap-2 w-full">
-                    <c-input type="date" name="date_end" label="Planned Finish To" value="{{ selected_date_end }}" id="filter_date_end" extra_class="flex-1"></c-input>
-                    <div class="shrink-0 flex gap-1.5 mb-[1px]">
-                        <c-button type="submit" variant="primary" icon="search" extra_class="!p-2.5 !h-[34px] !w-[34px] flex items-center justify-center" title="Apply Filters"></c-button>
-                        <c-button href="{% url 'projects:global_task_list' %}" variant="secondary" icon="rotate-ccw" extra_class="!p-2.5 !h-[34px] !w-[34px] flex items-center justify-center" title="Reset Filters"></c-button>
-                    </div>
+                    <c-input type="date" name="date_end" label="Planned Finish To" value="{{ selected_date_end }}" id="filter_date_end"></c-input>
                 </div>
-            </form>
+            </c-filter-bar>
         </c-card>
 
         <!-- Tab Buttons -->
-        <div class="bg-white border border-gray-150 rounded-xl p-1 shadow-sm flex">
-            <c-tab-button label="Individual Tasks ({{ individual_tasks|length }})"
-                          ::active="activeTab === 'individual'"
+        <c-card padding="xs" extra_class="flex items-center gap-1">
+            <c-tab-button label="Individual Tasks"
+                          count="{{ individual_tasks|length }}"
+                          variant="pill"
+                          active_condition="activeTab === 'individual'"
                           @click="activeTab = 'individual'; localStorage.setItem('global_task_list_tab', 'individual')"
-                          extra_class="flex-1 text-center justify-center py-2 text-xs font-semibold rounded-lg transition-all"></c-tab-button>
-            <c-tab-button label="Project-based Tasks ({{ project_list|length }} Projects)"
-                          ::active="activeTab === 'project'"
+                          extra_class="flex-1 justify-center"></c-tab-button>
+            <c-tab-button label="Project-based Tasks"
+                          count="{{ project_list|length }}"
+                          variant="pill"
+                          active_condition="activeTab === 'project'"
                           @click="activeTab = 'project'; localStorage.setItem('global_task_list_tab', 'project')"
-                          extra_class="flex-1 text-center justify-center py-2 text-xs font-semibold rounded-lg transition-all"></c-tab-button>
-        </div>
+                          extra_class="flex-1 justify-center"></c-tab-button>
+        </c-card>
 
         <!-- Active Tab Panel Content -->
         <div>
             <!-- TAB 1: INDIVIDUAL TASKS -->
-            <div x-show="activeTab === 'individual'" class="min-h-[300px]">
-                <c-table extra_class="bg-white border border-gray-150 rounded-xl shadow-sm overflow-hidden">
+            <div x-show="activeTab === 'individual'" x-cloak class="min-h-[300px]">
+                <c-table id="individual-tasks-table">
                     <c-slot name="header">
-                        <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Seq</th>
-                        <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Activity</th>
-                        <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Assignee</th>
-                        <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Planned Dates</th>
-                        <th scope="col" class="px-4 py-2.5 text-left text-[10px] font-bold text-gray-500 uppercase tracking-wider">Status</th>
-                        <th scope="col" class="px-4 py-2.5 text-right text-[10px] font-bold text-gray-500 uppercase tracking-wider">Actions</th>
+                        <th>Seq</th>
+                        <th>Activity</th>
+                        <th>Assignee</th>
+                        <th>Planned Dates</th>
+                        <th>Status</th>
+                        <th class="text-right">Actions</th>
                     </c-slot>
 
-                    {% for task in individual_tasks %}
-                    <tr class="hover:bg-slate-50/50 transition-colors">
-                        <td class="px-4 py-3.5 whitespace-nowrap text-[12px] text-gray-500 font-semibold">
-                            #{{ task.order }}
-                        </td>
-                        <td class="px-4 py-3.5 text-[12px] text-gray-900 font-medium">
-                            {{ task.activity }}
-                        </td>
-                        <td class="px-4 py-3.5 whitespace-nowrap text-[12px] text-gray-700">
-                            {% if task.responsible_person %}
-                                <div class="flex items-center gap-1.5">
-                                    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0"></span>
-                                    <span class="font-semibold">{{ task.responsible_person.full_name }}</span>
+                    <c-slot name="body">
+                        {% for task in individual_tasks %}
+                        <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors">
+                            <td class="whitespace-nowrap font-semibold" style="color:var(--text-muted)">#{{ task.order }}</td>
+                            <td class="font-medium" style="color:var(--text)">{{ task.activity }}</td>
+                            <td class="whitespace-nowrap">
+                                {% if task.responsible_person %}
+                                    <span class="font-semibold" style="color:var(--text)">{{ task.responsible_person.full_name }}</span>
+                                {% else %}
+                                    <span class="italic" style="color:var(--text-muted)">Unassigned</span>
+                                {% endif %}
+                            </td>
+                            <td class="whitespace-nowrap text-[11px]" style="color:var(--text-muted)">
+                                {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
+                                {% if task.duration_days %}
+                                <span class="font-bold ml-1">({{ task.duration_days }}d)</span>
+                                {% endif %}
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <c-status-pill status="{{ task.status|lower|cut:' ' }}" label="{{ task.status }}"></c-status-pill>
+                            </td>
+                            <td class="whitespace-nowrap text-right">
+                                <div class="flex items-center justify-end gap-1">
+                                    <c-button type="button" @click="openDrawer({{ task.pk }}, 'view')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
+                                    <c-button type="button" @click="openDrawer({{ task.pk }}, 'edit')" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
+                                    <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this individual task checklist item permanently?', () => $el.submit())">
+                                        {% csrf_token %}
+                                        <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete"></c-button>
+                                    </form>
                                 </div>
-                            {% else %}
-                                <span class="text-gray-400 font-medium italic">Unassigned</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-4 py-3.5 whitespace-nowrap text-[11px] text-gray-500">
-                            {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
-                            {% if task.duration_days %}
-                            <span class="font-bold text-gray-400 ml-1">({{ task.duration_days }}d)</span>
-                            {% endif %}
-                        </td>
-                        <td class="px-4 py-3.5 whitespace-nowrap text-[11px]">
-                            {% if task.status == 'Not Started' %}
-                                <c-badge variant="neutral" label="Not Started"></c-badge>
-                            {% elif task.status == 'In Progress' %}
-                                <c-badge variant="info" label="In Progress"></c-badge>
-                            {% elif task.status == 'Delayed' %}
-                                <c-badge variant="danger" label="Delayed"></c-badge>
-                            {% elif task.status == 'Under Review' %}
-                                <c-badge variant="warning" label="Under Review"></c-badge>
-                            {% elif task.status == 'Completed' %}
-                                <c-badge variant="success" label="Completed"></c-badge>
-                            {% endif %}
-                        </td>
-                        <td class="px-4 py-3.5 whitespace-nowrap text-right text-[11px] font-semibold space-x-2">
-                            <button type="button" @click="openDrawer({{ task.pk }}, 'view')" class="text-primary-600 hover:text-primary-800 transition-colors">View</button>
-                            <button type="button" @click="openDrawer({{ task.pk }}, 'edit')" class="text-slate-600 hover:text-slate-900 transition-colors">Edit</button>
-                            <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this individual task checklist item permanently?', () => $el.submit())">
-                                {% csrf_token %}
-                                <button type="submit" class="text-red-600 hover:text-red-800 transition-colors">Delete</button>
-                            </form>
-                        </td>
-                    </tr>
-                    {% empty %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </c-slot>
+
+                    {% if not individual_tasks %}
                     <c-slot name="empty">
                         <c-empty-state icon="check-square" title="No individual tasks" description="No individual tasks match the selected filters."></c-empty-state>
                     </c-slot>
-                    {% endfor %}
+                    {% endif %}
                 </c-table>
             </div>
 
             <!-- TAB 2: PROJECT-BASED TASKS -->
-            <div x-show="activeTab === 'project'" class="space-y-3 min-h-[300px]">
+            <div x-show="activeTab === 'project'" x-cloak class="space-y-3 min-h-[300px]">
                 {% for item in project_list %}
                 <c-card padding="none" extra_class="overflow-hidden mb-3">
-                    <!-- Project Card Header -->
                     <div @click="expandedProject = (expandedProject === 'proj-{{ forloop.index }}' ? null : 'proj-{{ forloop.index }}')"
-                         class="p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3 cursor-pointer hover:bg-slate-50/50 select-none">
+                         class="p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/40 select-none transition-colors">
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2">
-                                <h3 class="text-sm font-bold text-gray-900 truncate">{{ item.project.name }}</h3>
+                                <h3 class="text-sm font-bold truncate" style="color:var(--text)">{{ item.project.name }}</h3>
                                 <c-badge variant="primary" label="{{ item.total_tasks }} task{{ item.total_tasks|pluralize }}"></c-badge>
                             </div>
-                            <p class="text-[11px] text-gray-500 mt-1 truncate">
-                                Client: <span class="font-semibold text-gray-700">{{ item.project.client_name }}</span> | Location: <span class="font-semibold text-gray-700">{{ item.project.location }}</span>
+                            <p class="text-[11px] mt-1 truncate" style="color:var(--text-muted)">
+                                Client: <span class="font-semibold" style="color:var(--text)">{{ item.project.client_name }}</span> | Location: <span class="font-semibold" style="color:var(--text)">{{ item.project.location }}</span>
                             </p>
                         </div>
 
-                        <!-- Progress & Actions -->
                         <div class="flex items-center gap-4 shrink-0">
                             <c-progress-bar value="{{ item.progress_percent }}" size="sm" extra_class="w-28 sm:w-36 hidden sm:flex"></c-progress-bar>
 
-                            <!-- Dropdown Button and Quick Action -->
                             <div class="flex items-center gap-2">
-                                <c-button href="{% url 'projects:project_task_add' item.project.pk %}" variant="secondary" size="xs" icon="plus" label="Add Task" @click.stop=""></c-button>
-                                <div class="p-1 text-gray-400 hover:text-gray-700 rounded-lg pointer-events-none">
+                                <c-button href="{% url 'projects:project_task_add' item.project.pk %}" variant="secondary" size="sm" icon="plus" label="Add Task" @click.stop=""></c-button>
+                                <div class="p-1 text-gray-400 rounded-lg pointer-events-none">
                                     <i data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200" :class="expandedProject === 'proj-{{ forloop.index }}' ? 'rotate-180' : ''"></i>
                                 </div>
                             </div>
@@ -423,408 +385,249 @@
                     </div>
 
                     <!-- Expanded Checklist List -->
-                    <div x-show="expandedProject === 'proj-{{ forloop.index }}'" x-collapse class="border-t border-gray-100 bg-slate-50/30">
-                        <div class="overflow-x-auto custom-scrollbar">
-                            <table class="min-w-full divide-y divide-gray-100">
-                                <thead class="bg-gray-50/50">
-                                    <tr>
-                                        <th scope="col" class="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">Seq</th>
-                                        <th scope="col" class="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">Activity</th>
-                                        <th scope="col" class="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">Assignee</th>
-                                        <th scope="col" class="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">Planned Dates</th>
-                                        <th scope="col" class="px-4 py-2 text-left text-[10px] font-bold text-gray-400 uppercase tracking-wider">Status</th>
-                                        <th scope="col" class="px-4 py-2 text-right text-[10px] font-bold text-gray-400 uppercase tracking-wider">Actions</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="divide-y divide-gray-100 bg-white">
-                                    {% for task in item.tasks %}
-                                    <tr class="hover:bg-slate-50/30 transition-colors">
-                                        <td class="px-4 py-2.5 whitespace-nowrap text-[11px] text-gray-500 font-semibold">
-                                            #{{ task.order }}
-                                        </td>
-                                        <td class="px-4 py-2.5 text-[11px] text-gray-900 font-medium">
-                                            {{ task.activity }}
-                                        </td>
-                                        <td class="px-4 py-2.5 whitespace-nowrap text-[11px] text-gray-700">
-                                            {% if task.responsible_person %}
-                                                <span class="font-medium text-gray-800">{{ task.responsible_person.full_name }}</span>
-                                            {% else %}
-                                                <span class="text-gray-400 italic">Unassigned</span>
-                                            {% endif %}
-                                        </td>
-                                        <td class="px-4 py-2.5 whitespace-nowrap text-[10px] text-gray-500">
-                                            {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
-                                        </td>
-                                        <td class="px-4 py-2.5 whitespace-nowrap text-[10px]">
-                                            {% if task.status == 'Not Started' %}
-                                                <c-badge variant="neutral" label="Not Started"></c-badge>
-                                            {% elif task.status == 'In Progress' %}
-                                                <c-badge variant="info" label="In Progress"></c-badge>
-                                            {% elif task.status == 'Delayed' %}
-                                                <c-badge variant="danger" label="Delayed"></c-badge>
-                                            {% elif task.status == 'Under Review' %}
-                                                <c-badge variant="warning" label="Under Review"></c-badge>
-                                            {% elif task.status == 'Completed' %}
-                                                <c-badge variant="success" label="Completed"></c-badge>
-                                            {% endif %}
-                                        </td>
-                                        <td class="px-4 py-2.5 whitespace-nowrap text-right text-[10px] font-semibold space-x-2">
-                                            <button type="button" @click="openDrawer({{ task.pk }}, 'view')" class="text-primary-600 hover:text-primary-800 transition-colors">View</button>
-                                            <button type="button" @click="openDrawer({{ task.pk }}, 'edit')" class="text-slate-600 hover:text-slate-900 transition-colors">Edit</button>
+                    <div x-show="expandedProject === 'proj-{{ forloop.index }}'" x-collapse class="border-t" style="border-color:var(--border)">
+                        <c-table extra_class="!border-0 !shadow-none !rounded-none">
+                            <c-slot name="header">
+                                <th>Seq</th>
+                                <th>Activity</th>
+                                <th>Assignee</th>
+                                <th>Planned Dates</th>
+                                <th>Status</th>
+                                <th class="text-right">Actions</th>
+                            </c-slot>
+
+                            <c-slot name="body">
+                                {% for task in item.tasks %}
+                                <tr class="hover:bg-slate-50/30 dark:hover:bg-slate-800/30 transition-colors">
+                                    <td class="whitespace-nowrap font-semibold" style="color:var(--text-muted)">#{{ task.order }}</td>
+                                    <td class="font-medium" style="color:var(--text)">{{ task.activity }}</td>
+                                    <td class="whitespace-nowrap">
+                                        {% if task.responsible_person %}
+                                            <span class="font-medium" style="color:var(--text)">{{ task.responsible_person.full_name }}</span>
+                                        {% else %}
+                                            <span class="italic" style="color:var(--text-muted)">Unassigned</span>
+                                        {% endif %}
+                                    </td>
+                                    <td class="whitespace-nowrap text-[11px]" style="color:var(--text-muted)">
+                                        {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
+                                    </td>
+                                    <td class="whitespace-nowrap">
+                                        <c-status-pill status="{{ task.status|lower|cut:' ' }}" label="{{ task.status }}"></c-status-pill>
+                                    </td>
+                                    <td class="whitespace-nowrap text-right">
+                                        <div class="flex items-center justify-end gap-1">
+                                            <c-button type="button" @click="openDrawer({{ task.pk }}, 'view')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
+                                            <c-button type="button" @click="openDrawer({{ task.pk }}, 'edit')" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
                                             <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project task checklist item permanently?', () => $el.submit())">
                                                 {% csrf_token %}
-                                                <button type="submit" class="text-red-600 hover:text-red-800 transition-colors">Delete</button>
+                                                <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete"></c-button>
                                             </form>
-                                        </td>
-                                    </tr>
-                                    {% endfor %}
-                                </tbody>
-                            </table>
-                        </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                                {% endfor %}
+                            </c-slot>
+                        </c-table>
                     </div>
                 </c-card>
                 {% empty %}
-                <c-card padding="md" extra_class="text-center text-gray-400 text-xs italic">
-                    No project tasks matching search criteria.
+                <c-card padding="md">
+                    <c-empty-state icon="briefcase" title="No project tasks found" description="No project tasks match the selected filters."></c-empty-state>
                 </c-card>
                 {% endfor %}
             </div>
         </div>
 
-        <!-- Professional Interactive Right-Side Slide-Over Drawer -->
-        <!-- Backdrop -->
-        <div x-show="showDrawer"
-             x-transition:enter="transition-opacity ease-out duration-300"
-             x-transition:enter-start="opacity-0"
-             x-transition:enter-end="opacity-100"
-             x-transition:leave="transition-opacity ease-in duration-200"
-             x-transition:leave-start="opacity-100"
-             x-transition:leave-end="opacity-0"
-             @click="closeDrawer()"
-             class="fixed inset-0 z-[60] bg-slate-900/50 backdrop-blur-sm"
-             x-cloak></div>
-
-        <!-- Drawer Panel -->
-        <div x-show="showDrawer"
-             x-transition:enter="transform transition ease-in-out duration-300"
-             x-transition:enter-start="translate-x-full"
-             x-transition:enter-end="translate-x-0"
-             x-transition:leave="transform transition ease-in-out duration-300"
-             x-transition:leave-start="translate-x-0"
-             x-transition:leave-end="translate-x-full"
-             class="fixed inset-y-0 right-0 z-[65] w-full max-w-2xl bg-white dark:bg-slate-900 shadow-2xl flex flex-col border-l border-slate-200 dark:border-slate-800"
-             x-cloak>
-
-            <!-- Drawer Header -->
-            <div class="p-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50 dark:bg-slate-850 shrink-0">
-                <div class="flex items-center justify-between gap-3">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate" x-text="detailedTask ? detailedTask.project_name : 'Loading...'"></span>
-                        <template x-if="detailedTask">
-                            <span class="text-[10px] font-bold px-2 py-0.5 rounded-full"
-                                  :class="{
-                                      'bg-green-100 text-green-800': detailedTask.status === 'Completed',
-                                      'bg-amber-100 text-amber-800': detailedTask.status === 'Under Review',
-                                      'bg-blue-100 text-blue-800': detailedTask.status === 'In Progress',
-                                      'bg-red-100 text-red-800': detailedTask.status === 'Delayed',
-                                      'bg-slate-100 text-slate-700': detailedTask.status === 'Not Started'
-                                  }"
-                                  x-text="detailedTask.status"></span>
-                        </template>
-                    </div>
-
-                    <!-- Right Controls: View/Edit Switcher & Close -->
-                    <div class="flex items-center gap-2 shrink-0">
-                        <div class="inline-flex items-center p-0.5 bg-slate-200/80 dark:bg-slate-800 rounded-lg text-xs font-semibold">
-                            <button type="button"
-                                    @click="setDrawerMode('view')"
-                                    class="px-2.5 py-1 rounded-md transition-all flex items-center gap-1"
-                                    :class="drawerMode === 'view' ? 'bg-white dark:bg-slate-700 text-primary-600 dark:text-primary-400 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'">
-                                <i data-lucide="eye" class="w-3.5 h-3.5"></i>
-                                <span>View</span>
-                            </button>
-                            <button type="button"
-                                    @click="setDrawerMode('edit')"
-                                    class="px-2.5 py-1 rounded-md transition-all flex items-center gap-1"
-                                    :class="drawerMode === 'edit' ? 'bg-white dark:bg-slate-700 text-primary-600 dark:text-primary-400 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900 dark:text-slate-400'">
-                                <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
-                                <span>Edit</span>
-                            </button>
-                        </div>
-                        <button type="button" @click="closeDrawer()" class="p-1.5 hover:bg-slate-200 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg transition-colors" title="Close Drawer">
-                            <i data-lucide="x" class="w-5 h-5"></i>
-                        </button>
-                    </div>
-                </div>
-
-                <h3 class="text-sm font-bold text-slate-900 dark:text-white truncate mt-2" x-text="detailedTask ? detailedTask.activity : 'Loading task details...'"></h3>
+        <!-- Cotton Slide-Over Task Inspector Drawer -->
+        <c-right-drawer id="global-task-drawer" title="Task Inspector" width="xl">
+            <!-- Loader State -->
+            <div x-show="loadingDetail" class="h-64 flex flex-col items-center justify-center gap-2 text-slate-400">
+                <c-loading-spinner size="md"></c-loading-spinner>
+                <span class="text-xs font-medium">Fetching task details &amp; activity...</span>
             </div>
 
-            <!-- Drawer Body -->
-            <div class="flex-1 overflow-y-auto custom-scrollbar p-5 space-y-5">
-                <!-- Loader State -->
-                <div x-show="loadingDetail" class="h-64 flex flex-col items-center justify-center gap-2 text-slate-400">
-                    <div class="w-8 h-8 border-3 border-primary border-t-transparent rounded-full animate-spin"></div>
-                    <span class="text-xs font-medium">Fetching task details & activity...</span>
-                </div>
+            <!-- Content when loaded -->
+            <template x-if="!loadingDetail && detailedTask">
+                <div class="space-y-4">
+                    <!-- Top Meta & Mode Switcher -->
+                    <div class="flex items-center justify-between gap-2 pb-3 border-b" style="border-color:var(--border)">
+                        <div class="min-w-0 space-y-1">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="ft-badge ft-badge-neutral" x-text="detailedTask.project_name"></span>
+                                <span class="ft-badge ft-badge-primary" x-text="detailedTask.status"></span>
+                            </div>
+                            <h4 class="text-sm font-bold truncate" style="color:var(--text)" x-text="detailedTask.activity"></h4>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <c-tab-button label="View" icon="eye" variant="pill" active_condition="drawerMode === 'view'" @click="setDrawerMode('view')"></c-tab-button>
+                            <c-tab-button label="Edit" icon="edit-2" variant="pill" active_condition="drawerMode === 'edit'" @click="setDrawerMode('edit')"></c-tab-button>
+                        </div>
+                    </div>
 
-                <!-- Content when loaded -->
-                <template x-if="!loadingDetail && detailedTask">
-                    <div>
-                        <!-- MODE 1: VIEW DETAILS -->
-                        <div x-show="drawerMode === 'view'" class="space-y-5">
-                            <!-- Quick Meta Grid -->
-                            <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 bg-slate-50 dark:bg-slate-850 rounded-xl border border-slate-100 dark:border-slate-800 text-xs">
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Assignee</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.responsible_person_name"></span>
-                                </div>
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Planned Dates</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.planned_start + ' to ' + detailedTask.planned_finish"></span>
-                                </div>
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Duration</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.duration_days"></span>
-                                </div>
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Points</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.points || '—'"></span>
-                                </div>
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Branch / Workspace</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.branch_name"></span>
-                                </div>
-                                <div>
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Completed Date</span>
-                                    <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 mt-0.5 block" x-text="detailedTask.completed_at"></span>
+                    <!-- MODE 1: VIEW DETAILS -->
+                    <div x-show="drawerMode === 'view'" class="space-y-5">
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3.5 rounded-xl border text-xs" style="background:var(--surface-2); border-color:var(--border)">
+                            <c-info-field label="Assignee" value_class="font-semibold"><span x-text="detailedTask.responsible_person_name"></span></c-info-field>
+                            <c-info-field label="Planned Dates"><span x-text="detailedTask.planned_start + ' to ' + detailedTask.planned_finish"></span></c-info-field>
+                            <c-info-field label="Duration"><span x-text="detailedTask.duration_days"></span></c-info-field>
+                            <c-info-field label="Points"><span x-text="detailedTask.points || '—'"></span></c-info-field>
+                            <c-info-field label="Branch / Workspace"><span x-text="detailedTask.branch_name"></span></c-info-field>
+                            <c-info-field label="Completed Date"><span x-text="detailedTask.completed_at"></span></c-info-field>
+                        </div>
+
+                        <div x-show="detailedTask.remarks" class="p-3 rounded-xl border" style="background:var(--surface-2); border-color:var(--border)">
+                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color:var(--text-muted)">Manager Remarks / Instructions</span>
+                            <p class="text-xs mt-1 whitespace-pre-line italic" style="color:var(--text)" x-text="detailedTask.remarks"></p>
+                        </div>
+
+                        <div x-show="detailedTask.employee_note" class="p-3 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-xl border border-emerald-100 dark:border-emerald-900/30">
+                            <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block">Employee Completion Note</span>
+                            <p class="text-xs text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-line italic" x-text="detailedTask.employee_note"></p>
+                        </div>
+
+                        {% if request.user.is_superuser or 'projects.approve' in request.user.resolved_permissions or 'projects.edit' in request.user.resolved_permissions %}
+                        <div x-show="detailedTask.status !== 'Completed'" class="pt-1">
+                            <c-button type="button" @click="approveTask(detailedTask.id)" variant="accent" icon="check-circle" label="Approve Task (Mark Completed)" extra_class="w-full justify-center"></c-button>
+                        </div>
+                        {% endif %}
+
+                        <!-- Attachments -->
+                        <div x-show="detailedTask.attachments && detailedTask.attachments.length > 0" class="space-y-2 border-t pt-4" style="border-color:var(--border)">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-muted)">Attachments (<span x-text="detailedTask.attachments ? detailedTask.attachments.length : 0"></span>)</span>
+                                <div class="flex items-center gap-2" x-show="detailedTask.attachments && detailedTask.attachments.length > 1">
+                                    <c-select name="active_file_index" extra_class="w-48" attrs='x-model="activeFileIndex"'>
+                                        <template x-for="(file, idx) in detailedTask.attachments" :key="idx">
+                                            <option :value="idx" x-text="file.name"></option>
+                                        </template>
+                                    </c-select>
                                 </div>
                             </div>
 
-                            <!-- Remarks & Notes -->
-                            <div x-show="detailedTask.remarks" class="p-3 bg-slate-50 dark:bg-slate-850 rounded-xl border border-slate-100 dark:border-slate-800">
-                                <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Manager Remarks / Instructions</span>
-                                <p class="text-xs text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-line italic" x-text="detailedTask.remarks"></p>
-                            </div>
-
-                            <div x-show="detailedTask.employee_note" class="p-3 bg-emerald-50/60 dark:bg-emerald-950/20 rounded-xl border border-emerald-100 dark:border-emerald-900/30">
-                                <span class="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold uppercase tracking-wider block">Employee Completion Note</span>
-                                <p class="text-xs text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-line italic" x-text="detailedTask.employee_note"></p>
-                            </div>
-
-                            <!-- Quick Action: Approve Task (For Admins/Managers) -->
-                            {% if request.user.is_superuser or 'projects.approve' in request.user.resolved_permissions or 'projects.edit' in request.user.resolved_permissions %}
-                            <div x-show="detailedTask.status !== 'Completed'" class="pt-1">
-                                <button type="button" @click="approveTask(detailedTask.id)" class="w-full inline-flex justify-center items-center gap-1.5 px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-lg shadow-sm transition-colors">
-                                    <i data-lucide="check-circle" class="w-4 h-4"></i>
-                                    <span>Approve Task (Mark Completed)</span>
-                                </button>
-                            </div>
-                            {% endif %}
-
-                            <!-- File Viewer & Attachments Section -->
-                            <div x-show="detailedTask.attachments && detailedTask.attachments.length > 0" class="space-y-2 border-t border-slate-100 dark:border-slate-800 pt-4">
-                                <div class="flex items-center justify-between">
-                                    <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Attachments (<span x-text="detailedTask.attachments ? detailedTask.attachments.length : 0"></span>)</span>
-                                    <div class="flex items-center gap-2" x-show="detailedTask.attachments && detailedTask.attachments.length > 1">
-                                        <span class="text-[11px] text-slate-400">File:</span>
-                                        <select x-model="activeFileIndex" class="text-xs border border-slate-200 dark:border-slate-700 rounded p-1 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 focus:outline-none">
-                                            <template x-for="(file, idx) in detailedTask.attachments">
-                                                <option :value="idx" x-text="file.name"></option>
-                                            </template>
-                                        </select>
+                            <template x-if="detailedTask.attachments && detailedTask.attachments[activeFileIndex]">
+                                <div class="border rounded-xl p-3 space-y-2.5" style="background:var(--surface-2); border-color:var(--border)">
+                                    <div @click="window.open(detailedTask.attachments[activeFileIndex].url, '_blank')"
+                                         class="cursor-pointer border bg-white dark:bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[160px] max-h-[260px] hover:border-primary transition-colors group relative" style="border-color:var(--border)">
+                                        <template x-if="detailedTask.attachments[activeFileIndex].is_image">
+                                            <img :src="detailedTask.attachments[activeFileIndex].url" class="max-w-full max-h-[240px] object-contain rounded">
+                                        </template>
+                                        <template x-if="detailedTask.attachments[activeFileIndex].is_pdf">
+                                            <div class="flex flex-col items-center justify-center py-4 space-y-2 text-red-500">
+                                                <i data-lucide="file-text" class="w-10 h-10"></i>
+                                                <span class="text-xs font-bold" style="color:var(--text)" x-text="detailedTask.attachments[activeFileIndex].name"></span>
+                                                <span class="text-[10px]" style="color:var(--text-muted)">Click to preview PDF</span>
+                                            </div>
+                                        </template>
+                                        <template x-if="!detailedTask.attachments[activeFileIndex].is_image && !detailedTask.attachments[activeFileIndex].is_pdf">
+                                            <div class="flex flex-col items-center justify-center py-4 space-y-2 text-slate-400">
+                                                <i data-lucide="paperclip" class="w-10 h-10"></i>
+                                                <span class="text-xs font-bold" style="color:var(--text)" x-text="detailedTask.attachments[activeFileIndex].name"></span>
+                                            </div>
+                                        </template>
+                                    </div>
+                                    <div class="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 border rounded-lg p-2" style="border-color:var(--border)">
+                                        <div class="min-w-0 flex-1">
+                                            <span class="text-xs font-semibold block truncate" style="color:var(--text)" x-text="detailedTask.attachments[activeFileIndex].name"></span>
+                                            <span class="text-[10px] block uppercase" style="color:var(--text-muted)" x-text="detailedTask.attachments[activeFileIndex].type + ' attachment'"></span>
+                                        </div>
+                                        <c-button href="#" :href="detailedTask.attachments[activeFileIndex].url" variant="secondary" size="sm" icon="download" label="Download" target="_blank" download></c-button>
                                     </div>
                                 </div>
+                            </template>
+                        </div>
 
-                                <template x-if="detailedTask.attachments && detailedTask.attachments[activeFileIndex]">
-                                    <div class="border border-slate-200 dark:border-slate-800 rounded-xl bg-slate-50 dark:bg-slate-850 p-3 space-y-2.5">
-                                        <!-- Preview Box -->
-                                        <div @click="window.open(detailedTask.attachments[activeFileIndex].url, '_blank')"
-                                             class="cursor-pointer border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[160px] max-h-[260px] hover:border-primary transition-colors group relative">
-                                            <div class="absolute inset-0 bg-slate-950/20 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-                                                <span class="bg-slate-900/90 text-white text-[10px] font-bold px-3 py-1 rounded-full flex items-center gap-1 shadow">
-                                                    <i data-lucide="external-link" class="w-3 h-3"></i> Open Full View
-                                                </span>
-                                            </div>
+                        <!-- Collaborative Replies -->
+                        <div class="border-t pt-4 space-y-3" style="border-color:var(--border)">
+                            <span class="text-[10px] font-bold uppercase tracking-wider block" style="color:var(--text-muted)">Collaborative Discussion &amp; Updates</span>
 
-                                            <template x-if="detailedTask.attachments[activeFileIndex].is_image">
-                                                <img :src="detailedTask.attachments[activeFileIndex].url" class="max-w-full max-h-[240px] object-contain rounded">
+                            <div id="drawer-replies-scroll" class="max-h-60 overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
+                                <template x-if="!detailedTask.replies || detailedTask.replies.length === 0">
+                                    <div class="text-center py-6 text-xs italic" style="color:var(--text-muted)">
+                                        No comments or notes on this task yet.
+                                    </div>
+                                </template>
+
+                                <template x-for="r in detailedTask.replies">
+                                    <div class="flex items-start gap-2.5">
+                                        <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300">
+                                            <template x-if="r.author_photo_url">
+                                                <img :src="r.author_photo_url" class="w-full h-full object-cover">
                                             </template>
-
-                                            <template x-if="detailedTask.attachments[activeFileIndex].is_pdf">
-                                                <div class="flex flex-col items-center justify-center py-4 space-y-2 text-red-500">
-                                                    <i data-lucide="file-text" class="w-10 h-10"></i>
-                                                    <span class="text-xs font-bold text-slate-800 dark:text-slate-200" x-text="detailedTask.attachments[activeFileIndex].name"></span>
-                                                    <span class="text-[10px] text-slate-400">Click to preview PDF in new tab</span>
-                                                </div>
-                                            </template>
-
-                                            <template x-if="!detailedTask.attachments[activeFileIndex].is_image && !detailedTask.attachments[activeFileIndex].is_pdf">
-                                                <div class="flex flex-col items-center justify-center py-4 space-y-2 text-slate-400">
-                                                    <i data-lucide="paperclip" class="w-10 h-10"></i>
-                                                    <span class="text-xs font-bold text-slate-800 dark:text-slate-200" x-text="detailedTask.attachments[activeFileIndex].name"></span>
-                                                    <span class="text-[10px] text-slate-400">Click to open document</span>
-                                                </div>
+                                            <template x-if="!r.author_photo_url">
+                                                <span x-text="r.author_name.charAt(0).toUpperCase()"></span>
                                             </template>
                                         </div>
-
-                                        <!-- Attachment Info & Download -->
-                                        <div class="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-lg p-2">
-                                            <div class="min-w-0 flex-1">
-                                                <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 block truncate" x-text="detailedTask.attachments[activeFileIndex].name"></span>
-                                                <span class="text-[10px] text-slate-400 block uppercase" x-text="detailedTask.attachments[activeFileIndex].type + ' attachment'"></span>
+                                        <div class="flex-1 min-w-0 border rounded-xl p-2.5" style="background:var(--surface-2); border-color:var(--border)">
+                                            <div class="flex items-center justify-between gap-2">
+                                                <div class="flex items-baseline gap-1.5 min-w-0">
+                                                    <span class="text-[11px] font-bold truncate" style="color:var(--text)" x-text="r.author_name"></span>
+                                                    <span class="text-[9px] text-primary font-semibold uppercase shrink-0" x-text="r.author_role"></span>
+                                                </div>
+                                                <span class="text-[9px] shrink-0" style="color:var(--text-muted)" x-text="r.created_at"></span>
                                             </div>
-                                            <a :href="detailedTask.attachments[activeFileIndex].url" download target="_blank" class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 rounded-md transition-colors shrink-0">
-                                                <i data-lucide="download" class="w-3.5 h-3.5"></i> Download
-                                            </a>
+                                            <p class="text-xs mt-1 whitespace-pre-wrap" style="color:var(--text)" x-text="r.message"></p>
                                         </div>
                                     </div>
                                 </template>
                             </div>
 
-                            <!-- Discussion / Collaborative Replies Stream -->
-                            <div class="border-t border-slate-100 dark:border-slate-800 pt-4 space-y-3">
-                                <span class="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">Collaborative Discussion & Updates</span>
-
-                                <div id="drawer-replies-scroll" class="max-h-60 overflow-y-auto custom-scrollbar space-y-2.5 pr-1">
-                                    <template x-if="!detailedTask.replies || detailedTask.replies.length === 0">
-                                        <div class="text-center py-6 text-slate-400 text-xs italic">
-                                            No comments or notes on this task yet.
-                                        </div>
-                                    </template>
-
-                                    <template x-for="r in detailedTask.replies">
-                                        <div class="flex items-start gap-2.5">
-                                            <div class="w-7 h-7 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden shrink-0 flex items-center justify-center text-[10px] font-bold text-slate-600 dark:text-slate-300">
-                                                <template x-if="r.author_photo_url">
-                                                    <img :src="r.author_photo_url" class="w-full h-full object-cover">
-                                                </template>
-                                                <template x-if="!r.author_photo_url">
-                                                    <span x-text="r.author_name.charAt(0).toUpperCase()"></span>
-                                                </template>
-                                            </div>
-                                            <div class="flex-1 min-w-0 bg-slate-50 dark:bg-slate-850 border border-slate-150 dark:border-slate-800 rounded-xl p-2.5">
-                                                <div class="flex items-center justify-between gap-2">
-                                                    <div class="flex items-baseline gap-1.5 min-w-0">
-                                                        <span class="text-[11px] font-bold text-slate-900 dark:text-white truncate" x-text="r.author_name"></span>
-                                                        <span class="text-[9px] text-primary-600 dark:text-primary-400 font-semibold uppercase shrink-0" x-text="r.author_role"></span>
-                                                    </div>
-                                                    <span class="text-[9px] text-slate-400 shrink-0" x-text="r.created_at"></span>
-                                                </div>
-                                                <p class="text-xs text-slate-700 dark:text-slate-300 mt-1 whitespace-pre-wrap" x-text="r.message"></p>
-                                            </div>
-                                        </div>
-                                    </template>
-                                </div>
-
-                                <!-- Reply input -->
-                                <form @submit.prevent="submitReply()" class="flex gap-2 items-end pt-2">
-                                    <div class="flex-1">
-                                        <textarea x-model="newReplyMessage" rows="1" @keydown.enter.prevent="if($event.ctrlKey || $event.metaKey) { newReplyMessage += '\n' } else { submitReply() }" class="w-full text-xs p-2 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-none focus:ring-1 focus:ring-primary-500 bg-white dark:bg-slate-800 text-slate-900 dark:text-white" placeholder="Write a comment... (Enter to send, Ctrl+Enter for newline)"></textarea>
-                                    </div>
-                                    <button type="submit" :disabled="submittingReply" class="px-3 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm transition-colors shrink-0 flex items-center gap-1.5">
-                                        <template x-if="submittingReply">
-                                            <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                        </template>
-                                        <span>Send</span>
-                                    </button>
-                                </form>
-                            </div>
-                        </div>
-
-                        <!-- MODE 2: EDIT TASK FORM -->
-                        <div x-show="drawerMode === 'edit'" class="space-y-4">
-                            <!-- Notification Messages -->
-                            <div x-show="saveSuccess" class="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
-                                <i data-lucide="check" class="w-4 h-4 shrink-0"></i>
-                                <span x-text="saveSuccess"></span>
-                            </div>
-
-                            <div x-show="saveError" class="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg text-red-800 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
-                                <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
-                                <span x-text="saveError"></span>
-                            </div>
-
-                            <form @submit.prevent="saveTaskChanges()" class="space-y-4">
-                                <!-- Activity Description -->
-                                <div>
-                                    <label class="ft-label mb-1">Activity Description <span class="text-red-500">*</span></label>
-                                    <input type="text" x-model="editForm.activity" required class="ft-input p-2 text-xs w-full" placeholder="e.g. Duct Installation & Insulation">
-                                </div>
-
-                                <!-- Sequence Order -->
-                                <div>
-                                    <label class="ft-label mb-1">Sequence Order <span class="text-red-500">*</span></label>
-                                    <input type="number" x-model="editForm.order" min="1" required class="ft-input p-2 text-xs w-full">
-                                </div>
-
-                                <!-- Assignee Selection -->
-                                <div>
-                                    <label class="ft-label mb-1">Responsible Person (Assignee)</label>
-                                    <select x-model="editForm.responsible_person" class="ft-select p-2 text-xs w-full">
-                                        <option value="">-- Unassigned --</option>
-                                        {% for emp in employees %}
-                                        <option value="{{ emp.id }}">{{ emp.full_name }}</option>
-                                        {% endfor %}
-                                    </select>
-                                </div>
-
-                                <!-- Planned Dates -->
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label class="ft-label mb-1">Planned Start Date</label>
-                                        <input type="date" x-model="editForm.planned_start" @change="calculateDuration()" class="ft-input p-2 text-xs w-full">
-                                    </div>
-                                    <div>
-                                        <label class="ft-label mb-1">Planned Finish Date</label>
-                                        <input type="date" x-model="editForm.planned_finish" @change="calculateDuration()" class="ft-input p-2 text-xs w-full">
-                                    </div>
-                                </div>
-
-                                <!-- Duration & Status -->
-                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                    <div>
-                                        <label class="ft-label mb-1">Duration (Days)</label>
-                                        <input type="number" x-model="editForm.duration_days" min="1" class="ft-input p-2 text-xs w-full">
-                                    </div>
-                                    <div>
-                                        <label class="ft-label mb-1">Status <span class="text-red-500">*</span></label>
-                                        <select x-model="editForm.status" class="ft-select p-2 text-xs w-full">
-                                            {% for st_val, st_lbl in statuses %}
-                                            <option value="{{ st_val }}">{{ st_lbl }}</option>
-                                            {% endfor %}
-                                        </select>
-                                    </div>
-                                </div>
-
-                                <!-- Remarks -->
-                                <div>
-                                    <label class="ft-label mb-1">Manager Remarks / Instructions</label>
-                                    <textarea x-model="editForm.remarks" rows="3" class="ft-input p-2 text-xs w-full" placeholder="Add instructions, remarks or feedback..."></textarea>
-                                </div>
-
-                                <!-- New Attachment -->
-                                <div>
-                                    <label class="ft-label mb-1">Attach Reference File(s)</label>
-                                    <input type="file" id="drawer_assignment_attachments" multiple class="ft-input p-2 text-xs w-full cursor-pointer">
-                                    <p class="mt-1 text-[11px] text-gray-400">Allowed types: JPG, PNG, PDF. Max 10MB per file.</p>
-                                </div>
-
-                                <!-- Form Footer Actions -->
-                                <div class="flex items-center justify-end gap-2 pt-3 border-t border-slate-150 dark:border-slate-800">
-                                    <button type="button" @click="setDrawerMode('view')" class="px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors">Cancel</button>
-                                    <button type="submit" :disabled="savingTask" class="px-4 py-2 bg-primary hover:bg-primary-700 disabled:opacity-50 text-white text-xs font-bold rounded-lg shadow-sm transition-colors flex items-center gap-1.5">
-                                        <template x-if="savingTask">
-                                            <div class="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
-                                        </template>
-                                        <span x-text="savingTask ? 'Saving...' : 'Save Changes'"></span>
-                                    </button>
-                                </div>
+                            <form @submit.prevent="submitReply()" class="flex gap-2 items-end pt-2">
+                                <c-textarea name="new_reply_message" rows="1" extra_class="flex-1" placeholder="Write a comment... (Enter to send)" attrs='x-model="newReplyMessage" @keydown.enter.prevent="if($event.ctrlKey || $event.metaKey) { newReplyMessage += \"\n\" } else { submitReply() }"'></c-textarea>
+                                <c-button type="submit" variant="primary" size="md" icon="send" label="Send" :disabled="submittingReply"></c-button>
                             </form>
                         </div>
                     </div>
-                </template>
-            </div>
-        </div>
+
+                    <!-- MODE 2: EDIT TASK FORM -->
+                    <div x-show="drawerMode === 'edit'" class="space-y-4">
+                        <div x-show="saveSuccess" class="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2">
+                            <i data-lucide="check" class="w-4 h-4 shrink-0"></i>
+                            <span x-text="saveSuccess"></span>
+                        </div>
+
+                        <div x-show="saveError" class="p-3 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 rounded-lg text-red-800 dark:text-red-300 text-xs font-semibold flex items-center gap-2">
+                            <i data-lucide="alert-circle" class="w-4 h-4 shrink-0"></i>
+                            <span x-text="saveError"></span>
+                        </div>
+
+                        <form @submit.prevent="saveTaskChanges()" class="space-y-4">
+                            <c-input name="drawer_activity" label="Activity Description" required="true" placeholder="e.g. Duct Installation & Insulation" attrs='x-model="editForm.activity"'></c-input>
+
+                            <c-input type="number" name="drawer_order" label="Sequence Order" required="true" attrs='x-model="editForm.order" min="1"'></c-input>
+
+                            <c-select name="drawer_responsible" label="Responsible Person (Assignee)" attrs='x-model="editForm.responsible_person"'>
+                                <option value="">-- Unassigned --</option>
+                                {% for emp in employees %}
+                                <option value="{{ emp.id }}">{{ emp.full_name }}</option>
+                                {% endfor %}
+                            </c-select>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <c-input type="date" name="drawer_planned_start" label="Planned Start Date" attrs='x-model="editForm.planned_start" @change="calculateDuration()"'></c-input>
+                                <c-input type="date" name="drawer_planned_finish" label="Planned Finish Date" attrs='x-model="editForm.planned_finish" @change="calculateDuration()"'></c-input>
+                            </div>
+
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <c-input type="number" name="drawer_duration_days" label="Duration (Days)" attrs='x-model="editForm.duration_days" min="1"'></c-input>
+                                <c-select name="drawer_status" label="Status" required="true" attrs='x-model="editForm.status"'>
+                                    {% for st_val, st_lbl in statuses %}
+                                    <option value="{{ st_val }}">{{ st_lbl }}</option>
+                                    {% endfor %}
+                                </c-select>
+                            </div>
+
+                            <c-textarea name="drawer_remarks" label="Manager Remarks / Instructions" rows="3" placeholder="Add instructions, remarks or feedback..." attrs='x-model="editForm.remarks"'></c-textarea>
+
+                            <c-file-input id="drawer_assignment_attachments" name="drawer_assignment_attachments" label="Attach Reference File(s)" multiple="true" accept=".jpg,.jpeg,.png,.pdf" help="Allowed types: JPG, PNG, PDF. Max 10MB per file."></c-file-input>
+
+                            <div class="flex items-center justify-end gap-2 pt-3 border-t" style="border-color:var(--border)">
+                                <c-button type="button" @click="setDrawerMode('view')" variant="secondary" label="Cancel"></c-button>
+                                <c-button type="submit" variant="primary" icon="check" label="Save Changes" :disabled="savingTask"></c-button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </template>
+        </c-right-drawer>
     </div>
 </c-app-shell>

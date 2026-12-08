@@ -22,66 +22,49 @@
         </c-card>
 
         <!-- Table -->
-        <c-card padding="none">
-            <div class="overflow-x-auto">
-                <table class="ft-table">
-                    <thead>
-                        <tr>
-                            <th>Project Type Name</th>
-                            <th>Associated Projects Count</th>
-                            <th class="text-right">Actions</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for type in project_types %}
-                        <tr>
-                            <td>
-                                <a href="javascript:void(0)" hx-get="{% url 'projects:project_type_edit' type.pk %}" hx-target="#drawer-container" hx-swap="innerHTML" class="font-semibold hover:underline" style="color:var(--primary)">
-                                    {{ type.name }}
-                                </a>
-                            </td>
-                            <td>
-                                <c-badge variant="primary" label="{{ type.projects.count }} projects" ></c-badge>
-                            </td>
-                            <td class="text-right">
-                                <div class="flex items-center justify-end gap-1">
-                                    <c-button hx-get="{% url 'projects:project_type_edit' type.pk %}" hx-target="#drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="pencil" title="Edit" ></c-button>
-                                    <form action="{% url 'projects:project_type_delete' type.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project type?', () => $el.submit())">
-                                        {% csrf_token %}
-                                        <button type="submit" class="ft-btn ft-btn-ghost ft-btn-sm p-1 text-red-500 hover:text-red-600" title="Delete">
-                                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
-                                        </button>
-                                    </form>
-                                </div>
-                            </td>
-                        </tr>
-                        {% empty %}
-                        <tr>
-                            <td colspan="3" class="py-12">
-                                <c-empty-state icon="tag" title="No Project Types Found" description="Create a new project type to start organizing your work." ></c-empty-state>
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
+        <c-table id="project-types-table">
+            <c-slot name="header">
+                <th>Project Type Name</th>
+                <th>Associated Projects Count</th>
+                <th class="text-right">Actions</th>
+            </c-slot>
+
+            <c-slot name="body">
+                {% for type in project_types %}
+                <tr>
+                    <td>
+                        <a href="javascript:void(0)" hx-get="{% url 'projects:project_type_edit' type.pk %}" hx-target="#drawer-container" hx-swap="innerHTML" class="font-semibold hover:underline" style="color:var(--primary)">
+                            {{ type.name }}
+                        </a>
+                    </td>
+                    <td>
+                        <c-badge variant="primary" label="{{ type.projects_count }} projects" ></c-badge>
+                    </td>
+                    <td class="text-right">
+                        <div class="flex items-center justify-end gap-1">
+                            <c-button hx-get="{% url 'projects:project_type_edit' type.pk %}" hx-target="#drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="pencil" title="Edit" ></c-button>
+                            <form action="{% url 'projects:project_type_delete' type.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project type?', () => $el.submit())">
+                                {% csrf_token %}
+                                <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete" ></c-button>
+                            </form>
+                        </div>
+                    </td>
+                </tr>
+                {% endfor %}
+            </c-slot>
+
+            {% if not project_types %}
+            <c-slot name="empty">
+                <c-empty-state icon="tag" title="No Project Types Found" description="Create a new project type to start organizing your work." ></c-empty-state>
+            </c-slot>
+            {% endif %}
 
             {% if is_paginated %}
-            <div class="px-4 py-3 border-t flex items-center justify-between" style="border-color:var(--border); background:var(--surface-2)">
-                <span class="text-xs" style="color:var(--text-muted)">
-                    Showing <strong>{{ page_obj.start_index }}</strong> to <strong>{{ page_obj.end_index }}</strong> of <strong>{{ paginator.count }}</strong>
-                </span>
-                <div class="flex gap-2">
-                    {% if page_obj.has_previous %}
-                    <c-button href="?page={{ page_obj.previous_page_number }}&search={{ search }}" variant="secondary" size="sm" label="Previous" ></c-button>
-                    {% endif %}
-                    {% if page_obj.has_next %}
-                    <c-button href="?page={{ page_obj.next_page_number }}&search={{ search }}" variant="secondary" size="sm" label="Next" ></c-button>
-                    {% endif %}
-                </div>
-            </div>
+            <c-slot name="pagination">
+                <c-pagination page_obj="{{ page_obj }}" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}page="></c-pagination>
+            </c-slot>
             {% endif %}
-        </c-card>
+        </c-table>
     </div>
 
     <div id="drawer-container"></div>

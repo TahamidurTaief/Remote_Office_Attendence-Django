@@ -253,7 +253,8 @@ class ProjectTask(models.Model):
         """
         if self.status == 'Completed':
             return False
-        if self.planned_finish and self.planned_finish < _date.today():
+        from django.utils import timezone
+        if self.planned_finish and self.planned_finish < timezone.localdate():
             return True
         return False
 
@@ -294,52 +295,59 @@ class ProjectTask(models.Model):
 
         super().save(*args, **kwargs)
 
-        if is_delayed_transition and self.project and self.project.project_managers.exists():
+        if (is_delayed_transition or is_completed_transition) and self.project:
+            from django.db import transaction
             from apps.notifications.dispatch import log_activity
-            pms = self.project.project_managers.filter(is_active=True)
-            for pm in pms:
-                if pm.user:
-                    pm_user = pm.user
-                    subject = f"Task Delayed: {self.activity} in Project {self.project.name}"
-                    message = (
-                        f"Hello {pm.full_name},\n\n"
-                        f"The task '{self.activity}' in project '{self.project.name}' has been marked as Delayed.\n"
-                        f"Remarks: {self.remarks or 'None'}\n\n"
-                        f"Regards,\nFieldTrack System"
-                    )
-                    log_activity(
-                        actor=None,
-                        verb='task_delayed',
-                        target=self,
-                        metadata={'title': subject, 'message': message, 'remarks': self.remarks or ''},
-                        notify_users=[pm_user],
-                        email_also=True
-                    )
+            task_pk = self.pk
+            project_name = self.project.name
+            activity_text = self.activity
+            remarks_text = self.remarks or 'None'
+            emp_note_text = self.employee_note or 'None'
+            completed_at_val = self.completed_at
+            comp_att_url = self.completion_attachment.url if self.completion_attachment else ''
 
-        if is_completed_transition and self.project and self.project.project_managers.exists():
-            from apps.notifications.dispatch import log_activity
-            pms = self.project.project_managers.filter(is_active=True)
-            for pm in pms:
-                if pm.user:
-                    pm_user = pm.user
-                    subject = f"Task Completed: {self.activity} in Project {self.project.name}"
-                    message = (
-                        f"Hello {pm.full_name},\n\n"
-                        f"The task '{self.activity}' in project '{self.project.name}' has been marked as Completed.\n"
-                        f"Employee Note: {self.employee_note or 'None'}\n"
-                        f"Completed At: {self.completed_at}\n\n"
-                    )
-                    if self.completion_attachment:
-                        message += f"See attached proof file: {self.completion_attachment.url}\n\n"
-                    message += "Regards,\nFieldTrack System"
-                    log_activity(
-                        actor=None,
-                        verb='task_completed',
-                        target=self,
-                        metadata={'title': subject, 'message': message, 'employee_note': self.employee_note or ''},
-                        notify_users=[pm_user],
-                        email_also=True
-                    )
+            def _notify_pms():
+                pms = list(self.project.project_managers.filter(is_active=True).select_related('user'))
+                for pm in pms:
+                    if not pm.user:
+                        continue
+                    if is_delayed_transition:
+                        subject = f"Task Delayed: {activity_text} in Project {project_name}"
+                        message = (
+                            f"Hello {pm.full_name},\n\n"
+                            f"The task '{activity_text}' in project '{project_name}' has been marked as Delayed.\n"
+                            f"Remarks: {remarks_text}\n\n"
+                            f"Regards,\nFieldTrack System"
+                        )
+                        log_activity(
+                            actor=None,
+                            verb='task_delayed',
+                            target=self,
+                            metadata={'title': subject, 'message': message, 'remarks': self.remarks or ''},
+                            notify_users=[pm.user],
+                            email_also=True
+                        )
+                    if is_completed_transition:
+                        subject = f"Task Completed: {activity_text} in Project {project_name}"
+                        message = (
+                            f"Hello {pm.full_name},\n\n"
+                            f"The task '{activity_text}' in project '{project_name}' has been marked as Completed.\n"
+                            f"Employee Note: {emp_note_text}\n"
+                            f"Completed At: {completed_at_val}\n\n"
+                        )
+                        if comp_att_url:
+                            message += f"See attached proof file: {comp_att_url}\n\n"
+                        message += "Regards,\nFieldTrack System"
+                        log_activity(
+                            actor=None,
+                            verb='task_completed',
+                            target=self,
+                            metadata={'title': subject, 'message': message, 'employee_note': self.employee_note or ''},
+                            notify_users=[pm.user],
+                            email_also=True
+                        )
+
+            transaction.on_commit(_notify_pms)
 
 
     @property
@@ -404,6 +412,8 @@ class TaskDependency(models.Model):
         if self.predecessor_id == self.successor_id:
             raise ValidationError('A task cannot depend on itself.')
         if self.predecessor_id and self.successor_id:
+            if self.predecessor.project_id != self.successor.project_id:
+                raise ValidationError('Dependencies can only link tasks within the same project.')
             if TaskDependency.has_circular(self.predecessor_id, self.successor_id):
                 raise ValidationError(
                     f'Adding this dependency would create a circular dependency chain.'

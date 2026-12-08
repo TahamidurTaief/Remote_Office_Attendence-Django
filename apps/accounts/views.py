@@ -45,6 +45,30 @@ def get_client_ip(request):
     return request.META.get('REMOTE_ADDR') or ''
 
 
+def _get_trusted_device_hash(user_id, token):
+    return hashlib.sha256(f"{user_id}-{token}".encode('utf-8')).hexdigest()
+
+
+def _issue_trusted_device_cookie(response, user, ua, now):
+    from django.conf import settings
+    token = secrets.token_urlsafe(32)
+    device_hash = _get_trusted_device_hash(user.id, token)
+    TrustedDevice.objects.create(
+        user=user,
+        device_hash=device_hash,
+        device_name=(ua or '')[:250],
+        expire_at=now + timedelta(days=30),
+    )
+    response.set_cookie(
+        'ft_trusted_device',
+        token,
+        max_age=30 * 86400,
+        httponly=True,
+        samesite='Lax',
+        secure=getattr(settings, 'SESSION_COOKIE_SECURE', False),
+    )
+
+
 def get_device_id(request):
     device_id = request.POST.get('device_id') or request.headers.get('X-Device-Id')
     if not device_id:
@@ -183,11 +207,18 @@ class CustomLoginView(View):
             pad_response()
             return render(request, 'accounts/login.html', {'email_entered': email})
 
-        # 4.5 Check MFA Requirement (Skip if device is already trusted)
+        # 4.5 Check MFA Requirement (Skip only when a cryptographically random HttpOnly trusted-device cookie matches)
         sec_prof = getattr(user, 'security_profile', None)
         if sec_prof and sec_prof.mfa_enabled:
-            device_hash = hashlib.sha256(f"{user.id}-{device_id}".encode('utf-8')).hexdigest()
-            is_device_trusted = TrustedDevice.objects.filter(user=user, device_hash=device_hash, expire_at__gt=timezone.now()).exists()
+            trusted_token = request.COOKIES.get('ft_trusted_device', '')
+            is_device_trusted = False
+            if trusted_token:
+                device_hash = _get_trusted_device_hash(user.id, trusted_token)
+                is_device_trusted = TrustedDevice.objects.filter(
+                    user=user,
+                    device_hash=device_hash,
+                    expire_at__gt=timezone.now()
+                ).exists()
 
             if not is_device_trusted:
                 request.session['pending_mfa_user_id'] = user.id
@@ -221,19 +252,16 @@ class CustomLoginView(View):
         request.session.cycle_key()
         log_audit(user, 'user_login', summary=f"User logged in from {ip}", ip=ip)
 
-        # Check New Device Alert
-        device_hash = hashlib.sha256(f"{user.id}-{device_id}".encode('utf-8')).hexdigest()
-        user_has_trusted = TrustedDevice.objects.filter(user=user).exists()
-        is_device_trusted = TrustedDevice.objects.filter(user=user, device_hash=device_hash).exists()
-
-        if not user_has_trusted:
-            TrustedDevice.objects.create(
+        # Check New Device Alert (never auto-trust unverified devices for MFA)
+        trusted_token = request.COOKIES.get('ft_trusted_device', '')
+        is_device_trusted = bool(
+            trusted_token and TrustedDevice.objects.filter(
                 user=user,
-                device_hash=device_hash,
-                device_name=ua[:250],
-                expire_at=now + timedelta(days=30)
-            )
-        elif not is_device_trusted:
+                device_hash=_get_trusted_device_hash(user.id, trusted_token),
+                expire_at__gt=now
+            ).exists()
+        )
+        if TrustedDevice.objects.filter(user=user).exists() and not is_device_trusted:
             log_audit(user, 'new_device_login', summary=f"Unrecognized new device login from IP {ip}", ip=ip)
             if user.email:
                 try:
@@ -259,19 +287,11 @@ class CustomLoginView(View):
             is_active=True
         )
 
-        if remember_device:
-            expire_at = now + timedelta(days=30)
-            TrustedDevice.objects.update_or_create(
-                user=user,
-                device_hash=device_hash,
-                defaults={
-                    'device_name': ua[:250],
-                    'expire_at': expire_at
-                }
-            )
-
         pad_response()
-        return self.redirect_based_on_role(user)
+        response = self.redirect_based_on_role(user)
+        if remember_device:
+            _issue_trusted_device_cookie(response, user, ua, now)
+        return response
 
     def redirect_based_on_role(self, user):
         from apps.accounts.engine import PermissionEngine
@@ -1146,18 +1166,6 @@ class LoginMFAVerifyView(View):
             # Remove MFA pending marker (login() preserves non-auth session data)
             request.session.pop('pending_mfa_user_id', None)
 
-            # Record TrustedDevice if requested
-            if remember_device:
-                device_hash = hashlib.sha256(f"{user.id}-{device_id}".encode('utf-8')).hexdigest()
-                TrustedDevice.objects.update_or_create(
-                    user=user,
-                    device_hash=device_hash,
-                    defaults={
-                        'device_name': ua[:250],
-                        'expire_at': now + timedelta(days=30)
-                    }
-                )
-
             # Create UserSession with the NEW session key (after login() cycled it)
             UserSession.objects.create(
                 user=user,
@@ -1183,8 +1191,12 @@ class LoginMFAVerifyView(View):
                 # a full-page navigation, ensuring the session cookie is carried correctly.
                 response = HttpResponse(status=204)
                 response['HX-Redirect'] = target_url
-                return response
-            return redirect(target_url)
+            else:
+                response = redirect(target_url)
+
+            if remember_device:
+                _issue_trusted_device_cookie(response, user, ua, now)
+            return response
 
         log_audit(user, 'mfa_verify_fail', summary="Failed MFA verification attempt", ip=ip)
         return render(request, 'accounts/partials/login_mfa_step.html', {

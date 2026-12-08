@@ -82,15 +82,6 @@ class RoleRequiredMixin(RBACPermissionRequiredMixin):
         if request.user.is_superuser or getattr(request.user, 'role', '') in ['admin', 'system_owner', 'super_admin']:
             return super(RBACPermissionRequiredMixin, self).dispatch(request, *args, **kwargs)
 
-        if self.allowed_roles:
-            user_role_codes = list(
-                request.user.role_assignments.filter(role__is_active=True).values_list('role__code', flat=True)
-            )
-            if not user_role_codes and getattr(request.user, 'role', None):
-                user_role_codes = [request.user.role]
-            if any(r in self.allowed_roles for r in user_role_codes):
-                return super(RBACPermissionRequiredMixin, self).dispatch(request, *args, **kwargs)
-
         return super().dispatch(request, *args, **kwargs)
 
 

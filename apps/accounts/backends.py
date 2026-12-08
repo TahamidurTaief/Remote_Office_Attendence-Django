@@ -47,7 +47,7 @@ class PhoneOrEmailBackend(ModelBackend):
         q_filter = get_identifier_query(identifier)
         candidates = User.objects.filter(q_filter)
         for user in candidates:
-            if user.check_password(password):
+            if user.check_password(password) and self.user_can_authenticate(user):
                 return user
 
         return None

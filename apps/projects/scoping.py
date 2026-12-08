@@ -181,15 +181,14 @@ def get_scoped_project_queryset(user, codename='projects.view', action='view', b
                 q_filter |= Q(branch=user_branch)
         elif scope == DataScope.DEPARTMENT:
             dept_ids, dept_names = _extract_user_department_identity(user)
-            if not dept_ids and not dept_names:
-                return base_qs.none()
-            dept_filter = (
-                _build_employee_dept_q('project_managers__', dept_ids, dept_names) |
-                _build_employee_dept_q('project_members__', dept_ids, dept_names) |
-                _build_employee_dept_q('site_engineers__', dept_ids, dept_names) |
-                _build_employee_dept_q('tasks__responsible_person__', dept_ids, dept_names)
-            )
-            q_filter |= dept_filter
+            if dept_ids or dept_names:
+                dept_filter = (
+                    _build_employee_dept_q('project_managers__', dept_ids, dept_names) |
+                    _build_employee_dept_q('project_members__', dept_ids, dept_names) |
+                    _build_employee_dept_q('site_engineers__', dept_ids, dept_names) |
+                    _build_employee_dept_q('tasks__responsible_person__', dept_ids, dept_names)
+                )
+                q_filter |= dept_filter
         elif scope == DataScope.TEAM:
             if emp_master:
                 from apps.employees.hierarchy_services import OrgHierarchyService
@@ -231,7 +230,8 @@ def get_scoped_project_or_404(user, pk, codename='projects.view', action='view',
         raise Http404("Project not found.")
 
     if select_for_update:
-        return scoped_qs.select_for_update().get(pk=pk)
+        # Lock base row without DISTINCT / OUTER JOIN so PostgreSQL FOR UPDATE succeeds
+        return Project.objects.select_for_update().get(pk=pk)
     return scoped_qs.filter(pk=pk).first()
 
 
@@ -286,16 +286,15 @@ def get_scoped_project_task_queryset(user, action='view', base_qs=None):
                 )
         elif scope == DataScope.DEPARTMENT:
             dept_ids, dept_names = _extract_user_department_identity(user)
-            if not dept_ids and not dept_names:
-                return base_qs.none()
-            dept_filter = (
-                _build_employee_dept_q('responsible_person__', dept_ids, dept_names) |
-                _build_employee_dept_q('project__project_managers__', dept_ids, dept_names) |
-                _build_employee_dept_q('project__project_members__', dept_ids, dept_names) |
-                _build_employee_dept_q('project__site_engineers__', dept_ids, dept_names) |
-                _build_employee_dept_q('project__tasks__responsible_person__', dept_ids, dept_names)
-            )
-            q_filter |= dept_filter
+            if dept_ids or dept_names:
+                dept_filter = (
+                    _build_employee_dept_q('responsible_person__', dept_ids, dept_names) |
+                    _build_employee_dept_q('project__project_managers__', dept_ids, dept_names) |
+                    _build_employee_dept_q('project__project_members__', dept_ids, dept_names) |
+                    _build_employee_dept_q('project__site_engineers__', dept_ids, dept_names) |
+                    _build_employee_dept_q('project__tasks__responsible_person__', dept_ids, dept_names)
+                )
+                q_filter |= dept_filter
         elif scope == DataScope.TEAM:
             if emp_master:
                 from apps.employees.hierarchy_services import OrgHierarchyService
@@ -337,7 +336,7 @@ def get_scoped_project_task_or_404(user, pk, action='view', select_for_update=Fa
         raise Http404("Task not found.")
 
     if select_for_update:
-        return scoped_qs.select_for_update().get(pk=pk)
+        return ProjectTask.objects.select_for_update().get(pk=pk)
     return scoped_qs.filter(pk=pk).first()
 
 
@@ -367,7 +366,7 @@ def get_scoped_project_material_or_404(user, pk, codename='projects.edit', actio
         raise Http404("Material not found.")
 
     if select_for_update:
-        return scoped_qs.select_for_update().get(pk=pk)
+        return ProjectMaterial.objects.select_for_update().get(pk=pk)
     return scoped_qs.filter(pk=pk).first()
 
 
@@ -397,7 +396,7 @@ def get_scoped_progress_log_or_404(user, pk, codename='projects.edit', action='e
         raise Http404("Progress log not found.")
 
     if select_for_update:
-        return scoped_qs.select_for_update().get(pk=pk)
+        return DailyProgressLog.objects.select_for_update().get(pk=pk)
     return scoped_qs.filter(pk=pk).first()
 
 
@@ -427,7 +426,7 @@ def get_scoped_manpower_or_404(user, pk, codename='projects.edit', action='edit'
         raise Http404("Manpower log not found.")
 
     if select_for_update:
-        return scoped_qs.select_for_update().get(pk=pk)
+        return ManpowerDeployment.objects.select_for_update().get(pk=pk)
     return scoped_qs.filter(pk=pk).first()
 
 
@@ -442,5 +441,5 @@ def get_scoped_task_dependency_or_404(user, pk, action='edit', select_for_update
         raise Http404("Dependency not found.")
 
     if select_for_update:
-        return qs.select_for_update().get(pk=pk)
+        return TaskDependency.objects.select_for_update().get(pk=pk)
     return qs.filter(pk=pk).first()

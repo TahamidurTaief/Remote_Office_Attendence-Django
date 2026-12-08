@@ -259,14 +259,11 @@ class ProjectMaterialForm(forms.ModelForm):
         required_qty = cleaned_data.get('required_qty')
         received_qty = cleaned_data.get('received_qty')
 
-        # #5 — Over-delivery: allow but surface a non-blocking info note.
-        # Hard-blocking would frustrate site teams who sometimes receive buffer stock.
-        # The balance property on the model will show as negative, signalling over-delivery.
+        # Over-delivery: allow saving buffer stock without blocking form_valid
         if required_qty is not None and received_qty is not None and received_qty > required_qty:
-            self.add_error(
-                'received_qty',
+            self.over_delivery_warning = (
                 f'Received quantity ({received_qty}) exceeds required quantity ({required_qty}). '
-                'This is allowed (over-delivery), but verify the figures are correct.'
+                'Over-delivery is allowed; verify figures are accurate.'
             )
 
         return cleaned_data

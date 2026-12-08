@@ -24,22 +24,22 @@
     </div>
 
     {# Optional default responsible person #}
-    <div class="flex flex-col gap-1">
-      <label for="default_employee_id" class="ft-label">Default Assigned Employee (Optional)</label>
-      <select name="default_employee_id" id="default_employee_id" class="ft-input text-xs w-full min-h-[44px]">
-        <option value="">-- Auto-detect from sheet or Leave Unassigned --</option>
-        {% for emp in project.site_engineers.all %}
-          <option value="{{ emp.pk }}">{{ emp.full_name }} (Site Engineer)</option>
-        {% endfor %}
-        {% for emp in project.project_managers.all %}
-          <option value="{{ emp.pk }}">{{ emp.full_name }} (Project Manager)</option>
-        {% endfor %}
-        {% for emp in project.project_members.all %}
-          <option value="{{ emp.pk }}">{{ emp.full_name }} (Member)</option>
-        {% endfor %}
-      </select>
-      <p class="ft-help-text">Any task without an identified responsible person will use this assignee.</p>
-    </div>
+    <c-select
+      name="default_employee_id"
+      id="default_employee_id"
+      label="Default Assigned Employee (Optional)"
+      help="Any task without an identified responsible person will use this assignee.">
+      <option value="">-- Auto-detect from sheet or Leave Unassigned --</option>
+      {% for emp in project.site_engineers.all %}
+        <option value="{{ emp.pk }}">{{ emp.full_name }} (Site Engineer)</option>
+      {% endfor %}
+      {% for emp in project.project_managers.all %}
+        <option value="{{ emp.pk }}">{{ emp.full_name }} (Project Manager)</option>
+      {% endfor %}
+      {% for emp in project.project_members.all %}
+        <option value="{{ emp.pk }}">{{ emp.full_name }} (Member)</option>
+      {% endfor %}
+    </c-select>
 
     {# Security & Limits Notice #}
     <div class="p-3 bg-gray-50 dark:bg-gray-800/50 rounded-xl border border-gray-100 dark:border-gray-800 text-xs text-gray-500 space-y-1">

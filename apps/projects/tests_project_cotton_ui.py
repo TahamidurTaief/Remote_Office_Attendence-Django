@@ -139,9 +139,17 @@ class ProjectCottonUITests(TestCase):
     # 1. Route Permissions
     def test_routes_require_authentication(self):
         routes = [
+            reverse("projects:project_list"),
             reverse("projects:project_detail", kwargs={"pk": self.project.pk}),
             reverse("projects:project_gantt", kwargs={"pk": self.project.pk}),
             reverse("projects:project_edit", kwargs={"pk": self.project.pk}),
+            reverse("projects:project_type_list"),
+            reverse("projects:template_list"),
+            reverse("projects:template_add"),
+            reverse("projects:global_task_list"),
+            reverse("projects:global_task_add"),
+            reverse("projects:project_task_add", kwargs={"project_id": self.project.pk}),
+            reverse("projects:project_task_edit", kwargs={"pk": self.task1.pk}),
             f"{reverse('audit:activity_list')}?module=projects&object_id={self.project.pk}",
         ]
         for url in routes:
@@ -296,9 +304,17 @@ class ProjectCottonUITests(TestCase):
         self._login(self.admin)
 
         routes = [
+            reverse("projects:project_list"),
             reverse("projects:project_detail", kwargs={"pk": self.project.pk}),
             reverse("projects:project_gantt", kwargs={"pk": self.project.pk}),
             reverse("projects:project_edit", kwargs={"pk": self.project.pk}),
+            reverse("projects:project_type_list"),
+            reverse("projects:template_list"),
+            reverse("projects:template_add"),
+            reverse("projects:global_task_list"),
+            reverse("projects:global_task_add"),
+            reverse("projects:project_task_add", kwargs={"project_id": self.project.pk}),
+            reverse("projects:project_task_edit", kwargs={"pk": self.task1.pk}),
             f"{reverse('audit:activity_list')}?module=projects&object_id={self.project.pk}",
         ]
 
@@ -316,7 +332,7 @@ class ProjectCottonUITests(TestCase):
             # Ignore search inputs inside c-select dropdown and global shell inputs
             raw_unwrapped = [
                 inp for inp in re.findall(r'<input\b[^>]*>', main_content)
-                if not any(allowed in inp for allowed in ['type="hidden"', "type='hidden'", "searchInput", "opacity-0", "ft-input", "checkbox"])
+                if not any(allowed in inp for allowed in ['type="hidden"', "type='hidden'", 'type="radio"', "searchInput", "ft-cmd-input", "opacity-0", "ft-input", "checkbox"])
             ]
             self.assertEqual(raw_unwrapped, [], f"{url} contains unwrapped raw input: {raw_unwrapped}")
 
@@ -333,9 +349,9 @@ class ProjectCottonUITests(TestCase):
         self.assertIn("selectedTasks", html)
         self.assertIn("toggleAll()", html)
 
-        # HTMX attributes survive
+        # HTMX attributes and CSRF config hook survive
         self.assertIn("hx-post=", html)
-        self.assertIn("hx-headers=", html)
+        self.assertIn("X-CSRFToken", html)
 
     def test_project_form_field_level_accessible_red_errors_rendered(self):
         self._login(self.admin)
@@ -364,3 +380,41 @@ class ProjectCottonUITests(TestCase):
         self.assertIn("aria-invalid=\"true\"", html)
         self.assertIn("ft-error-text", html)
         self.assertIn("border-red-500", html)
+
+    def test_project_material_allows_over_delivery_and_cross_project_dep_blocked(self):
+        from apps.projects.forms import ProjectMaterialForm
+        from apps.projects.models import TaskDependency
+        from django.core.exceptions import ValidationError
+
+        form = ProjectMaterialForm(data={
+            "material_name": "Copper Pipe",
+            "unit": "meter",
+            "required_qty": "10.00",
+            "received_qty": "15.00",
+            "remarks": "Buffer stock",
+        })
+        self.assertTrue(form.is_valid(), form.errors)
+
+        other_task = ProjectTask.objects.create(
+            project=self.other_project,
+            order=1,
+            activity="Other Project Task",
+        )
+        dep = TaskDependency(predecessor=self.task1, successor=other_task, dep_type="FS")
+        with self.assertRaises(ValidationError):
+            dep.clean()
+
+    def test_csv_export_sanitizes_formulas_and_handles_bad_task_ids(self):
+        self._login(self.admin)
+        ProjectTask.objects.create(
+            project=self.project,
+            order=3,
+            activity="=CMD('calc')",
+            remarks="+SUM(A1:A2)",
+        )
+        url = reverse("projects:export_tasks_csv", kwargs={"pk": self.project.pk})
+        resp = self.client.get(f"{url}?task_ids=invalid,abc")
+        self.assertEqual(resp.status_code, 200)
+        csv_text = resp.content.decode("utf-8")
+        self.assertIn("'=CMD('calc')", csv_text)
+        self.assertIn("'+SUM(A1:A2)", csv_text)

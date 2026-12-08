@@ -86,7 +86,7 @@ _MFA_EXEMPT_PREFIXES = (
     '/logout/',
     '/static/',
     '/media/',
-    '/api/',
+    '/api/session/validate/',
     '/login/',
     '/__reload__/',
 )
@@ -127,7 +127,13 @@ class MFARequiredMiddleware:
                 except UserSecurityProfile.DoesNotExist:
                     sec_prof = None
             if not sec_prof or not sec_prof.mfa_enabled:
-                request._mfa_force_redirect = redirect('/account/security/')
+                if request.path.startswith('/api/') or 'application/json' in request.headers.get('Accept', ''):
+                    request._mfa_force_redirect = JsonResponse(
+                        {'success': False, 'error': 'MFA setup required.', 'redirect': '/account/security/'},
+                        status=403
+                    )
+                else:
+                    request._mfa_force_redirect = redirect('/account/security/')
 
 
 class SuspendedEmployeeMiddleware:

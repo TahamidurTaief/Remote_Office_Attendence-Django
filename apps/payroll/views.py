@@ -643,8 +643,14 @@ class MyPayslipsView(LoginRequiredMixin, ListView):
             emp = user.employee_profile.master_employee
 
         if not emp:
-            # Fallback search by email / phone
-            emp = Employee.objects.filter(Q(personal_email=user.email) | Q(phone=user.phone)).first()
+            # Fallback search by non-empty email / phone only to prevent matching blank fields
+            fallback_q = Q()
+            if getattr(user, 'email', None) and user.email.strip():
+                fallback_q |= Q(personal_email__iexact=user.email.strip())
+            if getattr(user, 'phone', None) and user.phone.strip():
+                fallback_q |= Q(phone=user.phone.strip())
+            if fallback_q:
+                emp = Employee.objects.filter(fallback_q).first()
 
         if not emp:
             return EmployeePayrollCalculation.objects.none()

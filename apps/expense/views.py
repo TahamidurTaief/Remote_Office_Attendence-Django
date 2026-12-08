@@ -418,14 +418,14 @@ class BaseProcessExpenseView(View):
                 # Needs to be reporting manager of the employee or their delegate
                 emp_master = getattr(expense.employee, 'master_employee', None)
                 if not emp_master:
-                    if PermissionEngine.evaluate(user, 'expense.approve').allowed:
+                    if get_scoped_expense_queryset(user, permission_code='expense.approve', action='approve', include_owner=False).filter(pk=expense.pk).exists():
                         return super().dispatch(request, *args, **kwargs)
                     from django.http import HttpResponseForbidden
                     return HttpResponseForbidden("No manager link or profile found to evaluate.")
                 
                 reporting_manager = emp_master.reporting_manager
                 if not reporting_manager:
-                    if PermissionEngine.evaluate(user, 'expense.approve').allowed:
+                    if get_scoped_expense_queryset(user, permission_code='expense.approve', action='approve', include_owner=False).filter(pk=expense.pk).exists():
                         return super().dispatch(request, *args, **kwargs)
                     from django.http import HttpResponseForbidden
                     return HttpResponseForbidden("This employee has no reporting manager assigned.")
@@ -464,15 +464,12 @@ class BaseProcessExpenseView(View):
                     return HttpResponseForbidden("You are not authorized to approve this expense at the Manager stage.")
                     
             elif expense.status == 'pending_finance':
-                from apps.accounts.engine import PermissionEngine
-                res = PermissionEngine.evaluate(user, 'expense.approve')
-                if not res.allowed:
+                if not get_scoped_expense_queryset(user, permission_code='expense.approve', action='approve', include_owner=False).filter(pk=expense.pk).exists():
                     from django.http import HttpResponseForbidden
                     return HttpResponseForbidden("You do not have Finance permissions to process this expense.")
                     
             elif expense.status == 'pending_accounts':
-                res_acc = PermissionEngine.evaluate(user, 'expense.approve')
-                if not res_acc.allowed:
+                if not get_scoped_expense_queryset(user, permission_code='expense.approve', action='approve', include_owner=False).filter(pk=expense.pk).exists():
                     from django.http import HttpResponseForbidden
                     return HttpResponseForbidden("You do not have Accounts permissions to process this expense.")
                     
