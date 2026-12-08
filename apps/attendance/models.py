@@ -96,6 +96,12 @@ class Attendance(models.Model):
     sync_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     client_event_time = models.DateTimeField(null=True, blank=True)
     synced_at = models.DateTimeField(null=True, blank=True)
+    shift_date = models.DateField(null=True, blank=True, db_index=True)
+    shift_start_time = models.TimeField(null=True, blank=True)
+    shift_end_time = models.TimeField(null=True, blank=True)
+    shift_timezone = models.CharField(max_length=64, null=True, blank=True)
+    checkout_deadline_at = models.DateTimeField(null=True, blank=True, db_index=True)
+    shift_policy_version = models.PositiveIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -143,7 +149,7 @@ class AttendanceLocation(models.Model):
     latitude = models.DecimalField(max_digits=9, decimal_places=6)
     longitude = models.DecimalField(max_digits=9, decimal_places=6)
     address = models.CharField(max_length=255)
-    accuracy = models.FloatField()
+    accuracy = models.FloatField(null=True, blank=True)
     event_photo = models.ImageField(upload_to='attendance/photos/%Y/%m/%d/', null=True, blank=True)
     timestamp = models.DateTimeField()
     
@@ -247,6 +253,9 @@ class AttendancePolicy(models.Model):
         ),
         default='warning'
     )
+    shift_lifecycle_enforced = models.BooleanField(default=False)
+    shift_policy_version = models.PositiveIntegerField(default=1)
+    shift_lifecycle_activated_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         verbose_name_plural = "Attendance Policies"
@@ -450,3 +459,67 @@ def sync_overtime_request_status(sender, instance, **kwargs):
                 ot_req.save()
         except OvertimeRequest.DoesNotExist:
             pass
+
+
+class RetentionRunLog(models.Model):
+    """Durable audit log for any future approved retention/archival run."""
+    run_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    started_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    cutoff_expired_date = models.DateField()
+    cutoff_purged_before = models.DateTimeField()
+    expired_count = models.PositiveIntegerField(default=0)
+    purged_attendance_count = models.PositiveIntegerField(default=0)
+    purged_location_count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ['-started_at']
+
+    def __str__(self):
+        return f"RetentionRun {self.run_uuid} ({self.started_at:%Y-%m-%d})"
+
+
+class AttendanceCoverageRecord(models.Model):
+    """
+    Independent employee-day completeness attestation ledger.
+    Attests whether attendance ingestion/sync windows closed cleanly for (employee, date),
+    or records incomplete activity / retention tombstone / late offline reconciliation.
+    """
+    COVERAGE_CHOICES = (
+        ('complete', 'Complete'),
+        ('incomplete_activity', 'Incomplete Activity'),
+        ('purged_retained', 'Purged Retained'),
+        ('reconciled_late_offline', 'Reconciled Late Offline'),
+        ('unknown', 'Unknown'),
+    )
+
+    employee = models.ForeignKey(
+        EmployeeProfile,
+        on_delete=models.CASCADE,
+        related_name='coverage_records',
+        db_index=True,
+    )
+    date = models.DateField(db_index=True)
+    coverage_state = models.CharField(max_length=24, choices=COVERAGE_CHOICES, default='unknown')
+    attestation_source = models.CharField(max_length=40)
+    offline_grace_closed_at = models.DateTimeField(null=True, blank=True)
+    retention_run = models.ForeignKey(
+        RetentionRunLog,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name='coverage_records',
+    )
+    expiry_reason = models.CharField(max_length=64, blank=True)
+    pre_purge_status = models.CharField(max_length=32, blank=True)
+    attested_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['employee', 'date'], name='uniq_att_coverage_emp_date'),
+        ]
+        ordering = ['-date', 'employee_id']
+
+    def __str__(self):
+        return f"{self.employee.full_name} - {self.date}: {self.coverage_state}"

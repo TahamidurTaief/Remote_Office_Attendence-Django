@@ -444,6 +444,8 @@
   const photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
   const officeLat = {{ branch.latitude|default:"23.8103" }};
   const officeLng = {{ branch.longitude|default:"90.4125" }};
+  const ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
+  let pendingOfflineCheckInUuid = null;
   let watchId = null;
 
   // 1. Live Clock
@@ -501,30 +503,41 @@
     });
   }
 
+  let locationCapturedAt = null;
+
   async function startGPS() {
     const retryBtn = document.getElementById('gps-retry-btn');
     const loadingTitle = document.getElementById('gps-loading-title');
     const loadingSubtitle = document.getElementById('gps-loading-subtitle');
     if (retryBtn) retryBtn.classList.add('hidden');
     if (loadingTitle) {
-      loadingTitle.textContent = 'Acquiring GPS satellite fix...';
+      loadingTitle.textContent = 'Acquiring fresh GPS fix...';
       loadingTitle.className = 'text-xs font-bold text-amber-600';
     }
-    if (loadingSubtitle) loadingSubtitle.textContent = 'Connecting to high-accuracy sensors...';
+    if (loadingSubtitle) loadingSubtitle.textContent = 'Aiming for 20-50m accuracy (up to 15s)...';
 
-    // Fast-path: Check if LocationGuard already has cached/verified coordinates
-    if (window.LocationGuard && window.LocationGuard.currentPosition) {
-      handleLocationSuccess({ coords: window.LocationGuard.currentPosition });
-      return;
-    }
-    const cachedPos = localStorage.getItem('ft_last_position');
-    if (cachedPos) {
-      try {
-        const parsed = JSON.parse(cachedPos);
-        if (parsed && parsed.latitude && parsed.longitude) {
-          handleLocationSuccess({ coords: parsed });
+    if (window.LocationGuard && typeof window.LocationGuard.acquireFreshFix === 'function') {
+      const fixRes = await window.LocationGuard.acquireFreshFix({
+        maxAccuracyMeters: 100,
+        targetAccuracyMeters: 50,
+        maxDurationMs: 15000
+      });
+      if (fixRes && fixRes.ok && fixRes.coords) {
+        locationCapturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
+        handleLocationSuccess({ coords: fixRes.coords, timestamp: fixRes.coords.timestamp });
+      } else {
+        isGpsReady = false;
+        locationCapturedAt = null;
+        if (loadingTitle) {
+          loadingTitle.textContent = (fixRes && fixRes.reason === 'poor_accuracy') ? 'GPS accuracy too low' : 'GPS fix unavailable';
+          loadingTitle.className = 'text-xs font-bold text-red-600';
         }
-      } catch(e) {}
+        if (loadingSubtitle && fixRes && fixRes.message) {
+          loadingSubtitle.textContent = fixRes.message;
+        }
+        if (retryBtn) retryBtn.classList.remove('hidden');
+      }
+      return;
     }
 
     if (!navigator.geolocation) {
@@ -537,47 +550,33 @@
     }
 
     try {
-      // Step 1: Try high accuracy GPS (satellite / hardware) with 5s timeout
       const pos = await requestPosition({
         enableHighAccuracy: true,
-        timeout: 5000,
-        maximumAge: 5000
+        timeout: 15000,
+        maximumAge: 0
       });
-      handleLocationSuccess(pos);
-    } catch (errHigh) {
-      console.warn('High accuracy timed out or failed, falling back to network geolocation:', errHigh);
-      try {
-        // Step 2: Fallback to standard network geolocation with cached positions allowed
-        const pos = await requestPosition({
-          enableHighAccuracy: false,
-          timeout: 5000,
-          maximumAge: 60000
-        });
-        handleLocationSuccess(pos);
-      } catch (errLow) {
-        // Step 3: Check LocationGuard fallback if available
-        if (window.LocationGuard && window.LocationGuard.DEFAULT_FALLBACK) {
-          handleLocationSuccess({ coords: window.LocationGuard.DEFAULT_FALLBACK });
-        } else {
-          handleLocationError(errLow);
-        }
+      if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
+        throw new Error('GPS accuracy out of bounds');
       }
-    }
-
-    // Also start continuous watcher to refine position precision
-    if (!watchId) {
-      watchId = navigator.geolocation.watchPosition(
-        handleLocationSuccess,
-        null,
-        { enableHighAccuracy: true, maximumAge: 10000 }
-      );
+      const sampleTs = (Number.isFinite(pos.timestamp) && pos.timestamp > 0) ? pos.timestamp : Date.now();
+      locationCapturedAt = new Date(sampleTs).toISOString();
+      handleLocationSuccess(pos);
+    } catch (err) {
+      isGpsReady = false;
+      locationCapturedAt = null;
+      handleLocationError(err);
     }
   }
 
   function handleLocationSuccess(position) {
-    const lat = position.coords.latitude;
-    const lng = position.coords.longitude;
-    const acc = position.coords.accuracy || 20;
+    const lat = Number(position.coords.latitude);
+    const lng = Number(position.coords.longitude);
+    const acc = Number(position.coords.accuracy);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
+      return;
+    }
+    const sampleTs = (Number.isFinite(position.timestamp) && position.timestamp > 0) ? position.timestamp : Date.now();
+    locationCapturedAt = position.coords.capturedAt || new Date(sampleTs).toISOString();
 
     document.getElementById('id_latitude').value = lat;
     document.getElementById('id_longitude').value = lng;
@@ -691,6 +690,7 @@
   let activePreparedPhoto = null;
   let activePunchUuid = null;
   let activeCaptureTimestamp = null;
+  let activePunchEventTime = null;
 
   async function handlePhotoSelect(input) {
     if (input.files && input.files[0]) {
@@ -769,6 +769,7 @@
     activePreparedPhoto = null;
     activePunchUuid = null;
     activeCaptureTimestamp = null;
+    activePunchEventTime = null;
 
     const previewImg = document.getElementById('photo-preview-img');
     const placeholder = document.getElementById('photo-placeholder');
@@ -823,8 +824,11 @@
   async function submitCheckIn() {
     const lat = document.getElementById('id_latitude').value;
     const lng = document.getElementById('id_longitude').value;
-    if (!isGpsReady || !lat || !lng || lat === '0' || lng === '0') {
-      if (window.showToast) showToast('GPS location is required to check in. Please enable location.', 'error');
+    const acc = document.getElementById('id_accuracy').value;
+    const hasCoords = lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+    const hasAcc = acc !== '' && Number.isFinite(Number(acc)) && Number(acc) > 0;
+    if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
+      if (window.showToast) showToast('Fresh GPS location is required to check in. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
       return;
     }
@@ -834,15 +838,20 @@
     }
 
     const btn = document.getElementById('submit-action-btn');
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Checking in...';
 
-    // Preserve punch UUID & event timestamp across retries / offline sync
+    // Preserve punch UUID & final punch event timestamp (captured after location sample) across retries
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
+    if (!activePunchEventTime) {
+      const locMs = Date.parse(locationCapturedAt) || 0;
+      activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
+    }
     const sync_uuid = activePunchUuid;
-    const clientEventTime = activeCaptureTimestamp || new Date().toISOString();
+    const clientEventTime = activePunchEventTime;
 
     // ── Offline punch handling ──────────────────────────────────────
     if (!navigator.onLine) {
@@ -852,11 +861,12 @@
             action: 'check_in',
             latitude: lat,
             longitude: lng,
-            accuracy: document.getElementById('id_accuracy').value || 0,
+            accuracy: acc,
             address: document.getElementById('id_address').value || 'Verified Branch Location',
             type: document.getElementById('id_attendance_type').value || 'office',
             sync_uuid: sync_uuid,
             client_event_time: clientEventTime,
+            location_captured_at: locationCapturedAt,
             photo: photoBase64 || null
           }).then(() => {
             if (window.showToast) showToast('Offline check-in saved locally. Will sync when back online.', 'info');
@@ -893,11 +903,12 @@
     const formData = new FormData();
     formData.append('latitude', lat);
     formData.append('longitude', lng);
-    formData.append('accuracy', document.getElementById('id_accuracy').value || 0);
+    formData.append('accuracy', acc);
     formData.append('address', document.getElementById('id_address').value || 'Verified Branch Location');
     formData.append('type', document.getElementById('id_attendance_type').value || 'office');
     formData.append('sync_uuid', sync_uuid);
     formData.append('client_event_time', clientEventTime);
+    formData.append('location_captured_at', locationCapturedAt);
 
     if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
       formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
@@ -958,36 +969,54 @@
   async function submitCheckOut() {
     const lat = document.getElementById('id_latitude').value;
     const lng = document.getElementById('id_longitude').value;
-    if (!isGpsReady || !lat || !lng || lat === '0' || lng === '0') {
-      if (window.showToast) showToast('GPS location is required to check out. Please enable location.', 'error');
+    const acc = document.getElementById('id_accuracy').value;
+    const hasCoords = lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+    const hasAcc = acc !== '' && Number.isFinite(Number(acc)) && Number(acc) > 0;
+    if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
+      if (window.showToast) showToast('Fresh GPS location is required to check out. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
       return;
     }
 
     const btn = document.getElementById('submit-action-btn');
+    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Checking out...';
 
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
+    if (!activePunchEventTime) {
+      const locMs = Date.parse(locationCapturedAt) || 0;
+      activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
+    }
     const sync_uuid = activePunchUuid;
-    const clientEventTime = activeCaptureTimestamp || new Date().toISOString();
+    const clientEventTime = activePunchEventTime;
+    let targetSessionId = ACTIVE_SESSION_ID;
+    const targetDependsOnSyncUuid = (!targetSessionId && pendingOfflineCheckInUuid) ? pendingOfflineCheckInUuid : null;
 
     // ── Offline check-out handling ─────────────────────────────────
     if (!navigator.onLine) {
       const enqueue = (photoBase64) => {
         if (window.queueOfflineAction) {
-          window.queueOfflineAction({
+          const offlinePayload = {
             action: 'check_out',
             latitude: lat,
             longitude: lng,
-            accuracy: document.getElementById('id_accuracy').value || 0,
+            accuracy: acc,
             address: document.getElementById('id_address').value || 'Verified Branch Location',
             sync_uuid: sync_uuid,
             client_event_time: clientEventTime,
+            location_captured_at: locationCapturedAt,
             photo: photoBase64 || null
-          }).then(() => {
+          };
+          if (targetSessionId !== null) {
+            offlinePayload.session_id = targetSessionId;
+          }
+          if (targetDependsOnSyncUuid) {
+            offlinePayload.depends_on_sync_uuid = targetDependsOnSyncUuid;
+          }
+          window.queueOfflineAction(offlinePayload).then(() => {
             if (window.showToast) showToast('Offline check-out saved locally. Will sync when back online.', 'info');
             setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
           }).catch(err => {
@@ -1019,12 +1048,32 @@
     }
 
     // ── Online check-out ───────────────────────────────────────────
+    if (targetSessionId === null && !targetDependsOnSyncUuid) {
+      try {
+        const statusResp = await fetch('/attendance/status/?format=json', { credentials: 'same-origin' });
+        if (statusResp.ok) {
+          const statusData = await statusResp.json();
+          if (statusData && statusData.active_session_id) {
+            targetSessionId = statusData.active_session_id;
+          }
+        }
+      } catch (e) {
+        // Fallback to server-side resolution if status lookup fails
+      }
+    }
+
     const formData = new FormData();
     formData.append('latitude', lat);
     formData.append('longitude', lng);
-    formData.append('accuracy', document.getElementById('id_accuracy').value || 0);
+    formData.append('accuracy', acc);
     formData.append('sync_uuid', sync_uuid);
     formData.append('client_event_time', clientEventTime);
+    formData.append('location_captured_at', locationCapturedAt);
+    if (targetSessionId !== null) {
+      formData.append('session_id', targetSessionId);
+    } else if (targetDependsOnSyncUuid) {
+      formData.append('depends_on_sync_uuid', targetDependsOnSyncUuid);
+    }
 
     if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
       formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
@@ -1079,23 +1128,32 @@
   }
 
   // 8. Lifecycle Initialization
-  document.addEventListener('DOMContentLoaded', () => {
+  document.addEventListener('DOMContentLoaded', async () => {
     updateCheckinClock();
     setInterval(updateCheckinClock, 1000);
     startGPS();
 
-    // Listen for LocationGuard success sync
-    window.addEventListener('location:ready', (e) => {
-      if (e.detail && e.detail.latitude && e.detail.longitude) {
-        handleLocationSuccess({
-          coords: {
-            latitude: e.detail.latitude,
-            longitude: e.detail.longitude,
-            accuracy: e.detail.accuracy || 20
+    if (!ACTIVE_SESSION_ID && window.FieldTrackDB && typeof window.FieldTrackDB.getActiveOfflineCheckIn === 'function') {
+      try {
+        const pendingCi = await window.FieldTrackDB.getActiveOfflineCheckIn();
+        if (pendingCi && pendingCi.uuid) {
+          pendingOfflineCheckInUuid = pendingCi.uuid;
+          const btn = document.getElementById('submit-action-btn');
+          if (btn) {
+            btn.setAttribute('onclick', 'submitCheckOut()');
+            btn.classList.remove('bg-[#1877F2]');
+            btn.classList.add('bg-red-600');
+            btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i><span>Check Out Now</span>';
           }
-        });
+          const statusLabel = document.getElementById('attendance-status-label');
+          if (statusLabel) {
+            statusLabel.textContent = 'Checked in offline (pending sync)';
+          }
+        }
+      } catch (e) {
+        console.warn('Failed to inspect offline check-in state:', e);
       }
-    });
+    }
 
     if (window.lucide) lucide.createIcons();
   });

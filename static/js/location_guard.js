@@ -10,12 +10,114 @@
         watchId: null,
         isAcquiring: false,
 
-        // Default branch/headquarters coordinates (Dhaka, Bangladesh) for local network/fallback
-        DEFAULT_FALLBACK: {
-            latitude: 23.8103,
-            longitude: 90.4125,
-            accuracy: 50,
-            is_fallback: true
+        /**
+         * Bounded fresh GPS acquisition:
+         * - Aims for targetAccuracyMeters (default 50m, within 20-50m ideal)
+         * - Accepts up to maxAccuracyMeters (default 100m)
+         * - Collects best fresh sample for at most maxDurationMs (default 15000ms) and finishes early when sufficient
+         * - Rejects non-finite, out-of-range, or missing/zero/negative accuracy
+         * - Never silently injects default coordinates or leaves watchPosition running
+         */
+        acquireFreshFix(options = {}) {
+            const maxAccuracy = Number.isFinite(options.maxAccuracyMeters) ? options.maxAccuracyMeters : 100;
+            const targetAccuracy = Number.isFinite(options.targetAccuracyMeters) ? options.targetAccuracyMeters : 50;
+            const maxDurationMs = Number.isFinite(options.maxDurationMs) ? options.maxDurationMs : 15000;
+
+            if (!navigator.geolocation) {
+                return Promise.resolve({
+                    ok: false,
+                    reason: 'unavailable',
+                    bestFix: null,
+                    message: 'Geolocation is not supported by this browser.'
+                });
+            }
+
+            return new Promise((resolve) => {
+                let bestFix = null;
+                let watchId = null;
+                let timerId = null;
+                let settled = false;
+
+                const finish = (result) => {
+                    if (settled) return;
+                    settled = true;
+                    if (watchId !== null) {
+                        try { navigator.geolocation.clearWatch(watchId); } catch (e) {}
+                    }
+                    if (timerId !== null) {
+                        clearTimeout(timerId);
+                    }
+                    resolve(result);
+                };
+
+                const isValidSample = (coords) => {
+                    if (!coords) return false;
+                    const lat = Number(coords.latitude);
+                    const lng = Number(coords.longitude);
+                    const acc = Number(coords.accuracy);
+                    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc)) return false;
+                    if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return false;
+                    if (acc <= 0) return false;
+                    return true;
+                };
+
+                const onSample = (position) => {
+                    if (!position || !isValidSample(position.coords)) return;
+                    const sampleTs = (Number.isFinite(position.timestamp) && position.timestamp > 0)
+                        ? position.timestamp
+                        : Date.now();
+                    const sample = {
+                        latitude: Number(position.coords.latitude),
+                        longitude: Number(position.coords.longitude),
+                        accuracy: Number(position.coords.accuracy),
+                        timestamp: sampleTs,
+                        capturedAt: new Date(sampleTs).toISOString()
+                    };
+                    if (!bestFix || sample.accuracy < bestFix.accuracy) {
+                        bestFix = sample;
+                    }
+                    if (sample.accuracy <= targetAccuracy) {
+                        finish({ ok: true, coords: bestFix });
+                    }
+                };
+
+                const onError = (err) => {
+                    if (err && err.code === 1) {
+                        finish({
+                            ok: false,
+                            reason: 'denied',
+                            bestFix,
+                            message: 'Location permission denied. Please enable precise location and retry.'
+                        });
+                    }
+                };
+
+                timerId = setTimeout(() => {
+                    if (bestFix && bestFix.accuracy <= maxAccuracy) {
+                        finish({ ok: true, coords: bestFix });
+                    } else if (bestFix) {
+                        finish({
+                            ok: false,
+                            reason: 'poor_accuracy',
+                            bestFix,
+                            message: `GPS accuracy (±${Math.round(bestFix.accuracy)}m) exceeds ${maxAccuracy}m limit. Please retry outdoors or submit for review.`
+                        });
+                    } else {
+                        finish({
+                            ok: false,
+                            reason: 'unavailable',
+                            bestFix: null,
+                            message: 'Unable to acquire a fresh GPS fix within 15 seconds. Please retry.'
+                        });
+                    }
+                }, maxDurationMs);
+
+                watchId = navigator.geolocation.watchPosition(
+                    onSample,
+                    onError,
+                    { enableHighAccuracy: true, maximumAge: 0, timeout: maxDurationMs }
+                );
+            });
         },
 
         init() {
@@ -29,7 +131,9 @@
             if (cachedRaw) {
                 try {
                     const parsed = JSON.parse(cachedRaw);
-                    if (parsed && parsed.latitude && parsed.longitude) {
+                    if (parsed && parsed.latitude !== null && parsed.longitude !== null &&
+                        parsed.latitude !== '' && parsed.longitude !== '' &&
+                        Number.isFinite(Number(parsed.latitude)) && Number.isFinite(Number(parsed.longitude))) {
                         this.currentPosition = parsed;
                         this.isReady = true;
                         this.state = 'granted';
@@ -39,16 +143,12 @@
                 } catch (e) {}
             }
 
-            // 2. Check if user already dismissed / verified in this session
-            if (sessionStorage.getItem('ft_location_verified') === 'true') {
+            // 2. Check if user already verified in this session (never inject fake coordinates)
+            if (sessionStorage.getItem('ft_location_verified') === 'true' && this.currentPosition) {
                 this.isReady = true;
                 this.state = 'granted';
                 this.updateUI('granted');
                 this.hideModal();
-                // If we didn't have coordinates, set default fallback
-                if (!this.currentPosition) {
-                    this.currentPosition = { ...this.DEFAULT_FALLBACK, timestamp: Date.now() };
-                }
             }
 
             // 3. Only actively check for staff users or attendance flows
@@ -85,23 +185,17 @@
                 if (cachedRaw) {
                     try { this.currentPosition = JSON.parse(cachedRaw); } catch(e) {}
                 }
-                if (!this.currentPosition) {
-                    this.currentPosition = { ...this.DEFAULT_FALLBACK, timestamp: Date.now() };
-                    try {
-                        localStorage.setItem('ft_last_position', JSON.stringify(this.currentPosition));
-                    } catch(e) {}
-                }
             }
             this.isReady = true;
             this.state = 'granted';
             this.updateUI('granted');
 
-            window.dispatchEvent(new CustomEvent('location:ready', {
-                detail: this.currentPosition
-            }));
-
-            // Sync location to backend
-            this.syncMandatoryLocation(this.currentPosition);
+            if (this.currentPosition) {
+                window.dispatchEvent(new CustomEvent('location:ready', {
+                    detail: this.currentPosition
+                }));
+                this.syncMandatoryLocation(this.currentPosition);
+            }
 
             // Attempt background acquisition if browser allows
             this.passiveAcquire();
@@ -243,9 +337,13 @@
         },
 
         handleSuccess(position, notify = false) {
-            const lat = position.coords.latitude;
-            const lng = position.coords.longitude;
-            const accuracy = position.coords.accuracy || 20;
+            const lat = Number(position.coords.latitude);
+            const lng = Number(position.coords.longitude);
+            const rawAcc = Number(position.coords.accuracy);
+            const accuracy = (Number.isFinite(rawAcc) && rawAcc > 0) ? rawAcc : null;
+            const sampleTs = (Number.isFinite(position.timestamp) && position.timestamp > 0)
+                ? position.timestamp
+                : Date.now();
 
             this.state = 'granted';
             this.isReady = true;
@@ -253,7 +351,8 @@
                 latitude: lat,
                 longitude: lng,
                 accuracy: accuracy,
-                timestamp: position.timestamp || Date.now()
+                timestamp: sampleTs,
+                capturedAt: new Date(sampleTs).toISOString()
             };
 
             // Save to localStorage & session
@@ -271,19 +370,26 @@
                 detail: this.currentPosition
             }));
 
-            // Sync mandatory location to backend
-            this.syncMandatoryLocation(this.currentPosition);
+            // Sync mandatory location to backend only when accuracy is valid
+            if (accuracy !== null) {
+                this.syncMandatoryLocation(this.currentPosition);
+            }
 
             // Continuously watch position
             if (!this.watchId) {
                 this.watchId = navigator.geolocation.watchPosition(
                     (newPos) => {
-                        const newAcc = newPos.coords.accuracy || 20;
+                        const newRawAcc = Number(newPos.coords.accuracy);
+                        const newAcc = (Number.isFinite(newRawAcc) && newRawAcc > 0) ? newRawAcc : null;
+                        const newTs = (Number.isFinite(newPos.timestamp) && newPos.timestamp > 0)
+                            ? newPos.timestamp
+                            : Date.now();
                         this.currentPosition = {
                             latitude: newPos.coords.latitude,
                             longitude: newPos.coords.longitude,
                             accuracy: newAcc,
-                            timestamp: newPos.timestamp || Date.now()
+                            timestamp: newTs,
+                            capturedAt: new Date(newTs).toISOString()
                         };
                         try {
                             localStorage.setItem('ft_last_position', JSON.stringify(this.currentPosition));
@@ -300,7 +406,8 @@
             }
 
             if (notify && window.showToast) {
-                window.showToast(`Location verified: ±${Math.round(accuracy)}m accuracy`, 'success');
+                const accMsg = accuracy !== null ? `±${Math.round(accuracy)}m accuracy` : 'accuracy unavailable';
+                window.showToast(`Location verified: ${accMsg}`, 'success');
             }
         },
 
@@ -450,13 +557,26 @@
 
         syncMandatoryLocation(coords) {
             const csrfToken = this.getCsrf();
-            if (!csrfToken) return;
+            if (!csrfToken || !coords) return;
+
+            const lat = Number(coords.latitude);
+            const lng = Number(coords.longitude);
+            const acc = Number(coords.accuracy);
+            if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
+                return;
+            }
+
+            const capturedAt = coords.capturedAt || new Date(
+                (Number.isFinite(coords.timestamp) && coords.timestamp > 0) ? coords.timestamp : Date.now()
+            ).toISOString();
+            const eventTime = new Date(Math.max(Date.parse(capturedAt) || Date.now(), Date.now())).toISOString();
 
             const payload = {
-                latitude: coords.latitude,
-                longitude: coords.longitude,
-                accuracy: coords.accuracy || 20,
-                client_event_time: new Date(coords.timestamp || Date.now()).toISOString()
+                latitude: lat,
+                longitude: lng,
+                accuracy: acc,
+                location_captured_at: capturedAt,
+                client_event_time: eventTime
             };
 
             fetch('/attendance/save-location-mandatory/', {

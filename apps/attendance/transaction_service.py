@@ -5,7 +5,11 @@ import decimal
 from django.utils import timezone
 from django.db import transaction
 from apps.attendance.models import Attendance, AttendanceLocation
-from apps.attendance.sync_utils import parse_and_validate_client_time
+from apps.attendance.sync_utils import (
+    ClientTimeValidationError,
+    parse_and_validate_client_time,
+    validate_client_time,
+)
 from apps.branches.utils import is_within_geofence
 from apps.notifications.utils import notify_admins
 from apps.employees.models import EmployeeProfile
@@ -26,16 +30,26 @@ def auto_close_past_sessions(employee=None, today=None):
     return 0
 
 
-def parse_and_validate_coordinates(lat_val, lng_val, accuracy_val=0):
+def parse_and_validate_coordinates(lat_val, lng_val, accuracy_val=None, allow_missing_accuracy=False):
     """
-    Parses and validates coordinates and accuracy.
-    Rejects malformed, non-finite (NaN, Inf), or out-of-range coordinates with 400 error.
-    Returns (lat: float, lng: float, accuracy: float, is_missing: bool).
+    Parses and validates coordinates and positive GPS accuracy.
+    - Both lat and lng absent/blank -> returns (0.0, 0.0, None, True) (missing).
+    - Zero coordinates (0.0, 0.0) are valid when explicitly supplied.
+    - Rejects booleans, non-finite (NaN, Inf), and out-of-range coordinates.
+    - When allow_missing_accuracy=True (server-side legacy offline queue path only),
+      absent/blank accuracy returns None (honest unavailable) instead of 400 or 0.0.
+    - Otherwise rejects missing, zero, negative, or non-finite accuracy with 400 error.
+    Returns (lat: float, lng: float, accuracy: float | None, is_missing: bool).
     """
-    if lat_val is None or lat_val == '':
-        lat_val = 0.0
-    if lng_val is None or lng_val == '':
-        lng_val = 0.0
+    lat_missing = lat_val is None or (isinstance(lat_val, str) and lat_val.strip() == '')
+    lng_missing = lng_val is None or (isinstance(lng_val, str) and lng_val.strip() == '')
+    if lat_missing and lng_missing:
+        return 0.0, 0.0, None, True
+    if lat_missing or lng_missing:
+        raise AttendanceTransactionError('Both latitude and longitude are required.', 400)
+
+    if isinstance(lat_val, bool) or isinstance(lng_val, bool):
+        raise AttendanceTransactionError('Invalid coordinates format.', 400)
 
     try:
         lat = float(lat_val)
@@ -49,16 +63,66 @@ def parse_and_validate_coordinates(lat_val, lng_val, accuracy_val=0):
     if not (-90.0 <= lat <= 90.0 and -180.0 <= lng <= 180.0):
         raise AttendanceTransactionError('Coordinates out of valid geographic range.', 400)
 
+    acc_missing = accuracy_val is None or (isinstance(accuracy_val, str) and accuracy_val.strip() == '')
+    if acc_missing:
+        if allow_missing_accuracy:
+            return lat, lng, None, False
+        raise AttendanceTransactionError('Valid positive GPS accuracy is required.', 400)
+
+    if isinstance(accuracy_val, bool):
+        raise AttendanceTransactionError('Valid positive GPS accuracy is required.', 400)
+
     try:
-        acc = float(accuracy_val) if accuracy_val else 0.0
+        acc = float(accuracy_val)
     except (TypeError, ValueError):
-        acc = 0.0
+        raise AttendanceTransactionError('Valid positive GPS accuracy is required.', 400)
 
-    if not math.isfinite(acc) or acc < 0:
-        acc = 0.0
+    if not math.isfinite(acc) or acc <= 0:
+        raise AttendanceTransactionError('Valid positive GPS accuracy is required.', 400)
 
-    is_missing = (lat == 0.0 and lng == 0.0)
-    return lat, lng, acc, is_missing
+    return lat, lng, acc, False
+
+
+def validate_location_capture_time(captured_at_raw, event_time, max_age_seconds=60):
+    """
+    Validates optional location_captured_at ISO8601 timestamp against the punch event_time
+    (preserving offline capture-to-event comparison rather than upload time).
+    - Absent / blank -> returns None (legacy compatibility).
+    - Supplied but malformed, after event_time, or older than max_age_seconds -> raises 400.
+    """
+    if captured_at_raw is None:
+        return None
+    if isinstance(captured_at_raw, str) and not captured_at_raw.strip():
+        return None
+    if not isinstance(captured_at_raw, str):
+        raise AttendanceTransactionError('Invalid location_captured_at format.', 400)
+
+    raw = captured_at_raw.strip()
+    if raw.endswith('Z'):
+        raw = raw[:-1] + '+00:00'
+
+    try:
+        captured_dt = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        raise AttendanceTransactionError('Invalid location_captured_at format.', 400)
+
+    if timezone.is_naive(captured_dt):
+        captured_dt = timezone.make_aware(captured_dt, timezone.get_current_timezone())
+
+    ref_event = event_time
+    if timezone.is_naive(ref_event):
+        ref_event = timezone.make_aware(ref_event, timezone.get_current_timezone())
+
+    if captured_dt > ref_event:
+        raise AttendanceTransactionError('Location capture time cannot be after event time.', 400)
+
+    if (ref_event - captured_dt).total_seconds() > max_age_seconds:
+        raise AttendanceTransactionError(
+            f'Location fix is stale (captured more than {max_age_seconds}s before event).',
+            400
+        )
+
+    return captured_dt
 
 
 def _safe_notify_admins(employee, notif_type, location=''):
@@ -149,9 +213,28 @@ def validate_uploaded_photo(photo):
         raise AttendanceTransactionError('Invalid or corrupted image file.', 400)
 
 
+def _parse_positive_int_id(raw_value, error_message='Invalid attendance session target.'):
+    """Parse strict positive integer IDs or digit strings; reject bools, floats, <= 0, and non-digits."""
+    if isinstance(raw_value, bool):
+        raise AttendanceTransactionError(error_message, 400)
+    if isinstance(raw_value, int):
+        if raw_value <= 0:
+            raise AttendanceTransactionError(error_message, 400)
+        return raw_value
+    if isinstance(raw_value, str):
+        stripped = raw_value.strip()
+        if not stripped or not stripped.isdigit():
+            raise AttendanceTransactionError(error_message, 400)
+        parsed = int(stripped)
+        if parsed <= 0:
+            raise AttendanceTransactionError(error_message, 400)
+        return parsed
+    raise AttendanceTransactionError(error_message, 400)
+
+
 class AttendanceTransactionService:
     @staticmethod
-    def check_in(user, data, photo=None, validate_photo=True):
+    def check_in(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
         from apps.attendance.views import check_role, get_employee, get_attendance_policy
 
         employee = get_employee(user)
@@ -198,7 +281,10 @@ class AttendanceTransactionService:
                     }
 
             client_event_time_str = data.get('client_event_time')
-            client_time = parse_and_validate_client_time(client_event_time_str)
+            try:
+                client_time = validate_client_time(client_event_time_str)
+            except ClientTimeValidationError as exc:
+                raise AttendanceTransactionError(str(exc), 400)
 
             if client_time:
                 event_time = client_time
@@ -209,13 +295,47 @@ class AttendanceTransactionService:
                 synced_at = None
                 today = timezone.localdate()
 
-            active_session = Attendance.objects.filter(
-                employee=emp_locked,
-                date=today,
-                attendance_type='check_in',
-                check_out_time__isnull=True,
-                is_expired=False
-            ).first()
+            policy = get_attendance_policy(emp_locked)
+
+            shift_snapshot_kwargs = {}
+            if getattr(policy, 'shift_lifecycle_enforced', False):
+                from django.db.models import Q
+                from .schedule_utils import resolve_checkout_window
+                win = resolve_checkout_window(event_time, employee=emp_locked)
+                if win['resolved']:
+                    active_session = Attendance.objects.filter(
+                        employee=emp_locked,
+                        attendance_type='check_in',
+                        check_out_time__isnull=True,
+                        is_expired=False,
+                    ).filter(
+                        Q(shift_date=win['shift_date']) | Q(shift_date__isnull=True, date=today)
+                    ).first()
+                    shift_snapshot_kwargs = {
+                        'shift_date': win['shift_date'],
+                        'shift_start_time': win['shift_start_at'].timetz().replace(tzinfo=None),
+                        'shift_end_time': win['shift_end_at'].timetz().replace(tzinfo=None),
+                        'shift_timezone': timezone.get_current_timezone_name(),
+                        'checkout_deadline_at': win['checkout_deadline_at'],
+                        'shift_policy_version': policy.shift_policy_version,
+                    }
+                else:
+                    active_session = Attendance.objects.filter(
+                        employee=emp_locked,
+                        date=today,
+                        attendance_type='check_in',
+                        check_out_time__isnull=True,
+                        is_expired=False,
+                    ).first()
+            else:
+                active_session = Attendance.objects.filter(
+                    employee=emp_locked,
+                    date=today,
+                    attendance_type='check_in',
+                    check_out_time__isnull=True,
+                    is_expired=False
+                ).first()
+
             if active_session:
                 if sync_uuid and str(active_session.sync_uuid) == str(sync_uuid):
                     ci_loc = active_session.locations.filter(event='check_in').first()
@@ -229,16 +349,17 @@ class AttendanceTransactionService:
                     }
                 raise AttendanceTransactionError('You are already checked in. Please check out first.', 400)
 
-            policy = get_attendance_policy(emp_locked)
-
             from django.conf import settings
             require_gps = getattr(settings, 'REQUIRE_GPS', True)
 
             lat, lng, acc_val, is_gps_missing = parse_and_validate_coordinates(
                 data.get('latitude'),
                 data.get('longitude'),
-                data.get('accuracy', 0)
+                data.get('accuracy'),
+                allow_missing_accuracy=allow_missing_accuracy,
             )
+            if not is_gps_missing:
+                validate_location_capture_time(data.get('location_captured_at'), event_time)
             note = data.get('note', '')
             address = data.get('address', '')
 
@@ -246,7 +367,7 @@ class AttendanceTransactionService:
             gps_quality = 'good'
             is_gps_poor = False
 
-            if not is_gps_missing and policy.max_gps_accuracy_meters and acc_val > policy.max_gps_accuracy_meters:
+            if not is_gps_missing and acc_val is not None and policy.max_gps_accuracy_meters and acc_val > policy.max_gps_accuracy_meters:
                 is_gps_poor = True
 
             from apps.accounts.engine import PermissionEngine
@@ -280,28 +401,30 @@ class AttendanceTransactionService:
             if attendance_type not in ('office', 'field'):
                 attendance_type = 'field'
                 branch = emp_locked.branch
-                if branch and branch.latitude and branch.longitude:
+                if not is_gps_missing and branch and branch.latitude and branch.longitude:
                     within_geofence, _ = is_within_geofence(float(lat), float(lng), branch)
                     if within_geofence:
                         attendance_type = 'office'
 
             is_outside_geofence = False
             enforce_geofence = not policy.allow_outside_geofence or policy.geofencing_policy != 'disabled'
-            if enforce_geofence:
+            if not is_gps_missing and enforce_geofence:
                 branch = emp_locked.branch
                 if branch and branch.latitude and branch.longitude:
                     within_geofence, distance = is_within_geofence(float(lat), float(lng), branch)
                     if not within_geofence:
                         is_outside_geofence = True
+                        dist_label = f'{int(distance)} meters' if distance is not None else 'an unknown distance'
+                        dist_short = f'{int(distance)}m' if distance is not None else 'unknown distance'
                         should_block = (policy.geofencing_policy == 'block') or (not policy.allow_outside_geofence and policy.geofencing_policy == 'block')
                         if should_block and not is_admin_or_hr:
                             raise AttendanceTransactionError(
-                                f'Geofence validation failed. You are outside the office radius by {int(distance)} meters.',
+                                f'Geofence validation failed. You are outside the office radius by {dist_label}.',
                                 400
                             )
                         else:
                             is_exception = True
-                            warning_msg = f" [POLICY EXCEPTION: Checked in {int(distance)}m outside geofence GEOFENCE WARNING]"
+                            warning_msg = f" [POLICY EXCEPTION: Checked in {dist_short} outside geofence GEOFENCE WARNING]"
                             note = f"{note}{warning_msg}".strip()
 
             from .schedule_utils import is_employee_holiday
@@ -366,7 +489,8 @@ class AttendanceTransactionService:
                 gps_quality=gps_quality,
                 sync_uuid=sync_uuid or uuid.uuid4(),
                 client_event_time=client_time,
-                synced_at=synced_at
+                synced_at=synced_at,
+                **shift_snapshot_kwargs,
             )
 
             _safe_create_with_seq_retry(
@@ -376,7 +500,7 @@ class AttendanceTransactionService:
                 latitude=float(lat),
                 longitude=float(lng),
                 address=address,
-                accuracy=float(acc_val) if acc_val else 0.0,
+                accuracy=float(acc_val) if acc_val is not None else None,
                 timestamp=event_time,
                 sync_uuid=uuid.uuid4(),
                 client_event_time=client_time,
@@ -386,7 +510,24 @@ class AttendanceTransactionService:
             notif_type = 'late' if status == 'late' else 'check_in'
             transaction.on_commit(lambda: _safe_notify_admins(emp_locked, notif_type, location=address))
 
-            from apps.attendance.models import AttendanceActivityLog
+            from apps.attendance.models import AttendanceActivityLog, AttendanceAbsentLog, AttendanceCoverageRecord
+            if client_time:
+                cov = AttendanceCoverageRecord.objects.filter(employee=emp_locked, date=today).first()
+                if cov and cov.coverage_state == 'complete':
+                    cov.coverage_state = 'reconciled_late_offline'
+                    cov.attestation_source = 'late_offline_sync'
+                    cov.save(update_fields=['coverage_state', 'attestation_source', 'updated_at'])
+                if AttendanceAbsentLog.objects.filter(employee=emp_locked, date=today).exists():
+                    try:
+                        _safe_create_with_seq_retry(
+                            AttendanceActivityLog,
+                            employee=emp_locked,
+                            action='late_offline_reconciliation',
+                            description=f"Late offline check-in synced for {today} after prior absence log; manual financial reconciliation required.",
+                        )
+                    except Exception:
+                        pass
+
             try:
                 _safe_create_with_seq_retry(
                     AttendanceActivityLog,
@@ -406,7 +547,7 @@ class AttendanceTransactionService:
             }
 
     @staticmethod
-    def check_out(user, data, photo=None, validate_photo=True):
+    def check_out(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
         from apps.attendance.views import check_role, get_employee, get_attendance_policy
 
         employee = get_employee(user)
@@ -426,6 +567,32 @@ class AttendanceTransactionService:
 
         sync_uuid = data.get('sync_uuid')
 
+        raw_session_id = data.get('session_id')
+        raw_attendance_id = data.get('attendance_id')
+        has_session_id = raw_session_id is not None and raw_session_id != ''
+        has_attendance_id = raw_attendance_id is not None and raw_attendance_id != ''
+
+        target_session_pk = None
+        if has_session_id:
+            target_session_pk = _parse_positive_int_id(raw_session_id)
+        if has_attendance_id:
+            att_pk = _parse_positive_int_id(raw_attendance_id)
+            if target_session_pk is not None and target_session_pk != att_pk:
+                raise AttendanceTransactionError('Conflicting attendance session targets.', 400)
+            target_session_pk = att_pk
+
+        raw_dep_sync_uuid = (
+            data.get('depends_on_sync_uuid')
+            or data.get('check_in_sync_uuid')
+            or data.get('parent_sync_uuid')
+        )
+        dep_uuid_obj = None
+        if raw_dep_sync_uuid is not None and str(raw_dep_sync_uuid).strip() != '':
+            try:
+                dep_uuid_obj = uuid.UUID(str(raw_dep_sync_uuid).strip())
+            except (TypeError, ValueError):
+                raise AttendanceTransactionError('Invalid check-in dependency reference.', 400)
+
         with transaction.atomic():
             emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
             if not emp_locked.is_active:
@@ -436,13 +603,28 @@ class AttendanceTransactionService:
                 if existing_loc:
                     if existing_loc.attendance.employee_id != emp_locked.pk or existing_loc.event != 'check_out':
                         raise AttendanceTransactionError('Invalid idempotency key for this operation.', 400)
+                    if target_session_pk is not None and target_session_pk != existing_loc.attendance_id:
+                        raise AttendanceTransactionError('Conflicting retry target for existing checkout.', 400)
+                    if dep_uuid_obj is not None:
+                        dep_att = Attendance.objects.filter(
+                            sync_uuid=dep_uuid_obj,
+                            employee=emp_locked,
+                            attendance_type='check_in',
+                            is_expired=False
+                        ).first()
+                        if not dep_att or dep_att.id != existing_loc.attendance_id:
+                            raise AttendanceTransactionError('Conflicting retry dependency for existing checkout.', 400)
                     return {
                         'success': True,
+                        'session_id': existing_loc.attendance_id,
                         'total_hours': float(existing_loc.attendance.total_hours or 0.0)
                     }
 
             client_event_time_str = data.get('client_event_time')
-            client_time = parse_and_validate_client_time(client_event_time_str)
+            try:
+                client_time = validate_client_time(client_event_time_str)
+            except ClientTimeValidationError as exc:
+                raise AttendanceTransactionError(str(exc), 400)
 
             if client_time:
                 event_time = client_time
@@ -453,19 +635,49 @@ class AttendanceTransactionService:
                 synced_at = None
                 today = timezone.localdate()
 
-            target_session_id = data.get('session_id') or data.get('attendance_id')
-            if target_session_id:
+            if target_session_pk is not None:
                 attendance = Attendance.objects.filter(
-                    pk=target_session_id,
+                    pk=target_session_pk,
                     employee=emp_locked,
                     attendance_type='check_in',
                     is_expired=False
                 ).select_for_update().first()
                 if not attendance:
                     raise AttendanceTransactionError('Invalid attendance session target.', 400)
+                if dep_uuid_obj is not None:
+                    dep_attendance = Attendance.objects.filter(
+                        sync_uuid=dep_uuid_obj,
+                        employee=emp_locked,
+                        attendance_type='check_in',
+                        is_expired=False
+                    ).select_for_update().first()
+                    if not dep_attendance or dep_attendance.id != attendance.id:
+                        raise AttendanceTransactionError(
+                            'Conflicting checkout session target and dependency reference.',
+                            400
+                        )
                 if attendance.check_out_time is not None:
                     return {
                         'success': True,
+                        'session_id': attendance.id,
+                        'total_hours': float(attendance.total_hours or 0.0)
+                    }
+            elif dep_uuid_obj is not None:
+                attendance = Attendance.objects.filter(
+                    sync_uuid=dep_uuid_obj,
+                    employee=emp_locked,
+                    attendance_type='check_in',
+                    is_expired=False
+                ).select_for_update().first()
+                if not attendance:
+                    raise AttendanceTransactionError(
+                        'Dependent check-in session is unresolved or unauthorized.',
+                        400
+                    )
+                if attendance.check_out_time is not None:
+                    return {
+                        'success': True,
+                        'session_id': attendance.id,
                         'total_hours': float(attendance.total_hours or 0.0)
                     }
             else:
@@ -482,14 +694,19 @@ class AttendanceTransactionService:
                     attendance = open_candidates[0]
                 elif len(open_candidates) > 1:
                     if client_time is None:
-                        today_candidates = [s for s in open_candidates if s.date == today]
-                        if len(today_candidates) == 1:
-                            attendance = today_candidates[0]
-                        else:
-                            raise AttendanceTransactionError(
-                                'Multiple open check-in sessions found. Please specify session_id.',
-                                400
-                            )
+                        raise AttendanceTransactionError(
+                            'Multiple open check-in sessions found. Please specify session_id.',
+                            400
+                        )
+                    # Disambiguate when stale historical sessions remain open alongside
+                    # a single eligible session for event_time's date or shift window.
+                    eligible_candidates = [
+                        s for s in open_candidates
+                        if (s.checkout_deadline_at is not None and event_time < s.checkout_deadline_at)
+                        or (s.checkout_deadline_at is None and s.date == today)
+                    ]
+                    if len(eligible_candidates) == 1:
+                        attendance = eligible_candidates[0]
                     else:
                         raise AttendanceTransactionError(
                             'Ambiguous open check-in sessions for offline checkout. Please specify session_id.',
@@ -509,8 +726,11 @@ class AttendanceTransactionService:
             lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
                 data.get('latitude'),
                 data.get('longitude'),
-                data.get('accuracy', 0)
+                data.get('accuracy'),
+                allow_missing_accuracy=allow_missing_accuracy,
             )
+            if not is_gps_missing:
+                validate_location_capture_time(data.get('location_captured_at'), event_time)
             address = data.get('address', '') or 'Location unavailable at check-out'
 
             if is_gps_missing and require_gps:
@@ -519,7 +739,13 @@ class AttendanceTransactionService:
             from apps.accounts.engine import PermissionEngine
             is_admin_or_hr = user.is_superuser or PermissionEngine.evaluate(user, 'attendance.override').allowed or PermissionEngine.evaluate(user, 'attendance.edit').allowed
 
-            is_gps_missing = (lat == 0.0 and lng == 0.0)
+            if not is_gps_missing and accuracy is not None and policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters:
+                if policy.gps_required == 'required' and not is_admin_or_hr:
+                    raise AttendanceTransactionError(
+                        f'GPS accuracy ({int(accuracy)}m) exceeds maximum allowed limit ({policy.max_gps_accuracy_meters}m).',
+                        400
+                    )
+
             if is_gps_missing and policy.gps_required == 'required' and not is_admin_or_hr:
                 address = address or 'GPS unavailable at check-out'
 
@@ -531,6 +757,12 @@ class AttendanceTransactionService:
 
             if not attendance.check_in_time:
                 raise AttendanceTransactionError('Malformed session: missing check-in time. Please submit an attendance correction request.', 400)
+
+            if attendance.checkout_deadline_at is not None and event_time >= attendance.checkout_deadline_at:
+                raise AttendanceTransactionError(
+                    'Checkout window has expired (deadline passed at next shift start). Please submit a forgot-checkout or attendance correction request.',
+                    400,
+                )
 
             duration = event_time - attendance.check_in_time
             diff_seconds = duration.total_seconds()
@@ -569,12 +801,12 @@ class AttendanceTransactionService:
                 latitude=float(lat),
                 longitude=float(lng),
                 address=address,
-                accuracy=float(accuracy) if accuracy else 0.0,
+                accuracy=float(accuracy) if accuracy is not None else None,
                 timestamp=event_time,
                 event_photo=photo,
                 sync_uuid=sync_uuid or uuid.uuid4(),
                 client_event_time=client_time,
-                synced_at=synced_at
+                synced_at=synced_at,
             )
 
             transaction.on_commit(lambda: _safe_notify_admins(emp_locked, 'check_out', location=address))
@@ -592,11 +824,12 @@ class AttendanceTransactionService:
 
             return {
                 'success': True,
+                'session_id': attendance.id,
                 'total_hours': float(attendance.total_hours)
             }
 
     @staticmethod
-    def field_visit(user, data, photo=None, validate_photo=True):
+    def field_visit(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
         from apps.attendance.views import check_role, get_employee, get_attendance_policy
 
         employee = get_employee(user)
@@ -629,7 +862,10 @@ class AttendanceTransactionService:
                     return {'success': True, 'session_id': existing.id}
 
             client_event_time_str = data.get('client_event_time')
-            client_time = parse_and_validate_client_time(client_event_time_str)
+            try:
+                client_time = validate_client_time(client_event_time_str)
+            except ClientTimeValidationError as exc:
+                raise AttendanceTransactionError(str(exc), 400)
 
             if client_time:
                 event_time = client_time
@@ -643,8 +879,11 @@ class AttendanceTransactionService:
             lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
                 data.get('latitude'),
                 data.get('longitude'),
-                data.get('accuracy', 0)
+                data.get('accuracy'),
+                allow_missing_accuracy=allow_missing_accuracy,
             )
+            if not is_gps_missing:
+                validate_location_capture_time(data.get('location_captured_at'), event_time)
             address      = data.get('address', '')
             visit_title  = data.get('visit_title', '')
             client_name  = data.get('client_name', '')
@@ -657,6 +896,13 @@ class AttendanceTransactionService:
 
             if is_gps_missing and require_gps:
                 raise AttendanceTransactionError('Location is required.', 400)
+
+            if not is_gps_missing and accuracy is not None and policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters:
+                if policy.gps_required == 'required':
+                    raise AttendanceTransactionError(
+                        f'GPS accuracy ({int(accuracy)}m) exceeds maximum allowed limit ({policy.max_gps_accuracy_meters}m).',
+                        400
+                    )
 
             if validate_photo and policy.photo_required and not photo:
                 raise AttendanceTransactionError('Photo is required.', 400)
@@ -702,7 +948,7 @@ class AttendanceTransactionService:
                 photo=photo,
                 sync_uuid=sync_uuid or uuid.uuid4(),
                 client_event_time=client_time,
-                synced_at=synced_at
+                synced_at=synced_at,
             )
 
             _safe_create_with_seq_retry(
@@ -712,7 +958,7 @@ class AttendanceTransactionService:
                 latitude=float(lat),
                 longitude=float(lng),
                 address=address,
-                accuracy=float(accuracy) if accuracy else 0.0,
+                accuracy=float(accuracy) if accuracy is not None else None,
                 timestamp=event_time,
                 sync_uuid=uuid.uuid4(),
                 client_event_time=client_time,

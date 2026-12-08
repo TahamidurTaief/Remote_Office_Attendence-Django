@@ -95,6 +95,7 @@ class DynamicSchedule:
         self.early_checkout_before_minutes = 30
         self.overtime_after_minutes = 0
         self.working_days = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday']
+        self.has_branch_working_days = False
         
         branch_schedule = None
         if employee and employee.branch:
@@ -113,7 +114,9 @@ class DynamicSchedule:
             self.late_after_minutes = branch_schedule.late_after_minutes
             self.early_checkout_before_minutes = branch_schedule.early_checkout_before_minutes
             self.overtime_after_minutes = branch_schedule.overtime_after_minutes
-            self.working_days = branch_schedule.working_days
+            if branch_schedule.working_days:
+                self.working_days = branch_schedule.working_days
+                self.has_branch_working_days = True
             
         master_employee = getattr(employee, 'master_employee', None)
         if master_employee and master_employee.shift:
@@ -151,40 +154,89 @@ def get_branch_schedule(employee):
         return None
     return DynamicSchedule(employee)
 
+def resolve_employee_holiday(
+    employee,
+    target_date,
+    schedule=None,
+    branch_holidays=None,
+    global_holidays=None,
+):
+    """
+    Authoritative holiday resolver shared across attendance, reports, analytics, leave, and payroll.
+    Weekly schedule precedence:
+      1. Explicit employee weekly_holiday_policy (if non-empty)
+      2. Configured branch OfficeSchedule.working_days (if configured)
+      3. Company fallback (settings.WORKING_DAYS)
+    Public/branch date holidays apply separately on top of the resolved weekly schedule.
+    """
+    day_name = target_date.strftime('%A').lower()
+
+    # 1. Explicit employee weekly holiday policy
+    master_employee = getattr(employee, 'master_employee', None)
+    raw_policy = getattr(master_employee, 'weekly_holiday_policy', None) if master_employee else None
+    employee_holidays = [d.strip().lower() for d in raw_policy.split(',') if d.strip()] if raw_policy else []
+
+    if employee_holidays:
+        is_weekly_holiday = day_name in employee_holidays
+    else:
+        # 2. Configured branch schedule working_days
+        has_branch_cfg = getattr(schedule, 'has_branch_working_days', None)
+        if has_branch_cfg is None:
+            has_branch_cfg = bool(schedule and getattr(schedule, 'working_days', None))
+
+        if has_branch_cfg and getattr(schedule, 'working_days', None):
+            branch_working = {w.lower() for w in schedule.working_days}
+            is_weekly_holiday = day_name not in branch_working
+        else:
+            # 3. Company weekly holiday fallback
+            working_days = getattr(settings, 'WORKING_DAYS', [0, 1, 2, 3, 5, 6])
+            is_weekly_holiday = target_date.weekday() not in working_days
+
+    if is_weekly_holiday:
+        return True
+
+    # 4. Public / Branch date holidays (independent of weekly fallback)
+    if global_holidays is not None:
+        if target_date in global_holidays:
+            return True
+    else:
+        try:
+            from apps.branches.models import Holiday
+            if Holiday.objects.filter(date=target_date, branch__isnull=True).exists():
+                return True
+        except Exception:
+            pass
+
+    branch_id = getattr(employee, 'branch_id', None)
+    if branch_id is None:
+        branch = getattr(employee, 'branch', None)
+        branch_id = getattr(branch, 'id', None)
+
+    if branch_id:
+        if branch_holidays is not None:
+            if isinstance(branch_holidays, dict):
+                if target_date in branch_holidays.get(branch_id, set()):
+                    return True
+            elif isinstance(branch_holidays, (set, list, tuple)):
+                if target_date in branch_holidays:
+                    return True
+        else:
+            try:
+                from apps.branches.models import Holiday
+                if Holiday.objects.filter(date=target_date, branch_id=branch_id).exists():
+                    return True
+            except Exception:
+                pass
+
+    return False
+
+
 def is_employee_holiday(employee, target_date):
     """
     Returns True if target_date is a weekly or public holiday for the employee.
-    WeeklyHolidayPolicy is resolved hierarchically:
-      1. Employee-specific weekly holiday policy
-      2. Branch level weekly holiday policy
-      3. Company level weekly holiday policy
-      4. Public/Branch Holidays
     """
-    day_name = target_date.strftime('%A').lower()
-    
-    # 1. Employee-specific weekly holiday policy
-    master_employee = getattr(employee, 'master_employee', None)
-    if master_employee and master_employee.weekly_holiday_policy:
-        employee_holidays = [d.strip().lower() for d in master_employee.weekly_holiday_policy.split(',') if d.strip()]
-        if day_name in employee_holidays:
-            return True
-    elif (schedule := get_branch_schedule(employee)) and schedule.working_days:
-        # 2. Branch level weekly holiday policy
-        if day_name not in schedule.working_days:
-            return True
-    else:
-        # 3. Company level weekly holiday policy
-        working_days = getattr(settings, 'WORKING_DAYS', [0, 1, 2, 3, 5, 6])
-        if target_date.weekday() not in working_days:
-            return True
-        
-    # 4. Public / Branch Holidays
-    from apps.branches.models import Holiday
-    branch = getattr(employee, 'branch', None)
-    if Holiday.objects.filter(date=target_date).filter(Q(branch=branch) | Q(branch__isnull=True)).exists():
-        return True
-        
-    return False
+    schedule = get_branch_schedule(employee)
+    return resolve_employee_holiday(employee, target_date, schedule=schedule)
 
 def calculate_attendance_status(check_in_time, schedule):
     """
@@ -268,3 +320,197 @@ def calculate_early_checkout(check_out_time, schedule, session_date=None):
         threshold = timezone.make_aware(threshold, timezone.get_current_timezone())
         
     return check_out_time < threshold
+
+
+def resolve_shift_schedule_times(employee, snapshot=None):
+    """
+    Resolve (start_time, end_time, source, error) without guessing defaults.
+    Precedence:
+      1. Immutable session snapshot (if provided)
+      2. Explicit master_employee.shift string
+      3. Branch OfficeSchedule
+    Returns (None, None, 'unresolved', reason) when no valid schedule exists.
+    """
+    if snapshot is not None:
+        s_time = snapshot.get('shift_start_time') if isinstance(snapshot, dict) else getattr(snapshot, 'shift_start_time', None)
+        e_time = snapshot.get('shift_end_time') if isinstance(snapshot, dict) else getattr(snapshot, 'shift_end_time', None)
+        if s_time is not None and e_time is not None:
+            return s_time, e_time, 'snapshot', None
+        return None, None, 'unresolved', 'Incomplete schedule snapshot.'
+
+    if not employee:
+        return None, None, 'unresolved', 'Employee is required to resolve schedule.'
+
+    master_employee = getattr(employee, 'master_employee', None)
+    raw_shift = getattr(master_employee, 'shift', None) if master_employee else None
+    if raw_shift and str(raw_shift).strip():
+        s_time, e_time = parse_shift_times(str(raw_shift))
+        if s_time is not None and e_time is not None:
+            return s_time, e_time, 'employee_shift', None
+        if str(raw_shift).strip().lower() != 'day shift':
+            return None, None, 'unresolved', f'Unparseable employee shift: {raw_shift}'
+
+    branch = getattr(employee, 'branch', None)
+    branch_schedule = None
+    if branch:
+        try:
+            branch_schedule = branch.schedule
+        except Exception:
+            branch_schedule = None
+
+    if branch_schedule:
+        s_time = branch_schedule.office_start_time
+        e_time = branch_schedule.office_end_time
+        if isinstance(s_time, str):
+            s_time = parse_time_from_string(s_time)
+        if isinstance(e_time, str):
+            e_time = parse_time_from_string(e_time)
+        if s_time is not None and e_time is not None:
+            return s_time, e_time, 'branch_schedule', None
+
+    return None, None, 'unresolved', 'No branch schedule or employee shift configured.'
+
+
+def _localize_dt(dt, tz):
+    if timezone.is_aware(dt):
+        return timezone.localtime(dt, tz)
+    return timezone.make_aware(dt, tz)
+
+
+def resolve_checkout_window(check_in_time, employee=None, schedule_times=None, snapshot=None, tz=None):
+    """
+    Pure resolver for a concrete shift instance and its next daily shift-start boundary.
+    Holidays never extend the deadline.
+    """
+    active_tz = tz or timezone.get_current_timezone()
+
+    if schedule_times is not None:
+        start_time, end_time = schedule_times
+        source = 'explicit'
+        err = None if (start_time is not None and end_time is not None) else 'Incomplete schedule times.'
+    else:
+        start_time, end_time, source, err = resolve_shift_schedule_times(employee, snapshot=snapshot)
+
+    if err or start_time is None or end_time is None:
+        return {
+            'resolved': False,
+            'source': source,
+            'reason': err or 'unresolved_schedule',
+            'shift_date': None,
+            'shift_start_at': None,
+            'shift_end_at': None,
+            'checkout_deadline_at': None,
+            'is_overnight': None,
+        }
+
+    local_in = _localize_dt(check_in_time, active_tz)
+    is_overnight = end_time <= start_time
+
+    # Early arrival / overnight shift-date assignment:
+    # For overnight shifts (e.g. 22:00-06:00), arrivals strictly before end_time (00:00-05:59)
+    # belong to the shift that started on the previous calendar day; arrivals >= end_time
+    # (including early arrivals before 22:00) belong to the shift starting on local_in.date().
+    if is_overnight and local_in.time() < end_time:
+        shift_date = local_in.date() - timedelta(days=1)
+    else:
+        shift_date = local_in.date()
+
+    shift_start_at = timezone.make_aware(datetime.combine(shift_date, start_time), active_tz)
+    end_date = shift_date + timedelta(days=1) if is_overnight else shift_date
+    shift_end_at = timezone.make_aware(datetime.combine(end_date, end_time), active_tz)
+    checkout_deadline_at = timezone.make_aware(
+        datetime.combine(shift_date + timedelta(days=1), start_time),
+        active_tz,
+    )
+
+    return {
+        'resolved': True,
+        'source': source,
+        'reason': None,
+        'shift_date': shift_date,
+        'shift_start_at': shift_start_at,
+        'shift_end_at': shift_end_at,
+        'checkout_deadline_at': checkout_deadline_at,
+        'is_overnight': is_overnight,
+    }
+
+
+def evaluate_checkout_eligibility(check_in_time, checkout_time, employee=None, schedule_times=None, snapshot=None, tz=None):
+    """
+    Pure evaluator: permits checkout strictly before checkout_deadline_at;
+    at or after checkout_deadline_at requires the missing-checkout correction workflow.
+    """
+    window = resolve_checkout_window(
+        check_in_time=check_in_time,
+        employee=employee,
+        schedule_times=schedule_times,
+        snapshot=snapshot,
+        tz=tz,
+    )
+    if not window['resolved']:
+        return {
+            **window,
+            'allowed': False,
+            'requires_correction_workflow': False,
+        }
+
+    active_tz = tz or timezone.get_current_timezone()
+    local_out = _localize_dt(checkout_time, active_tz)
+    deadline = window['checkout_deadline_at']
+    allowed = local_out < deadline
+    return {
+        **window,
+        'allowed': allowed,
+        'requires_correction_workflow': not allowed,
+        'reason': None if allowed else 'checkout_window_expired',
+    }
+
+
+def get_current_active_session_info(employee, now=None, policy=None):
+    """
+    Resolve the employee's currently eligible active check-in session using a single
+    bounded query, without mutating or auto-closing historical unresolved sessions.
+    """
+    from apps.attendance.models import Attendance
+
+    if not employee:
+        return {'active_session': None, 'unresolved_past_count': 0}
+
+    ref_now = now or timezone.localtime()
+    local_today = timezone.localdate(ref_now)
+
+    if policy is None:
+        from apps.attendance.views import get_attendance_policy
+        policy = get_attendance_policy(employee)
+
+    open_sessions = list(
+        Attendance.objects.filter(
+            employee=employee,
+            attendance_type='check_in',
+            check_out_time__isnull=True,
+            is_expired=False,
+        ).order_by('-check_in_time')[:10]
+    )
+
+    if not open_sessions:
+        return {'active_session': None, 'unresolved_past_count': 0}
+
+    if not getattr(policy, 'shift_lifecycle_enforced', False):
+        active = next((s for s in open_sessions if s.date == local_today), None)
+        past_count = sum(1 for s in open_sessions if s.date != local_today)
+        return {'active_session': active, 'unresolved_past_count': past_count}
+
+    active = None
+    past_count = 0
+    for s in open_sessions:
+        if s.checkout_deadline_at is not None:
+            eligible = ref_now < s.checkout_deadline_at
+        else:
+            eligible = s.date == local_today
+
+        if eligible and active is None:
+            active = s
+        elif not eligible:
+            past_count += 1
+
+    return {'active_session': active, 'unresolved_past_count': past_count}

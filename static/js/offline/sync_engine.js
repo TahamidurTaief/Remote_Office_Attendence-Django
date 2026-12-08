@@ -191,13 +191,71 @@
           return;
         }
 
-        // Filter items whose exponential backoff timer has elapsed
+        // Filter items whose exponential backoff timer has elapsed, excluding permanently failed/blocked items
         const now = Date.now();
-        const readyItems = pendingItems.filter((item) => {
+        const itemsByUuid = new Map(pendingItems.map((item) => [item.uuid, item]));
+        const isItemRunnable = (item) => {
+          if (item.permanent || item.status === 'failed' || item.status === 'blocked' || (item.retry_count || 0) >= MAX_RETRIES) {
+            return false;
+          }
           if (!item.last_attempt_time) return true;
           const nextAttemptTime = new Date(item.last_attempt_time).getTime() + getRetryDelayMs(item.retry_count);
           return now >= nextAttemptTime;
-        });
+        };
+
+        const runnableSet = new Set(pendingItems.filter(isItemRunnable).map((i) => i.uuid));
+        const { ordered: orderedRunnable, cycleItems: cycleRunnable } =
+          typeof window.FieldTrackDB.sortSyncItemsByDependencyAndTime === 'function'
+            ? window.FieldTrackDB.sortSyncItemsByDependencyAndTime(pendingItems.filter((i) => runnableSet.has(i.uuid)))
+            : { ordered: pendingItems.filter((i) => runnableSet.has(i.uuid)), cycleItems: [] };
+
+        for (const cycItem of cycleRunnable) {
+          await window.FieldTrackDB.updateSyncItem(cycItem.uuid, {
+            status: 'blocked',
+            blocked: true,
+            permanent: true,
+            last_attempt_time: new Date().toISOString(),
+            last_error: 'Blocked: dependency cycle detected.'
+          });
+        }
+
+        const readyItems = [];
+        const blockedInPass = new Set();
+
+        for (const item of orderedRunnable) {
+          const depUuid =
+            item.depends_on_sync_uuid ||
+            (item.payload && (item.payload.depends_on_sync_uuid || item.payload.check_in_sync_uuid || item.payload.parent_sync_uuid));
+          const hasExplicitSession = Boolean(item.payload && (item.payload.session_id || item.payload.attendance_id));
+
+          if (depUuid && !hasExplicitSession) {
+            if (blockedInPass.has(depUuid)) {
+              blockedInPass.add(item.uuid);
+              continue;
+            }
+            const parent = itemsByUuid.get(depUuid);
+            if (parent) {
+              if (parent.permanent || parent.status === 'failed' || parent.status === 'blocked' || (parent.retry_count || 0) >= MAX_RETRIES) {
+                blockedInPass.add(item.uuid);
+                await window.FieldTrackDB.updateSyncItem(item.uuid, {
+                  status: 'blocked',
+                  blocked: true,
+                  permanent: true,
+                  last_attempt_time: new Date().toISOString(),
+                  last_error: 'Blocked: dependent event failed permanently.'
+                });
+                continue;
+              }
+              if (!runnableSet.has(parent.uuid)) {
+                // Parent event is waiting for backoff; hold dependent item until parent succeeds
+                blockedInPass.add(item.uuid);
+                continue;
+              }
+            }
+          }
+
+          readyItems.push(item);
+        }
 
         if (readyItems.length === 0) {
           isSyncing = false;
@@ -224,10 +282,16 @@
         if (response.ok) {
           const result = await response.json();
           const itemResults = result.results || [];
+          const resolvedSessions = new Map();
+          const syncedUuids = new Set();
 
           for (const item of readyItems) {
             const res = itemResults.find((r) => r.uuid === item.uuid);
             if (res && res.status === 'success') {
+              syncedUuids.add(item.uuid);
+              if (item.action === 'check_in' && res.data && res.data.session_id) {
+                resolvedSessions.set(item.uuid, res.data.session_id);
+              }
               await window.FieldTrackDB.updateSyncItem(item.uuid, {
                 status: 'synced',
                 synced_time: new Date().toISOString()
@@ -237,15 +301,61 @@
               const handler = moduleHandlers[item.module];
               if (handler) await handler(item);
             } else {
-              const permanent = res && res.permanent;
+              const blocked = Boolean(res && res.blocked);
+              const permanent = Boolean(res && res.permanent);
               const isMissingPhoto = res && res.error && res.error.toLowerCase().includes('photo is required');
-              const newRetryCount = permanent ? MAX_RETRIES : (isMissingPhoto ? (item.retry_count || 0) : (item.retry_count || 0) + 1);
-              await window.FieldTrackDB.updateSyncItem(item.uuid, {
-                status: isMissingPhoto ? 'pending' : (newRetryCount >= MAX_RETRIES ? 'failed' : 'pending'),
-                retry_count: newRetryCount,
-                last_attempt_time: new Date().toISOString(),
-                last_error: res ? res.error : 'Sync failed'
-              });
+              if (blocked && !permanent) {
+                // Parent check-in had a transient failure; keep dependent checkout pending without burning retries
+                await window.FieldTrackDB.updateSyncItem(item.uuid, {
+                  status: 'pending',
+                  last_attempt_time: new Date().toISOString(),
+                  last_error: res ? res.error : 'Waiting for dependent check-in'
+                });
+              } else if (blocked && permanent) {
+                await window.FieldTrackDB.updateSyncItem(item.uuid, {
+                  status: 'blocked',
+                  blocked: true,
+                  permanent: true,
+                  last_attempt_time: new Date().toISOString(),
+                  last_error: res ? res.error : 'Blocked by failed check-in'
+                });
+              } else {
+                const newRetryCount = permanent ? MAX_RETRIES : (isMissingPhoto ? (item.retry_count || 0) : (item.retry_count || 0) + 1);
+                await window.FieldTrackDB.updateSyncItem(item.uuid, {
+                  status: isMissingPhoto ? 'pending' : (permanent || newRetryCount >= MAX_RETRIES ? 'failed' : 'pending'),
+                  permanent: permanent,
+                  retry_count: newRetryCount,
+                  last_attempt_time: new Date().toISOString(),
+                  last_error: res ? res.error : 'Sync failed'
+                });
+              }
+            }
+          }
+
+          // Persist resolved server session_id onto any remaining dependent checkout items without overwriting explicit targets
+          if (resolvedSessions.size > 0) {
+            for (const otherItem of pendingItems) {
+              if (otherItem.action === 'check_out' && !syncedUuids.has(otherItem.uuid) && otherItem.status !== 'synced') {
+                const existingPayload = otherItem.payload || {};
+                const hasExplicitTarget =
+                  (existingPayload.session_id !== undefined && existingPayload.session_id !== null && existingPayload.session_id !== '') ||
+                  (existingPayload.attendance_id !== undefined && existingPayload.attendance_id !== null && existingPayload.attendance_id !== '');
+                if (hasExplicitTarget) continue;
+
+                const depUuid =
+                  otherItem.depends_on_sync_uuid ||
+                  existingPayload.depends_on_sync_uuid ||
+                  existingPayload.check_in_sync_uuid ||
+                  existingPayload.parent_sync_uuid;
+                if (depUuid && resolvedSessions.has(depUuid)) {
+                  const updatedPayload = Object.assign({}, existingPayload, {
+                    session_id: resolvedSessions.get(depUuid)
+                  });
+                  await window.FieldTrackDB.updateSyncItem(otherItem.uuid, {
+                    payload: updatedPayload
+                  }).catch(() => {});
+                }
+              }
             }
           }
 

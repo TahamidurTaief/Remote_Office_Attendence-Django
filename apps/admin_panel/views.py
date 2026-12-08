@@ -29,7 +29,7 @@ from apps.employees.models import EmployeeProfile, EmployeeLocationSync
 from apps.branches.models import Branch, OfficeSchedule
 from apps.leave.models import LeaveType, LeaveBalance, LeaveRequest, get_cached_leave_types
 from .forms import ManualAttendanceForm
-from apps.attendance.scoping import get_scoped_employee_queryset, get_scoped_employee_or_404
+from apps.attendance.scoping import get_scoped_employee_queryset, get_scoped_employee_or_404, get_historical_scoped_employee_queryset
 
 def admin_required(view_func):
     from functools import wraps
@@ -600,43 +600,40 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
 class ExportAttendanceCSVView(AdminRequiredMixin, View):
     required_permission = 'attendance.export'
     action_type = 'export'
+
     def get(self, request, *args, **kwargs):
-        date_from = request.GET.get('date_from')
-        date_to = request.GET.get('date_to')
+        date_single = request.GET.get('date')
+        date_from = request.GET.get('date_from') or date_single
+        date_to = request.GET.get('date_to') or date_single
         emp_id = request.GET.get('employee')
         branch_id = request.GET.get('branch')
-        att_type = request.GET.get('type')
+        att_type = request.GET.get('type') or request.GET.get('attendance_type')
         status = request.GET.get('status')
 
-        if status == 'absent':
-            records = get_absent_records(
-                date_from=date_from,
-                date_to=date_to,
-                employee_id=emp_id,
-                branch_id=branch_id
-            )
-        else:
-            queryset = Attendance.objects.select_related(
-                'employee', 'employee__branch'
-            ).filter(is_expired=False)
+        today = timezone.localdate()
+        try:
+            date_from_obj = datetime.strptime(date_from, '%Y-%m-%d').date() if date_from else today
+        except (ValueError, TypeError):
+            date_from_obj = today
+        try:
+            date_to_obj = datetime.strptime(date_to, '%Y-%m-%d').date() if date_to else date_from_obj
+        except (ValueError, TypeError):
+            date_to_obj = date_from_obj
 
-            if date_from:
-                queryset = queryset.filter(date__gte=date_from)
-            if date_to:
-                queryset = queryset.filter(date__lte=date_to)
-            if emp_id:
-                queryset = queryset.filter(employee_id=emp_id)
-            if branch_id:
-                queryset = queryset.filter(employee__branch_id=branch_id)
-            if att_type:
-                queryset = queryset.filter(type=att_type)
-            if status:
-                if status == 'present':
-                    queryset = queryset.filter(status__in=['on_time', 'late'])
-                else:
-                    queryset = queryset.filter(status=status)
-
-            records = queryset.order_by('-date', '-check_in_time')
+        scoped_employees = get_scoped_employee_queryset(
+            request.user, permission_code='attendance.export', action='export'
+        )
+        from apps.attendance import reporting_service
+        data = reporting_service.get_daily_report_data(
+            start_date=date_from_obj,
+            end_date=date_to_obj,
+            employee_id=emp_id or None,
+            branch_id=branch_id or None,
+            employee_queryset=scoped_employees,
+            status=status or None,
+            attendance_type=att_type or None,
+        )
+        records = data['rows']
 
         export_format = request.GET.get('format', 'excel')
 
@@ -656,7 +653,6 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
             title_font = Font(name="Calibri", size=16, bold=True, color="1E293B")
             subtitle_font = Font(name="Calibri", size=10, italic=True, color="64748B")
             regular_font = Font(name="Calibri", size=10, color="0F172A")
-            bold_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
             center_align = Alignment(horizontal="center", vertical="center")
             left_align = Alignment(horizontal="left", vertical="center")
             right_align = Alignment(horizontal="right", vertical="center")
@@ -674,7 +670,7 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
             ws['A1'].alignment = left_align
 
             ws.merge_cells('A2:K2')
-            ws['A2'] = f"Generated on: {timezone.localtime().strftime('%d %B %Y, %I:%M %p')} | Filter: {date_from or 'All Start'} to {date_to or 'All End'}"
+            ws['A2'] = f"Generated on: {timezone.localtime().strftime('%d %B %Y, %I:%M %p')} | Filter: {date_from_obj} to {date_to_obj}"
             ws['A2'].font = subtitle_font
             ws['A2'].alignment = left_align
 
@@ -688,43 +684,52 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
                 cell.alignment = center_align
                 cell.border = thin_border
 
-            # Data rows
+            # Data rows (authoritative employee-day rows)
             row_idx = 5
-            for idx, att in enumerate(records, 1):
-                check_in = timezone.localtime(att.check_in_time).strftime('%I:%M:%S %p') if getattr(att, 'check_in_time', None) else '—'
-                check_out = timezone.localtime(att.check_out_time).strftime('%I:%M:%S %p') if getattr(att, 'check_out_time', None) else '—'
-                branch_name = att.employee.branch.name if (hasattr(att, 'employee') and att.employee and att.employee.branch) else 'Unassigned'
-                emp_id = getattr(att.employee, 'employee_id', '') if hasattr(att, 'employee') else ''
-                emp_name = getattr(att.employee, 'full_name', '') if hasattr(att, 'employee') else ''
-                hours_val = float(att.total_hours) if getattr(att, 'total_hours', None) else 0.0
-                type_display = att.get_type_display() if hasattr(att, 'get_type_display') else 'Office'
-                status_display = att.get_status_display() if hasattr(att, 'get_status_display') else 'Absent'
-                note_str = str(getattr(att, 'note', '')) or ''
+            for idx, r in enumerate(records, 1):
+                emp = r['employee']
+                ci = r['check_in']
+                cis = r['check_in_sessions'] or []
+                fvs = r['field_visits'] or []
+                in_val = r['check_in_time_str'] if r['check_in_time_str'] not in ('—', 'Absent', 'Holiday', 'On Leave') else '—'
+                out_val = '—' if r.get('is_open_session') else (
+                    r['check_out_time_str'] if r.get('check_out_time_str') not in ('', '—', 'Absent', 'Holiday', 'On Leave') else '—'
+                )
+                branch_name = emp.branch.name if getattr(emp, 'branch', None) else 'Unassigned'
+                hours_val = float(r.get('total_hours') or 0.0)
+                if cis and fvs:
+                    type_display = 'Check In / Field Visit'
+                elif cis:
+                    type_display = ci.get_type_display() if hasattr(ci, 'get_type_display') else 'Office'
+                elif fvs:
+                    type_display = 'Field Visit'
+                else:
+                    type_display = r['status_display']
+
+                loc_str = r['location'].address if r.get('location') and hasattr(r['location'], 'address') else ''
+                note_str = r.get('notes') or loc_str or ''
 
                 ws.row_dimensions[row_idx].height = 20
                 row_data = [
                     (idx, center_align),
-                    (str(att.date), center_align),
-                    (emp_id, center_align),
-                    (emp_name, left_align),
+                    (str(r['date']), center_align),
+                    (emp.employee_id or '', center_align),
+                    (emp.full_name or '', left_align),
                     (branch_name, left_align),
-                    (check_in, center_align),
-                    (check_out, center_align),
+                    (in_val, center_align),
+                    (out_val, center_align),
                     (hours_val, right_align),
                     (type_display, center_align),
-                    (status_display, center_align),
+                    (r['status_display'], center_align),
                     (note_str, left_align),
                 ]
-
                 for col_idx, (val, align) in enumerate(row_data, 1):
                     c = ws.cell(row=row_idx, column=col_idx, value=val)
                     c.font = regular_font
                     c.alignment = align
                     c.border = thin_border
-
                 row_idx += 1
 
-            # Auto-fit column widths
             for col in ws.columns:
                 max_len = 0
                 col_letter = get_column_letter(col[0].column)
@@ -750,22 +755,37 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
         writer = csv.writer(response)
         writer.writerow(['SN', 'Date', 'Employee ID', 'Employee Name', 'Branch', 'Check In', 'Check Out', 'Hours', 'Type', 'Status', 'Note'])
 
-        for idx, att in enumerate(records, 1):
-            check_in = timezone.localtime(att.check_in_time).strftime('%H:%M:%S') if getattr(att, 'check_in_time', None) else ''
-            check_out = timezone.localtime(att.check_out_time).strftime('%H:%M:%S') if getattr(att, 'check_out_time', None) else ''
-            branch_name = att.employee.branch.name if (hasattr(att, 'employee') and att.employee and att.employee.branch) else 'Unassigned'
+        for idx, r in enumerate(records, 1):
+            emp = r['employee']
+            ci = r['check_in']
+            cis = r['check_in_sessions'] or []
+            fvs = r['field_visits'] or []
+            in_val = r['check_in_time_str'] if r['check_in_time_str'] not in ('—', 'Absent', 'Holiday', 'On Leave') else ''
+            out_val = '' if r.get('is_open_session') else (
+                r['check_out_time_str'] if r.get('check_out_time_str') not in ('', '—', 'Absent', 'Holiday', 'On Leave') else ''
+            )
+            branch_name = emp.branch.name if getattr(emp, 'branch', None) else 'Unassigned'
+            if cis and fvs:
+                type_display = 'Check In / Field Visit'
+            elif cis:
+                type_display = ci.get_type_display() if hasattr(ci, 'get_type_display') else 'Office'
+            elif fvs:
+                type_display = 'Field Visit'
+            else:
+                type_display = r['status_display']
+
             writer.writerow([
                 idx,
-                att.date,
-                getattr(att.employee, 'employee_id', ''),
-                getattr(att.employee, 'full_name', ''),
+                r['date'],
+                emp.employee_id or '',
+                emp.full_name or '',
                 branch_name,
-                check_in,
-                check_out,
-                getattr(att, 'total_hours', '') or '',
-                att.get_type_display() if hasattr(att, 'get_type_display') else '',
-                att.get_status_display() if hasattr(att, 'get_status_display') else '',
-                getattr(att, 'note', '')
+                in_val,
+                out_val,
+                f"{r['total_hours']:.2f}" if r['total_hours'] > 0 else '',
+                type_display,
+                r['status_display'],
+                r.get('notes') or ''
             ])
 
         return response
@@ -971,7 +991,12 @@ def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id
             curr += timedelta(days=1)
 
     # Fetch policies and holidays in bulk
-    from apps.attendance.reporting_service import OptimizedSchedule, is_employee_holiday_optimized
+    from apps.attendance.reporting_service import (
+        OptimizedSchedule,
+        build_employment_eligibility_map,
+        is_date_employed,
+        is_employee_holiday_optimized,
+    )
     from apps.attendance.models import AttendancePolicy
     from apps.branches.models import Holiday
 
@@ -991,12 +1016,18 @@ def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id
     synthetic_records = []
     curr_date = start_date
     schedule_cache = {}
-    for emp in employees:
+    employees_list = list(employees)
+    eligibility_map = build_employment_eligibility_map(employees_list)
+    for emp in employees_list:
         schedule_cache[emp.id] = OptimizedSchedule(emp, policies_by_branch, global_policy)
 
     while curr_date <= end_date:
-        for emp in employees:
+        for emp in employees_list:
             schedule = schedule_cache[emp.id]
+
+            # Skip dates outside documented employment period
+            if not is_date_employed(curr_date, emp, eligibility=eligibility_map.get(emp.id))[0]:
+                continue
 
             # Skip holidays (weekly offs, branch schedule, and public holidays)
             if is_employee_holiday_optimized(emp, curr_date, schedule, branch_holidays, global_holidays):
@@ -1273,8 +1304,10 @@ class ReportsMainView(AdminRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         ctx = super().get_context_data(**kwargs)
-        from django.db.models import Avg, Count, Q, F
+        from django.db.models import Count
         from django.db.models.functions import ExtractHour
+        from apps.admin_panel.analytics_service import get_attendance_analytics
+        from apps.attendance import reporting_service
 
         today = timezone.localdate()
         thirty_days_ago = today - timedelta(days=30)
@@ -1287,54 +1320,38 @@ class ReportsMainView(AdminRequiredMixin, TemplateView):
         ctx['employees'] = employees
         total_employees = len(authorized_emp_ids)
 
-        # 2. Query 30-day check-in records
+        # 2. Canonical employee-day analytics (shared with attendance dashboard & reports)
+        analytics = get_attendance_analytics(
+            self.request.user,
+            {'range': 'custom', 'start_date': thirty_days_ago.isoformat(), 'end_date': today.isoformat()},
+        )
+        summary = analytics['analytics_summary']
+
+        ctx['avg_attendance_rate'] = summary['attendance_rate']
+        ctx['avg_work_hours'] = summary['avg_work_hours']
+        ctx['on_time_rate'] = summary['on_time_rate']
+        ctx['total_employees_count'] = total_employees
+        ctx['review_needed_count'] = summary.get('total_review_needed', 0)
+        ctx['history_unavailable_count'] = summary.get('total_history_unavailable', 0)
+
+        # 3. Daily Attendance Trend for Chart (Last 15 days from canonical daily_series)
+        daily_series = summary.get('daily_series', [])
+        ctx['attendance_trend'] = [
+            {
+                'date': entry['date'],
+                'present': entry['present'],
+                'late': entry['late'],
+            }
+            for entry in daily_series[-15:]
+        ]
+
+        # 4. Peak check-in hours breakdown
         checkins_30d = Attendance.objects.filter(
             employee_id__in=authorized_emp_ids,
             date__range=(thirty_days_ago, today),
             attendance_type='check_in',
             is_expired=False
         )
-
-        # 3. Overall rate calculations
-        aggs = checkins_30d.aggregate(
-            total=Count('id'),
-            on_time=Count('id', filter=Q(status__in=['on_time', 'present'])),
-            avg_h=Avg('total_hours')
-        )
-        total_checkins_count = aggs['total'] or 0
-        on_time_count = aggs['on_time'] or 0
-        avg_hours_formatted = round(float(aggs['avg_h'] or 0.0), 1)
-        on_time_rate = int((on_time_count / total_checkins_count * 100)) if total_checkins_count > 0 else 0
-
-        # 4. Average Attendance Rate (days present / working days)
-        daily_presence_counts = checkins_30d.values('date').annotate(count=Count('id'))
-        if daily_presence_counts and total_employees > 0:
-            avg_daily_present = sum(d['count'] for d in daily_presence_counts) / len(daily_presence_counts)
-            avg_attendance_rate = int((avg_daily_present / total_employees) * 100)
-            avg_attendance_rate = min(avg_attendance_rate, 100)
-        else:
-            avg_attendance_rate = 0
-
-        ctx['avg_attendance_rate'] = avg_attendance_rate
-        ctx['avg_work_hours'] = avg_hours_formatted
-        ctx['on_time_rate'] = on_time_rate
-        ctx['total_employees_count'] = total_employees
-
-        # 5. Daily Attendance Trend for Chart (Last 15 days)
-        fifteen_days_ago = today - timedelta(days=15)
-        trend_qs = Attendance.objects.filter(
-            employee_id__in=authorized_emp_ids,
-            date__range=(fifteen_days_ago, today),
-            attendance_type='check_in',
-            is_expired=False
-        ).values('date').annotate(
-            present=Count('id', filter=Q(status__in=['on_time', 'present'])),
-            late=Count('id', filter=Q(status='late'))
-        ).order_by('date')
-
-        ctx['attendance_trend'] = list(trend_qs)
-
-        # 6. Peak check-in hours breakdown
         hour_qs = checkins_30d.annotate(
             hour=ExtractHour('check_in_time')
         ).values('hour').annotate(count=Count('id')).order_by('hour')
@@ -1347,49 +1364,27 @@ class ReportsMainView(AdminRequiredMixin, TemplateView):
 
         ctx['hour_breakdown'] = [{'hour': f"{h:02d}:00", 'count': count} for h, count in hour_breakdown.items()]
 
-        # 7. Department comparison
-        dept_qs = checkins_30d.filter(
-            employee__master_employee__department__isnull=False
-        ).values(
-            dept_name=F('employee__master_employee__department__name')
-        ).annotate(
-            total=Count('id'),
-            late=Count('id', filter=Q(status='late'))
-        ).order_by('-total')[:5]
-
+        # 5. Department comparison (canonical employee-day present & late)
         dept_stats = []
-        for d in dept_qs:
-            tot = d['total']
-            late_c = d['late']
-            ot_rate = int(((tot - late_c) / tot * 100)) if tot > 0 else 0
+        for _, d_info in (summary.get('dept_stats') or {}).items():
+            tot = d_info['present']
+            late_c = d_info.get('late', 0)
+            ot_rate = round(((tot - late_c) / tot * 100), 1) if tot > 0 else None
             dept_stats.append({
-                'name': d['dept_name'],
+                'name': d_info['name'],
                 'on_time_pct': ot_rate,
-                'total': tot
+                'total': tot,
             })
-        ctx['dept_stats'] = dept_stats
+        dept_stats.sort(key=lambda x: x['total'], reverse=True)
+        ctx['dept_stats'] = dept_stats[:5]
 
-        # 8. Today Summary & Recent Log Preview for Direct Excel Table View
-        today_attendances = list(Attendance.objects.filter(
-            employee_id__in=authorized_emp_ids,
-            date=today,
-            is_expired=False
-        ))
-        today_att_map = defaultdict(list)
-        for a in today_attendances:
-            today_att_map[a.employee_id].append(a)
-
-        today_present_count = 0
-        today_late_count = 0
-        for emp_id in authorized_emp_ids:
-            e_atts = today_att_map.get(emp_id, [])
-            if any(a.attendance_type in ('check_in', 'field_visit') for a in e_atts):
-                today_present_count += 1
-            if any(a.attendance_type == 'check_in' and a.status == 'late' for a in e_atts):
-                today_late_count += 1
-
-        ctx['today_present_count'] = today_present_count
-        ctx['today_late_count'] = today_late_count
+        # 6. Today Summary using canonical get_daily_report_data
+        daily_today = reporting_service.get_daily_report_data(
+            report_date=today,
+            employee_queryset=scoped_employees,
+        )
+        ctx['today_present_count'] = daily_today['present']
+        ctx['today_late_count'] = daily_today['late']
 
         recent_logs = Attendance.objects.filter(
             employee_id__in=authorized_emp_ids,
@@ -1466,7 +1461,9 @@ class DailyReportView(AdminRequiredMixin, View):
         status_param = request.GET.get('status', '')
         type_param   = request.GET.get('type', '') or request.GET.get('attendance_type', '')
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.view', action='view')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=report_date, end_date=report_date, permission_code='reports.view', action='view'
+        )
 
         eval_res = PermissionEngine.evaluate(request.user, 'reports.view', action_type='view')
         if eval_res.data_scope in (DataScope.GLOBAL, DataScope.COMPANY):
@@ -1504,6 +1501,8 @@ class DailyReportView(AdminRequiredMixin, View):
             'branches':          branches,
             'selected_employee': emp_id,
             'selected_branch':   branch_id,
+            'selected_status':   status_param,
+            'selected_type':     type_param,
         })
 
 
@@ -1526,7 +1525,13 @@ class MonthlyReportView(AdminRequiredMixin, View):
         status_param = request.GET.get('status', '')
         type_param = request.GET.get('type', '') or request.GET.get('attendance_type', '')
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.view', action='view')
+        from datetime import date
+        import calendar as cal_mod
+        month_start = date(year, month, 1)
+        month_end = date(year, month, cal_mod.monthrange(year, month)[1])
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=month_start, end_date=month_end, permission_code='reports.view', action='view'
+        )
 
         eval_res = PermissionEngine.evaluate(request.user, 'reports.view', action_type='view')
         if eval_res.data_scope in (DataScope.GLOBAL, DataScope.COMPANY):
@@ -1536,26 +1541,22 @@ class MonthlyReportView(AdminRequiredMixin, View):
             branches = Branch.objects.filter(id__in=auth_branch_ids).only('id', 'name').order_by('name')
 
         selector_employees = scoped_employees.only('id', 'full_name').order_by('full_name')
-        authorized_emp_ids = set(scoped_employees.values_list('id', flat=True))
+        page = request.GET.get('page', 1)
 
         from apps.attendance import reporting_service
-        from datetime import date
-        import calendar as cal_mod
 
         data = reporting_service.get_monthly_report_data(
             year=year,
             month=month,
             employee_id=emp_id or None,
             branch_id=branch_id or None,
-            allowed_employee_ids=authorized_emp_ids,
+            employee_queryset=scoped_employees,
             status=status_param or None,
             attendance_type=type_param or None,
+            page=page,
+            page_size=30,
         )
-
-        from django.core.paginator import Paginator
-        page = request.GET.get('page', 1)
-        paginator = Paginator(data['rows'], 30)
-        page_obj = paginator.get_page(page)
+        page_obj = data['page_obj']
 
         prev_y, prev_m = (year, month - 1) if month > 1 else (year - 1, 12)
         next_y, next_m = (year, month + 1) if month < 12 else (year + 1, 1)
@@ -1580,6 +1581,8 @@ class MonthlyReportView(AdminRequiredMixin, View):
             'branches':          branches,
             'selected_employee': emp_id,
             'selected_branch':   branch_id,
+            'selected_status':   status_param,
+            'selected_type':     type_param,
             'prev_m': prev_m, 'prev_y': prev_y,
             'next_m': next_m, 'next_y': next_y,
         })
@@ -1778,32 +1781,54 @@ class EmployeeDayDetailView(AdminRequiredMixin, View):
         except ValueError:
             return HttpResponse('Invalid date', status=400)
 
-        day_atts = list(
-            Attendance.objects.filter(employee=employee, date=day, is_expired=False)
+        from apps.attendance.reporting_service import (
+            _sum_non_overlapping_hours,
+            build_checkout_provenance_map,
+            classify_day_attendance_evidence,
+            resolve_session_checkout,
+        )
+        raw_day_atts = list(
+            Attendance.objects.filter(employee=employee, date=day)
             .prefetch_related('locations').order_by('check_in_time')
         )
+        classified = classify_day_attendance_evidence(raw_day_atts)
+        day_atts = classified['usable']
         ci_sessions = [a for a in day_atts if a.attendance_type == 'check_in']
         ci      = ci_sessions[0] if ci_sessions else None
         fv_list = [a for a in day_atts if a.attendance_type == 'field_visit']
         ci_loc  = next((l for l in ci.locations.all() if l.event == 'check_in'), None) if ci else None
         co_loc  = next((l for l in ci.locations.all() if l.event == 'check_out'), None) if ci else None
 
-        is_open_session = any(s.check_out_time is None for s in ci_sessions)
+        prov_map = build_checkout_provenance_map(ci_sessions)
+        is_open_session = False
+        needs_review = bool(classified['ambiguous_expired']) or (not day_atts and bool(classified['invalidated']))
+        effective_checkouts = []
+        for s in ci_sessions:
+            res = resolve_session_checkout(s, prov_map.get(s.id))
+            s.effective_check_out_time = res['effective_check_out_time']
+            effective_checkouts.append(res['effective_check_out_time'])
+            if res['is_open']:
+                is_open_session = True
+            if res['needs_review']:
+                needs_review = True
+        effective_total_hours = _sum_non_overlapping_hours(ci_sessions, effective_checkouts=effective_checkouts)
 
-        if ci and getattr(ci, 'overtime_minutes', 0) > 0:
+        if ci and getattr(ci, 'overtime_minutes', 0) > 0 and not is_open_session:
             ci.overtime_str = f"{ci.overtime_minutes // 60}h {ci.overtime_minutes % 60}m"
         else:
             if ci: ci.overtime_str = ""
 
         return render(request, 'admin_panel/reports/partials/day_detail.html', {
-            'employee':          employee,
-            'day':               day,
-            'check_in':          ci,
-            'check_in_sessions': ci_sessions,
-            'is_open_session':   is_open_session,
-            'ci_loc':            ci_loc,
-            'co_loc':            co_loc,
-            'field_visits':      fv_list,
+            'employee':              employee,
+            'day':                   day,
+            'check_in':              ci,
+            'check_in_sessions':     ci_sessions,
+            'is_open_session':       is_open_session,
+            'needs_review':          needs_review,
+            'effective_total_hours': effective_total_hours,
+            'ci_loc':                ci_loc,
+            'co_loc':                co_loc,
+            'field_visits':          fv_list,
         })
 
 
@@ -2388,7 +2413,9 @@ class ExportReportCSVView(AdminRequiredMixin, View):
         except (ValueError, TypeError):
             date_to_obj = date_from_obj
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+        )
 
         from apps.attendance import reporting_service
         data = reporting_service.get_daily_report_data(
@@ -2481,7 +2508,9 @@ class ExportReportPDFView(AdminRequiredMixin, View):
         except (ValueError, TypeError):
             date_to_obj = date_from_obj
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+        )
 
         from apps.attendance import reporting_service
         data = reporting_service.get_daily_report_data(
@@ -2509,6 +2538,7 @@ class ExportReportPDFView(AdminRequiredMixin, View):
         response['Content-Disposition'] = (
             f'attachment; filename="attendance_report_{date_from_obj}.pdf"'
         )
+        response['Cache-Control'] = 'private, no-store'
         return response
 
 
@@ -2538,7 +2568,9 @@ class ExportReportExcelView(AdminRequiredMixin, View):
         except (ValueError, TypeError):
             date_to_obj = date_from_obj
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+        )
 
         from apps.attendance import reporting_service
         from apps.attendance.pdf_export import format_time_with_seconds, get_employee_department_name, BD_TZ
@@ -2607,10 +2639,14 @@ class ExportReportExcelView(AdminRequiredMixin, View):
             all_s = cis + fvs
 
             ci_times = [s.check_in_time for s in all_s if s and s.check_in_time]
-            co_times = [s.check_out_time for s in cis if s and s.check_out_time]
             earliest_ci = min(ci_times) if ci_times else None
-            has_open_session = any(s and s.check_in_time and not s.check_out_time for s in cis)
-            latest_co = None if has_open_session else (max(co_times) if co_times else None)
+            if 'is_open_session' in r:
+                has_open_session = bool(r.get('is_open_session'))
+                latest_co = None if has_open_session else r.get('check_out_time')
+            else:
+                co_times = [s.check_out_time for s in cis if s and s.check_out_time]
+                has_open_session = any(s and s.check_in_time and not s.check_out_time for s in cis)
+                latest_co = None if has_open_session else (max(co_times) if co_times else None)
 
             if cis and fvs:
                 type_display = 'Check In / Field Visit'
@@ -2832,42 +2868,111 @@ from openpyxl.styles import (
 )
 from openpyxl.utils import get_column_letter
 
+def _validate_export_params(request):
+    """
+    Validate export query parameters before running expensive queries or PDF rendering.
+    Returns (validated_dict, error_response_or_none).
+    """
+    raw_format = (request.GET.get('format') or 'xlsx').strip().lower()
+    if raw_format not in ('xlsx', 'excel', 'csv', 'pdf'):
+        return None, HttpResponse('Invalid export format.', status=400)
+
+    raw_year = (request.GET.get('year') or '').strip()
+    raw_month = (request.GET.get('month') or '').strip()
+    year_int = None
+    month_int = None
+    if raw_year or raw_month:
+        if not (raw_year and raw_month):
+            return None, HttpResponse('Both year and month are required together.', status=400)
+        try:
+            year_int = int(raw_year)
+            month_int = int(raw_month)
+        except (TypeError, ValueError):
+            return None, HttpResponse('Invalid year or month.', status=400)
+        if not (1900 <= year_int <= 2100) or not (1 <= month_int <= 12):
+            return None, HttpResponse('Year or month out of valid range.', status=400)
+
+    raw_date = (request.GET.get('date') or '').strip()
+    raw_from = (request.GET.get('date_from') or '').strip()
+    raw_to = (request.GET.get('date_to') or '').strip()
+    date_from_obj = None
+    date_to_obj = None
+    for label, val in (('date', raw_date), ('date_from', raw_from), ('date_to', raw_to)):
+        if val:
+            try:
+                parsed = datetime.strptime(val, '%Y-%m-%d').date()
+            except ValueError:
+                return None, HttpResponse(f'Invalid {label} format. Use YYYY-MM-DD.', status=400)
+            if label == 'date' and not raw_from:
+                date_from_obj = parsed
+                if not raw_to:
+                    date_to_obj = parsed
+            elif label == 'date_from':
+                date_from_obj = parsed
+            elif label == 'date_to':
+                date_to_obj = parsed
+    if date_from_obj and not date_to_obj:
+        date_to_obj = date_from_obj
+    if date_from_obj and date_to_obj and date_from_obj > date_to_obj:
+        return None, HttpResponse('date_from cannot be after date_to.', status=400)
+
+    raw_emp = (request.GET.get('employee') or '').strip()
+    emp_id = None
+    if raw_emp:
+        if not raw_emp.isdigit() or int(raw_emp) <= 0:
+            return None, HttpResponse('Invalid employee filter.', status=400)
+        emp_id = int(raw_emp)
+
+    raw_branch = (request.GET.get('branch') or request.GET.get('branch_id') or '').strip()
+    branch_id = None
+    if raw_branch:
+        if not raw_branch.isdigit() or int(raw_branch) <= 0:
+            return None, HttpResponse('Invalid branch filter.', status=400)
+        branch_id = int(raw_branch)
+
+    return {
+        'format': raw_format,
+        'year': year_int,
+        'month': month_int,
+        'date_from': date_from_obj,
+        'date_to': date_to_obj,
+        'employee_id': emp_id,
+        'branch_id': branch_id,
+        'status': (request.GET.get('status') or '').strip() or None,
+        'attendance_type': (request.GET.get('type') or request.GET.get('attendance_type') or '').strip() or None,
+    }, None
+
+
 @admin_required
 def export_attendance(request):
     eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
     if not (request.user.is_superuser or eval_export.allowed):
         raise PermissionDenied("You do not have permission to export reports.")
 
-    format_type = request.GET.get('format', 'xlsx')
-    year = request.GET.get('year')
-    month = request.GET.get('month')
-    emp_id = request.GET.get('employee')
+    validated, err_resp = _validate_export_params(request)
+    if err_resp is not None:
+        return err_resp
+
+    format_type = validated['format']
+    year = validated['year']
+    month = validated['month']
+    emp_id = validated['employee_id']
 
     if emp_id and (year and month):
-        try:
-            y_int, m_int = int(year), int(month)
-        except (ValueError, TypeError):
-            today = timezone.localdate()
-            y_int, m_int = today.year, today.month
-
         if format_type == 'pdf':
-            return export_individual_pdf(request, emp_id, y_int, m_int)
+            return export_individual_pdf(request, emp_id, year, month)
         elif format_type in ('xlsx', 'excel'):
-            return export_individual_xlsx(request, emp_id, y_int, m_int)
+            return export_individual_xlsx(request, emp_id, year, month)
         elif format_type == 'csv':
             return export_monthly_csv(request)
-        else:
-            return export_individual_pdf(request, emp_id, y_int, m_int)
 
     if year and month:
-        if format_type == 'xlsx':
+        if format_type in ('xlsx', 'excel'):
             return export_monthly_xlsx(request)
         elif format_type == 'csv':
             return export_monthly_csv(request)
         elif format_type == 'pdf':
             return export_monthly_pdf(request)
-        else:
-            return export_monthly_xlsx(request)
     else:
         if format_type in ('xlsx', 'excel'):
             return ExportReportExcelView.as_view()(request)
@@ -2875,8 +2980,6 @@ def export_attendance(request):
             return ExportReportCSVView.as_view()(request)
         elif format_type == 'pdf':
             return ExportReportPDFView.as_view()(request)
-        else:
-            return ExportReportExcelView.as_view()(request)
 
 
 @admin_required
@@ -2897,9 +3000,12 @@ def export_individual_pdf(request, emp_id, year, month):
     pdf_bytes = render_individual_attendance_pdf(employee, year, month, monthly_data, user=request.user)
 
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
-    month_slug = date(year, month, 1).strftime('%b_%Y')
-    emp_slug = (employee.employee_id or str(employee.id)).replace(' ', '_')
+    month_slug = _date(year, month, 1).strftime('%b_%Y')
+    import re
+    raw_emp_slug = str(employee.employee_id or employee.id)
+    emp_slug = re.sub(r'[^A-Za-z0-9._-]+', '_', raw_emp_slug).strip('_') or str(employee.id)
     response['Content-Disposition'] = f'attachment; filename="attendance_{emp_slug}_{month_slug}.pdf"'
+    response['Cache-Control'] = 'private, no-store'
     return response
 
 
@@ -2980,10 +3086,14 @@ def export_individual_xlsx(request, emp_id, year, month):
         all_s = cis + fvs
 
         ci_times = [s.check_in_time for s in all_s if s and s.check_in_time]
-        co_times = [s.check_out_time for s in cis if s and s.check_out_time]
         earliest_ci = min(ci_times) if ci_times else None
-        has_open = any(s and s.check_in_time and not s.check_out_time for s in cis)
-        latest_co = None if has_open else (max(co_times) if co_times else None)
+        if 'is_open_session' in dc:
+            has_open = bool(dc.get('is_open_session'))
+            latest_co = None if has_open else dc.get('check_out_time')
+        else:
+            co_times = [s.check_out_time for s in cis if s and s.check_out_time]
+            has_open = any(s and s.check_in_time and not s.check_out_time for s in cis)
+            latest_co = None if has_open else (max(co_times) if co_times else None)
 
         if earliest_ci:
             in_str = format_time_with_seconds(earliest_ci)
@@ -3096,7 +3206,14 @@ def get_monthly_grid_data(request):
     status_param = request.GET.get('status')
     type_param = request.GET.get('type') or request.GET.get('attendance_type')
 
-    scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+    import calendar as cal_mod
+    scoped_employees = get_historical_scoped_employee_queryset(
+        request.user,
+        start_date=date(year, month, 1),
+        end_date=date(year, month, cal_mod.monthrange(year, month)[1]),
+        permission_code='reports.export',
+        action='export',
+    )
     if employee_id:
         scoped_employees = scoped_employees.filter(id=employee_id)
     if branch_id:
@@ -3330,7 +3447,7 @@ def export_monthly_xlsx(request):
             row['field_visits'],
             f"{row['total_hours']}h",
             ot_val,
-            f"{row['att_pct']}%"
+            row.get('att_pct_display') if row.get('att_pct') is None else f"{row['att_pct']}%"
         ]
         for s_idx, val in enumerate(summary_values):
             cell = ws.cell(row=curr_row, column=start_sum_col + s_idx, value=val)
@@ -3368,7 +3485,7 @@ def export_monthly_xlsx(request):
         data['total_field'],
         f"{round(sum(r['total_hours'] for r in rows), 1)}h",
         total_ot_val,
-        f"{data['avg_att_pct']}%"
+        data.get('avg_att_pct_display') if data.get('avg_att_pct') is None else f"{data['avg_att_pct']}%"
     ]
     for s_idx, val in enumerate(footer_values):
         cell = ws.cell(row=curr_row, column=start_sum_col + s_idx, value=val)
@@ -3467,7 +3584,7 @@ def export_monthly_csv(request):
             row['field_visits'],
             f"{row['total_hours']}h",
             ot_val,
-            f"{row['att_pct']}%"
+            row.get('att_pct_display') if row.get('att_pct') is None else f"{row['att_pct']}%"
         ]
         writer.writerow(row_vals)
 
@@ -3485,7 +3602,7 @@ def export_monthly_csv(request):
         data['total_field'],
         f"{round(sum(r['total_hours'] for r in rows), 1)}h",
         total_ot_val,
-        f"{data['avg_att_pct']}%"
+        data.get('avg_att_pct_display') if data.get('avg_att_pct') is None else f"{data['avg_att_pct']}%"
     ]
     writer.writerow(footer_row)
 
@@ -3494,11 +3611,15 @@ def export_monthly_csv(request):
 
 @admin_required
 def export_monthly_pdf(request):
+    validated, err_resp = _validate_export_params(request)
+    if err_resp is not None:
+        return err_resp
+
     data = get_monthly_grid_data(request)
     year = data['year']
     month = data['month']
 
-    branch_id = request.GET.get('branch') or request.GET.get('branch_id')
+    branch_id = validated['branch_id']
     branch_name = 'All Branches'
     if branch_id:
         b = Branch.objects.filter(id=branch_id).first()
@@ -3508,15 +3629,22 @@ def export_monthly_pdf(request):
     filters = {
         'branch_name': branch_name,
         'department_name': 'All Departments',
-        'status': request.GET.get('status', 'All Statuses'),
+        'status': validated['status'] or 'All Statuses',
+        'attendance_type': validated['attendance_type'] or 'All Types',
     }
 
     from apps.attendance.pdf_export import render_monthly_attendance_pdf
-    pdf_bytes = render_monthly_attendance_pdf(data, filters=filters, user=request.user)
+    try:
+        pdf_bytes = render_monthly_attendance_pdf(data, filters=filters, user=request.user)
+    except Exception:
+        import logging
+        logging.getLogger(__name__).exception("Monthly PDF export rendering failed for user %s", getattr(request.user, 'id', None))
+        return HttpResponse('Export rendering failed. Please try again later.', status=500)
 
-    month_name = date(year, month, 1).strftime('%B-%y')
+    month_name = _date(year, month, 1).strftime('%B-%y')
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="attendance_{month_name}.pdf"'
+    response['Cache-Control'] = 'private, no-store'
     return response
 
 # ─────────────────────────────────────────────────────────────────
@@ -3724,7 +3852,9 @@ class ExportAbsentReportExcelView(AdminRequiredMixin, View):
         branch_id = request.GET.get('branch')
         lt_id = request.GET.get('leave_type')
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+        )
 
         deductions = get_unified_deductions(
             date_from=date_from,
@@ -3841,7 +3971,9 @@ class ExportAbsentReportPDFView(AdminRequiredMixin, View):
         branch_id = request.GET.get('branch')
         lt_id = request.GET.get('leave_type')
 
-        scoped_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export', action='export')
+        scoped_employees = get_historical_scoped_employee_queryset(
+            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+        )
 
         deductions = get_unified_deductions(
             date_from=date_from,
@@ -4201,12 +4333,33 @@ from apps.admin_panel.dashboard_services import (
 class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
     required_permission = 'dashboard.view'
     action_type = 'view'
+    ALLOWED_WIDGETS = {
+        'attendance_analytics',
+        'analytics_people_leave',
+        'analytics_work',
+        'analytics_finance',
+        'admin_security',
+        'hr_org_analytics',
+        'hr_headcount',
+        'hr_lifecycle',
+        'hr_incomplete_profiles',
+        'hr_doc_expiry',
+        'manager_attendance',
+        'manager_approvals',
+        'employee_attendance',
+        'employee_leaves',
+        'employee_expenses',
+        'employee_tasks',
+    }
+
+    def _resolve_variant(self, request):
+        role_override = request.GET.get('role_view')
+        if role_override in ('admin', 'hr', 'manager', 'employee') and request.user.is_superuser:
+            return role_override
+        return determine_user_role_variant(request.user)
+
     def get_template_names(self):
-        role_override = self.request.GET.get('role_view')
-        if role_override and self.request.user.is_superuser:
-            variant = role_override
-        else:
-            variant = determine_user_role_variant(self.request.user)
+        variant = self._resolve_variant(self.request)
 
         if self.request.headers.get('HX-Request') and self.request.GET.get('partial') == 'true':
             if variant == 'admin':
@@ -4229,26 +4382,65 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
 
     def get(self, request, *args, **kwargs):
         widget = request.GET.get('widget')
-        role_override = request.GET.get('role_view')
-        if role_override and request.user.is_superuser:
-            variant = role_override
-        else:
-            variant = determine_user_role_variant(request.user)
+        variant = self._resolve_variant(request)
 
-        if widget and request.headers.get('HX-Request'):
-            template_path = f"dashboard/widgets/widget_{widget}.html"
-            context = self.get_context_data(**kwargs)
-            return render(request, template_path, context)
+        if widget:
+            if widget not in self.ALLOWED_WIDGETS:
+                return HttpResponse("Invalid widget", status=400)
+            if request.headers.get('HX-Request'):
+                template_path = f"dashboard/widgets/widget_{widget}.html"
+                if widget == 'attendance_analytics':
+                    from .analytics_service import get_attendance_analytics
+                    context = {
+                        'role_variant': variant,
+                        'user_employee': getattr(request.user, 'employee_master', None),
+                    }
+                    context.update(get_attendance_analytics(request.user, request.GET, role_variant=variant))
+                    return render(request, template_path, context)
+                if widget == 'analytics_people_leave':
+                    from .analytics_service import get_people_leave_analytics
+                    context = {
+                        'role_variant': variant,
+                        'user_employee': getattr(request.user, 'employee_master', None),
+                    }
+                    context.update(get_people_leave_analytics(request.user, request.GET, role_variant=variant))
+                    return render(request, template_path, context)
+                if widget == 'analytics_work':
+                    from .analytics_service import get_work_analytics
+                    context = {
+                        'role_variant': variant,
+                        'user_employee': getattr(request.user, 'employee_master', None),
+                    }
+                    context.update(get_work_analytics(request.user, request.GET, role_variant=variant))
+                    return render(request, template_path, context)
+                if widget == 'analytics_finance':
+                    from .analytics_service import get_finance_analytics, has_finance_analytics_permission
+                    if not has_finance_analytics_permission(request.user):
+                        return HttpResponse("Forbidden", status=403)
+                    context = {
+                        'role_variant': variant,
+                        'user_employee': getattr(request.user, 'employee_master', None),
+                    }
+                    context.update(get_finance_analytics(request.user, request.GET, role_variant=variant))
+                    return render(request, template_path, context)
+                if widget == 'admin_security':
+                    from apps.accounts.models import TrustedDevice, UserSession
+                    context = {
+                        'role_variant': variant,
+                        'user_employee': getattr(request.user, 'employee_master', None),
+                        'active_sessions_count': UserSession.objects.filter(is_active=True).count(),
+                        'trusted_devices_count': TrustedDevice.objects.count(),
+                    }
+                    return render(request, template_path, context)
+                context = self.get_context_data(skip_analytics=True, **kwargs)
+                return render(request, template_path, context)
 
         return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
+        skip_analytics = kwargs.pop('skip_analytics', False)
         context = super().get_context_data(**kwargs)
-        role_override = self.request.GET.get('role_view')
-        if role_override and self.request.user.is_superuser:
-            variant = role_override
-        else:
-            variant = determine_user_role_variant(self.request.user)
+        variant = self._resolve_variant(self.request)
 
         context['role_variant'] = variant
         context['user_employee'] = getattr(self.request.user, 'employee_master', None)
@@ -4261,6 +4453,10 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
             context.update(get_manager_dashboard_data(self.request.user))
         else:
             context.update(get_employee_dashboard_data(self.request.user))
+
+        if not skip_analytics and variant in ('admin', 'hr', 'manager'):
+            from .analytics_service import get_attendance_analytics
+            context.update(get_attendance_analytics(self.request.user, self.request.GET, role_variant=variant))
 
         return context
 

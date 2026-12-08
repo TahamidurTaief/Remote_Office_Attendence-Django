@@ -14,7 +14,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18-alpine
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci_test_password
@@ -54,6 +54,8 @@ jobs:
           python manage.py test \
             apps.attendance.tests.test_pg_concurrency \
             apps.attendance.tests.test_evidence_checkout \
+            apps.attendance.tests.test_auto_close_provenance \
+            apps.attendance.tests.test_retention_history \
             apps.attendance.tests.test_pdf_export \
             apps.attendance.tests.test_csrf_remediation \
             --verbosity=2

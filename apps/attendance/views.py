@@ -221,13 +221,11 @@ def attendance_status(request):
 
         today = timezone.localdate()
 
-        # Active session (checked-in, not yet checked out)
-        active = Attendance.objects.filter(
-            employee=employee,
-            attendance_type='check_in',
-            check_out_time__isnull=True,
-            is_expired=False
-        ).first() if employee else None
+        from apps.attendance.schedule_utils import get_current_active_session_info
+        policy = get_attendance_policy(employee)
+        session_info = get_current_active_session_info(employee, policy=policy)
+        active = session_info['active_session']
+        unresolved_past_count = session_info['unresolved_past_count']
 
         # All sessions today
         all_sessions = Attendance.objects.filter(
@@ -276,6 +274,8 @@ def attendance_status(request):
             'has_active_session': active is not None,
             'active_session_id': active.id if active else None,
             'active_check_in_time': active.check_in_time.isoformat() if active else None,
+            'checkout_deadline_at': active.checkout_deadline_at.isoformat() if (active and active.checkout_deadline_at) else None,
+            'unresolved_past_sessions_count': unresolved_past_count,
             'sessions_today': sessions_data,
             'tracking_interval': tracking_interval,  # minutes, 0=disabled
         })
@@ -349,22 +349,31 @@ def location_sync(request):
         if not active:
             return JsonResponse({'success': False, 'error': 'No active session. Location not synced.'})
 
-        lat      = data.get('latitude')
-        lng      = data.get('longitude')
-        address  = data.get('address', '')
+        from apps.attendance.transaction_service import (
+            AttendanceTransactionError,
+            parse_and_validate_coordinates,
+            validate_location_capture_time,
+        )
         try:
-            accuracy = float(data.get('accuracy', 0))
-        except (TypeError, ValueError):
-            accuracy = 0.0
+            lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
+                data.get('latitude'),
+                data.get('longitude'),
+                data.get('accuracy')
+            )
+            if is_gps_missing:
+                return JsonResponse({'success': False, 'error': 'Coordinates required.'}, status=400)
+            event_ref = client_time or timezone.localtime()
+            validate_location_capture_time(data.get('location_captured_at'), event_ref)
+            policy = get_attendance_policy(employee)
+            if policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters and policy.gps_required == 'required':
+                return JsonResponse({
+                    'success': False,
+                    'error': f'GPS accuracy ({int(accuracy)}m) exceeds maximum allowed limit ({policy.max_gps_accuracy_meters}m).'
+                }, status=400)
+        except AttendanceTransactionError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status_code)
 
-        if not lat or not lng:
-            return JsonResponse({'success': False, 'error': 'Coordinates required.'}, status=400)
-
-        try:
-            lat = float(lat)
-            lng = float(lng)
-        except (TypeError, ValueError):
-            return JsonResponse({'success': False, 'error': 'Invalid coordinates.'}, status=400)
+        address = data.get('address', '')
 
         sync_record = EmployeeLocationSync.objects.create(
             employee=employee,
@@ -392,63 +401,150 @@ def location_sync(request):
 @require_GET
 def live_locations(request):
     """
-    Returns the latest location ping for every employee who is currently checked in.
-    Used by the admin live-map.
+    Returns one relevant latest location per authorized active employee.
+    Enforces attendance.view with canonical employee scope and bounded SQL subqueries.
+    Preserves overnight active sessions without arbitrary freshness cutoffs.
     """
+    from django.db.models import OuterRef, Q, Subquery
     from apps.accounts.engine import PermissionEngine
-    if not (request.user.is_authenticated and (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'attendance.view').allowed)):
-        return JsonResponse({'success': False, 'error': 'Unauthorized.'}, status=403)
+    from apps.attendance.scoping import get_scoped_employee_queryset
 
-    today = timezone.localdate()
-    active_sessions = Attendance.objects.filter(
-        date=today,
+    if not request.user.is_superuser:
+        eval_res = PermissionEngine.evaluate(request.user, 'attendance.view', action_type='view')
+        if not eval_res.allowed:
+            resp = JsonResponse({'success': False, 'error': 'Unauthorized.'}, status=403)
+            resp['Cache-Control'] = 'no-cache, no-store, must-revalidate, private'
+            resp['Pragma'] = 'no-cache'
+            return resp
+
+    scoped_employees = get_scoped_employee_queryset(
+        request.user, permission_code='attendance.view', action='view'
+    )
+
+    # Narrowing-only optional filters
+    branch_id = request.GET.get('branch_id')
+    if branch_id and branch_id.isdigit():
+        bid = int(branch_id)
+        scoped_employees = scoped_employees.filter(
+            Q(branch_id=bid) | Q(master_employee__branch_id=bid)
+        )
+    dept = (request.GET.get('department') or '').strip()
+    if dept:
+        scoped_employees = scoped_employees.filter(
+            Q(department__iexact=dept) | Q(master_employee__department__name__iexact=dept)
+        )
+    emp_code = (request.GET.get('employee_id') or '').strip()
+    if emp_code:
+        scoped_employees = scoped_employees.filter(employee_id=emp_code)
+
+    active_session_qs = Attendance.objects.filter(
+        employee_id=OuterRef('pk'),
         attendance_type='check_in',
         check_out_time__isnull=True,
-        is_expired=False
-    ).select_related('employee').prefetch_related('locations')
+        is_expired=False,
+    ).order_by('-check_in_time', '-id')
 
-    active_employee_ids = [s.employee_id for s in active_sessions]
-    
-    # Fetch all syncs for active employees, ordered by timestamp descending
-    latest_syncs_qs = EmployeeLocationSync.objects.filter(
-        employee_id__in=active_employee_ids
-    ).order_by('employee_id', '-timestamp')
-    
-    # Group by employee_id to keep only the latest sync
-    latest_sync_by_emp = {}
-    for sync in latest_syncs_qs:
-        if sync.employee_id not in latest_sync_by_emp:
-            latest_sync_by_emp[sync.employee_id] = sync
+    latest_sync_sq = Subquery(
+        EmployeeLocationSync.objects.filter(
+            employee_id=OuterRef('pk'),
+        ).order_by('-timestamp', '-id').values('id')[:1]
+    )
+    latest_ci_loc_sq = Subquery(
+        AttendanceLocation.objects.filter(
+            attendance_id=OuterRef('latest_session_id'),
+            event='check_in',
+            is_expired=False,
+        ).order_by('-timestamp', '-id').values('id')[:1]
+    )
 
+    active_emp_rows = list(
+        scoped_employees.annotate(
+            latest_session_id=Subquery(active_session_qs.values('id')[:1]),
+        )
+        .filter(latest_session_id__isnull=False)
+        .annotate(
+            latest_sync_id=latest_sync_sq,
+            latest_ci_loc_id=latest_ci_loc_sq,
+        )
+        .values(
+            'id',
+            'employee_id',
+            'full_name',
+            'latest_session_id',
+            'latest_sync_id',
+            'latest_ci_loc_id',
+        )
+    )
+
+    if not active_emp_rows:
+        resp = JsonResponse({'success': True, 'employees': []})
+        resp['Cache-Control'] = 'no-cache, no-store, must-revalidate, private'
+        resp['Pragma'] = 'no-cache'
+        return resp
+
+    session_ids = [r['latest_session_id'] for r in active_emp_rows]
+    sync_ids = [r['latest_sync_id'] for r in active_emp_rows if r['latest_sync_id']]
+    ci_loc_ids = [r['latest_ci_loc_id'] for r in active_emp_rows if r['latest_ci_loc_id']]
+
+    sessions_by_id = {
+        s['id']: s
+        for s in Attendance.objects.filter(id__in=session_ids).values('id', 'date', 'check_in_time')
+    }
+    syncs_by_id = (
+        EmployeeLocationSync.objects.in_bulk(sync_ids) if sync_ids else {}
+    )
+    ci_locs_by_id = (
+        AttendanceLocation.objects.in_bulk(ci_loc_ids) if ci_loc_ids else {}
+    )
+
+    today = timezone.localdate()
     result = []
-    for session in active_sessions:
-        emp = session.employee
-        latest_sync = latest_sync_by_emp.get(emp.id)
-        # Fall back to check-in location if no sync yet
-        if not latest_sync:
-            ci_loc = next((loc for loc in session.locations.all() if loc.event == 'check_in'), None)
-            if ci_loc:
-                result.append({
-                    'employee_id': emp.employee_id,
-                    'full_name': emp.full_name,
-                    'lat': float(ci_loc.latitude),
-                    'lng': float(ci_loc.longitude),
-                    'address': ci_loc.address,
-                    'timestamp': ci_loc.timestamp.isoformat(),
-                    'source': 'check_in',
-                })
-        else:
-            result.append({
-                'employee_id': emp.employee_id,
-                'full_name': emp.full_name,
-                'lat': float(latest_sync.latitude),
-                'lng': float(latest_sync.longitude),
-                'address': latest_sync.address,
-                'timestamp': latest_sync.timestamp.isoformat(),
-                'source': 'sync',
-            })
+    for row in active_emp_rows:
+        session_info = sessions_by_id.get(row['latest_session_id'])
+        if not session_info:
+            continue
+        check_in_dt = session_info['check_in_time']
+        is_overnight = bool(session_info['date'] and session_info['date'] < today)
+        latest_sync = syncs_by_id.get(row['latest_sync_id'])
+        ci_loc = ci_locs_by_id.get(row['latest_ci_loc_id'])
 
-    return JsonResponse({'success': True, 'employees': result})
+        chosen = None
+        source = None
+        location_state = 'unknown'
+
+        if latest_sync and (not check_in_dt or latest_sync.timestamp >= check_in_dt):
+            chosen = latest_sync
+            source = 'sync'
+            location_state = 'live'
+        elif ci_loc:
+            chosen = ci_loc
+            source = 'check_in'
+            location_state = 'live'
+        elif latest_sync:
+            chosen = latest_sync
+            source = 'sync'
+            location_state = 'stale'
+
+        if not chosen:
+            continue
+
+        result.append({
+            'employee_id': row['employee_id'],
+            'full_name': row['full_name'],
+            'lat': float(chosen.latitude),
+            'lng': float(chosen.longitude),
+            'address': chosen.address,
+            'timestamp': chosen.timestamp.isoformat(),
+            'source': source,
+            'location_state': location_state,
+            'is_overnight': is_overnight,
+            'check_in_time': check_in_dt.isoformat() if check_in_dt else None,
+        })
+
+    resp = JsonResponse({'success': True, 'employees': result})
+    resp['Cache-Control'] = 'no-cache, no-store, must-revalidate, private'
+    resp['Pragma'] = 'no-cache'
+    return resp
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -510,6 +606,31 @@ def get_tracking_config(request):
         'is_enabled': is_enabled,
     })
 
+@login_required
+@require_POST
+def snooze_missing_checkout(request):
+    """Owner-scoped, CSRF-protected endpoint to durably snooze missing-checkout reminders for 60 minutes."""
+    if not check_role(request.user):
+        return JsonResponse({'success': False, 'error': 'Unauthorized role.'}, status=403)
+
+    employee = get_employee(request.user)
+    if not employee:
+        return JsonResponse({'success': False, 'error': 'Employee profile not found.'}, status=404)
+    if not employee.is_active:
+        return JsonResponse({'success': False, 'error': 'Employee profile is inactive.'}, status=403)
+
+    from apps.attendance.reminder_service import snooze_missing_checkout_reminder
+    log = snooze_missing_checkout_reminder(employee)
+    snoozed_until = (log.metadata or {}).get('snoozed_until')
+    resp = JsonResponse({
+        'success': True,
+        'snoozed_until': snoozed_until,
+        'message': 'Missing-checkout reminders snoozed for 60 minutes.',
+    })
+    resp['Cache-Control'] = 'no-store'
+    return resp
+
+
 @login_required  
 def save_location(request):
     """Auto-saves employee location during active shift"""
@@ -556,25 +677,37 @@ def save_mandatory_location(request):
     else:
         synced_at = None
 
-    lat = data.get('latitude')
-    lng = data.get('longitude')
-    accuracy = data.get('accuracy', 0)
-    address = data.get('address', '')
-
-    if not lat or not lng:
-        return JsonResponse({'success': False, 'error': 'Coordinates required.'}, status=400)
-
+    from apps.attendance.transaction_service import (
+        AttendanceTransactionError,
+        parse_and_validate_coordinates,
+        validate_location_capture_time,
+    )
     try:
-        lat = float(lat)
-        lng = float(lng)
-    except (TypeError, ValueError):
-        return JsonResponse({'success': False, 'error': 'Invalid coordinates.'}, status=400)
+        lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
+            data.get('latitude'),
+            data.get('longitude'),
+            data.get('accuracy'),
+        )
+        if is_gps_missing:
+            return JsonResponse({'success': False, 'error': 'Coordinates required.'}, status=400)
+        event_ref = client_time or timezone.localtime()
+        validate_location_capture_time(data.get('location_captured_at'), event_ref)
+        policy = get_attendance_policy(employee)
+        if policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters and policy.gps_required == 'required':
+            return JsonResponse({
+                'success': False,
+                'error': f'GPS accuracy ({int(accuracy)}m) exceeds maximum allowed limit ({policy.max_gps_accuracy_meters}m).'
+            }, status=400)
+    except AttendanceTransactionError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status_code)
+
+    address = data.get('address', '')
 
     sync_record = EmployeeLocationSync.objects.create(
         employee=employee,
         latitude=lat,
         longitude=lng,
-        accuracy=float(accuracy) if accuracy else 0.0,
+        accuracy=accuracy,
         address=address,
         sync_uuid=sync_uuid or uuid.uuid4(),
         client_event_time=client_time,
@@ -791,6 +924,126 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
         return context
 
 
+MAX_BULK_SYNC_ITEMS = 200
+
+
+def _bulk_action_tie_rank(action_type):
+    if action_type == 'check_in':
+        return 0
+    if action_type == 'field_visit':
+        return 1
+    if action_type == 'check_out':
+        return 2
+    return 3
+
+
+def _order_bulk_sync_items(raw_items):
+    """
+    Deterministically order offline sync items using dependency edges and validated
+    event timestamps, preserving original index order on ties.
+    Returns (ordered_entries, cycle_entries) where each entry is a dict with:
+      index, item, action_type, item_uuid, dep_uuid, payload, time_error
+    """
+    import heapq
+    from apps.attendance.sync_utils import ClientTimeValidationError, validate_client_time
+
+    fallback_now = timezone.now()
+    entries = []
+    uuid_to_idx = {}
+
+    for idx, item in enumerate(raw_items):
+        if not isinstance(item, dict):
+            item = {}
+        action_type = item.get('action') or item.get('action_type')
+        raw_uuid = item.get('uuid') or item.get('sync_uuid')
+        item_uuid = str(raw_uuid).strip() if raw_uuid is not None and str(raw_uuid).strip() else None
+
+        payload = item.get('payload')
+        if not isinstance(payload, dict):
+            payload = dict(item)
+        else:
+            payload = dict(payload)
+
+        if item_uuid and 'sync_uuid' not in payload:
+            payload['sync_uuid'] = item_uuid
+
+        raw_dep = (
+            item.get('depends_on_sync_uuid')
+            or payload.get('depends_on_sync_uuid')
+            or payload.get('check_in_sync_uuid')
+            or payload.get('parent_sync_uuid')
+        )
+        dep_uuid = str(raw_dep).strip() if raw_dep is not None and str(raw_dep).strip() else None
+        if dep_uuid and not payload.get('depends_on_sync_uuid'):
+            payload['depends_on_sync_uuid'] = dep_uuid
+
+        client_time_str = payload.get('client_event_time')
+        if client_time_str is None:
+            client_time_str = item.get('client_event_time')
+
+        time_error = None
+        event_dt = fallback_now
+        try:
+            parsed_dt = validate_client_time(client_time_str)
+            if parsed_dt is not None:
+                event_dt = parsed_dt
+        except ClientTimeValidationError as exc:
+            time_error = str(exc)
+
+        entry = {
+            'index': idx,
+            'item': item,
+            'action_type': action_type,
+            'item_uuid': item_uuid,
+            'dep_uuid': dep_uuid,
+            'payload': payload,
+            'event_dt': event_dt,
+            'tie_rank': _bulk_action_tie_rank(action_type),
+            'time_error': time_error,
+        }
+        entries.append(entry)
+        if item_uuid and item_uuid not in uuid_to_idx:
+            uuid_to_idx[item_uuid] = idx
+
+    n = len(entries)
+    children = [[] for _ in range(n)]
+    in_degree = [0] * n
+    self_cycle_indices = set()
+
+    for idx, entry in enumerate(entries):
+        dep_uuid = entry['dep_uuid']
+        if not dep_uuid:
+            continue
+        if entry['item_uuid'] and dep_uuid == entry['item_uuid']:
+            self_cycle_indices.add(idx)
+            in_degree[idx] += 1
+            continue
+        parent_idx = uuid_to_idx.get(dep_uuid)
+        if parent_idx is not None:
+            children[parent_idx].append(idx)
+            in_degree[idx] += 1
+
+    ready_heap = []
+    for idx, entry in enumerate(entries):
+        if in_degree[idx] == 0:
+            heapq.heappush(ready_heap, (entry['event_dt'], entry['tie_rank'], idx))
+
+    ordered_entries = []
+    visited = set()
+    while ready_heap:
+        _, _, idx = heapq.heappop(ready_heap)
+        visited.add(idx)
+        ordered_entries.append(entries[idx])
+        for child_idx in children[idx]:
+            in_degree[child_idx] -= 1
+            if in_degree[child_idx] == 0:
+                c_entry = entries[child_idx]
+                heapq.heappush(ready_heap, (c_entry['event_dt'], c_entry['tie_rank'], child_idx))
+
+    cycle_entries = [entries[idx] for idx in range(n) if idx not in visited]
+    return ordered_entries, cycle_entries
+
+
 @login_required
 @require_POST
 def bulk_sync(request):
@@ -801,30 +1054,88 @@ def bulk_sync(request):
 
     try:
         raw_items = data.get('items') or data.get('actions') or []
+        if not isinstance(raw_items, list):
+            return JsonResponse({'success': False, 'status': 'failed', 'error': 'Items must be a list.'}, status=400)
+        if len(raw_items) > MAX_BULK_SYNC_ITEMS:
+            return JsonResponse(
+                {'success': False, 'status': 'failed', 'error': f'Batch size exceeds maximum of {MAX_BULK_SYNC_ITEMS} items.'},
+                status=400,
+            )
+
         results = []
         synced_count = 0
 
         from apps.attendance.transaction_service import AttendanceTransactionService, AttendanceTransactionError
 
-        def get_action_order(item):
-            action = item.get('action') or item.get('action_type')
-            if action == 'check_in':
-                return 0
-            if action == 'field_visit':
-                return 1
-            return 2
+        ordered_entries, cycle_entries = _order_bulk_sync_items(raw_items)
+        batch_item_states = {}
 
-        items = sorted(raw_items, key=get_action_order)
+        for entry in cycle_entries:
+            item_uuid = entry['item_uuid']
+            err_msg = 'Blocked: dependency cycle detected.'
+            if item_uuid:
+                batch_item_states[item_uuid] = {
+                    'status': 'failed',
+                    'permanent': True,
+                    'error': err_msg,
+                }
+            results.append({
+                'uuid': item_uuid,
+                'status': 'failed',
+                'blocked': True,
+                'permanent': True,
+                'error': err_msg,
+            })
 
-        for item in items:
-            action_type = item.get('action') or item.get('action_type')
-            item_uuid = item.get('uuid') or item.get('sync_uuid')
-            payload = item.get('payload')
-            if not isinstance(payload, dict):
-                payload = dict(item)
+        for entry in ordered_entries:
+            item = entry['item']
+            action_type = entry['action_type']
+            item_uuid = entry['item_uuid']
+            payload = entry['payload']
+            dep_uuid = entry['dep_uuid']
 
-            if item_uuid and 'sync_uuid' not in payload:
-                payload['sync_uuid'] = item_uuid
+            if dep_uuid and dep_uuid in batch_item_states:
+                dep_state = batch_item_states[dep_uuid]
+                if dep_state['status'] != 'success':
+                    err_msg = f"Blocked: dependent event failed ({dep_state['error']})"
+                    if item_uuid:
+                        batch_item_states[item_uuid] = {
+                            'status': 'failed',
+                            'permanent': dep_state['permanent'],
+                            'error': err_msg,
+                        }
+                    results.append({
+                        'uuid': item_uuid,
+                        'status': 'failed',
+                        'blocked': True,
+                        'permanent': dep_state['permanent'],
+                        'error': err_msg,
+                    })
+                    continue
+                has_explicit_target = (
+                    (payload.get('session_id') is not None and payload.get('session_id') != '')
+                    or (payload.get('attendance_id') is not None and payload.get('attendance_id') != '')
+                )
+                if action_type == 'check_out' and not has_explicit_target:
+                    if dep_state.get('session_id'):
+                        payload['session_id'] = dep_state['session_id']
+
+            if entry['time_error']:
+                err_msg = entry['time_error']
+                if item_uuid:
+                    batch_item_states[item_uuid] = {
+                        'status': 'failed',
+                        'permanent': True,
+                        'error': err_msg,
+                    }
+                results.append({
+                    'uuid': item_uuid,
+                    'status': 'failed',
+                    'blocked': False,
+                    'permanent': True,
+                    'error': err_msg,
+                })
+                continue
 
             # Extract and decode offline photo if present
             raw_photo = payload.get('photo') or item.get('photo') or payload.get('event_photo') or item.get('event_photo')
@@ -833,30 +1144,80 @@ def bulk_sync(request):
             try:
                 # Strictly preserve photo-required policy (validate_photo=True).
                 # Missing required photos will raise AttendanceTransactionError and remain pending.
+                is_legacy_queued = bool(payload.get('client_event_time'))
                 if action_type == 'check_in':
-                    res = AttendanceTransactionService.check_in(request.user, payload, photo=photo_file, validate_photo=True)
+                    res = AttendanceTransactionService.check_in(
+                        request.user, payload, photo=photo_file, validate_photo=True,
+                        allow_missing_accuracy=is_legacy_queued,
+                    )
                     synced_count += 1
+                    if item_uuid:
+                        batch_item_states[item_uuid] = {
+                            'status': 'success',
+                            'session_id': res.get('session_id')
+                        }
                     results.append({'uuid': item_uuid, 'status': 'success', 'data': res})
                 elif action_type == 'check_out':
-                    res = AttendanceTransactionService.check_out(request.user, payload, photo=photo_file, validate_photo=True)
+                    res = AttendanceTransactionService.check_out(
+                        request.user, payload, photo=photo_file, validate_photo=True,
+                        allow_missing_accuracy=is_legacy_queued,
+                    )
                     synced_count += 1
+                    if item_uuid:
+                        batch_item_states[item_uuid] = {
+                            'status': 'success',
+                            'session_id': res.get('session_id')
+                        }
                     results.append({'uuid': item_uuid, 'status': 'success', 'data': res})
                 elif action_type == 'field_visit':
-                    res = AttendanceTransactionService.field_visit(request.user, payload, photo=photo_file, validate_photo=True)
+                    res = AttendanceTransactionService.field_visit(
+                        request.user, payload, photo=photo_file, validate_photo=True,
+                        allow_missing_accuracy=is_legacy_queued,
+                    )
                     synced_count += 1
+                    if item_uuid:
+                        batch_item_states[item_uuid] = {
+                            'status': 'success',
+                            'session_id': res.get('session_id')
+                        }
                     results.append({'uuid': item_uuid, 'status': 'success', 'data': res})
                 else:
+                    if item_uuid:
+                        batch_item_states[item_uuid] = {
+                            'status': 'failed',
+                            'permanent': True,
+                            'error': 'Unknown action',
+                        }
                     results.append({'uuid': item_uuid, 'status': 'skipped', 'error': 'Unknown action'})
             except AttendanceTransactionError as e:
                 err_str = str(e)
                 is_missing_photo = 'photo is required' in err_str.lower()
+                is_permanent = False if is_missing_photo else (e.status_code != 500)
+                if item_uuid:
+                    batch_item_states[item_uuid] = {
+                        'status': 'failed',
+                        'permanent': is_permanent,
+                        'error': err_str
+                    }
+                is_blocked_dep = (
+                    action_type == 'check_out'
+                    and ('dependent check-in session is unresolved' in err_str.lower()
+                         or 'invalid check-in dependency reference' in err_str.lower())
+                )
                 results.append({
                     'uuid': item_uuid,
                     'status': 'failed',
-                    'permanent': False if is_missing_photo else (e.status_code != 500),
+                    'blocked': is_blocked_dep,
+                    'permanent': is_permanent,
                     'error': 'Photo is required by policy. Offline punch remains pending until photo is attached.' if is_missing_photo else err_str
                 })
             except Exception as e:
+                if item_uuid:
+                    batch_item_states[item_uuid] = {
+                        'status': 'failed',
+                        'permanent': False,
+                        'error': str(e)
+                    }
                 results.append({
                     'uuid': item_uuid,
                     'status': 'failed',
