@@ -232,27 +232,100 @@ def _parse_positive_int_id(raw_value, error_message='Invalid attendance session 
     raise AttendanceTransactionError(error_message, 400)
 
 
+def _validate_sync_uuid(raw_sync_uuid):
+    """Validate optional sync_uuid and return a UUID instance or None."""
+    if raw_sync_uuid is None:
+        return None
+    if isinstance(raw_sync_uuid, uuid.UUID):
+        return raw_sync_uuid
+    if isinstance(raw_sync_uuid, str):
+        stripped = raw_sync_uuid.strip()
+        if not stripped:
+            return None
+        try:
+            return uuid.UUID(stripped)
+        except (TypeError, ValueError):
+            raise AttendanceTransactionError('Invalid sync_uuid format.', 400)
+    raise AttendanceTransactionError('Invalid sync_uuid format.', 400)
+
+
+def _is_admin_or_hr(user):
+    """Unified check for admin/HR policy override capability."""
+    from apps.accounts.engine import PermissionEngine
+    return (
+        user.is_superuser
+        or PermissionEngine.evaluate(user, 'attendance.override').allowed
+        or PermissionEngine.evaluate(user, 'attendance.edit').allowed
+        or getattr(user, 'role', '') in ('admin', 'hr', 'system_owner', 'super_admin')
+    )
+
+
+def _validate_active_employee_actor(user):
+    """Validate that user has an active, authorized, non-suspended employee profile."""
+    from apps.attendance.views import check_role, get_employee
+
+    employee = get_employee(user)
+    if not employee:
+        raise AttendanceTransactionError('Employee profile not found.', 403)
+    if not employee.is_active:
+        raise AttendanceTransactionError('Employee profile is inactive.', 403)
+    if not check_role(user):
+        raise AttendanceTransactionError('Unauthorized role.', 403)
+
+    master = getattr(user, 'employee_master', None)
+    if not master and hasattr(user, 'employee_profile') and user.employee_profile.master_employee:
+        master = user.employee_profile.master_employee
+    if master and (master.is_suspended or master.business_status == 'suspended'):
+        raise AttendanceTransactionError('Account is suspended.', 403)
+    return employee
+
+
+def _resolve_project(emp_locked, project_id, today):
+    """Resolve explicit authorized project or infer default assigned/branch project."""
+    from apps.projects.models import Project, ProjectTask
+    from django.db.models import Q
+
+    if project_id:
+        pk = _parse_positive_int_id(project_id, 'Invalid project ID.')
+        project = Project.objects.filter(pk=pk).first()
+        if not project:
+            raise AttendanceTransactionError('Project not found.', 400)
+        is_authorized = (
+            (emp_locked.branch_id and project.branch_id == emp_locked.branch_id)
+            or Project.objects.filter(pk=pk).filter(
+                Q(project_managers=emp_locked) | Q(site_engineers=emp_locked) | Q(project_members=emp_locked)
+            ).exists()
+            or ProjectTask.objects.filter(project_id=pk, responsible_person=emp_locked).exists()
+        )
+        if not is_authorized:
+            raise AttendanceTransactionError('You are not authorized for the selected project.', 403)
+        return project
+
+    try:
+        project = Project.objects.filter(Q(project_managers=emp_locked) | Q(site_engineers=emp_locked)).first()
+        if not project:
+            task = ProjectTask.objects.filter(
+                responsible_person=emp_locked, planned_start__lte=today, planned_finish__gte=today
+            ).first()
+            if task:
+                project = task.project
+        if not project and emp_locked.branch:
+            project = Project.objects.filter(branch=emp_locked.branch).first()
+        return project
+    except Exception:
+        return None
+
+
 class AttendanceTransactionService:
     @staticmethod
     def check_in(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
-        from apps.attendance.views import check_role, get_employee, get_attendance_policy
+        from apps.attendance.views import get_attendance_policy
 
-        employee = get_employee(user)
-        if not employee:
-            raise AttendanceTransactionError('Employee profile not found.', 403)
-        if not employee.is_active:
-            raise AttendanceTransactionError('Employee profile is inactive.', 403)
+        employee = _validate_active_employee_actor(user)
 
-        if not check_role(user):
-            raise AttendanceTransactionError('Unauthorized role.', 403)
-
-        master = getattr(user, 'employee_master', None)
-        if not master and hasattr(user, 'employee_profile') and user.employee_profile.master_employee:
-            master = user.employee_profile.master_employee
-        if master and (master.is_suspended or master.business_status == 'suspended'):
-            raise AttendanceTransactionError('Account is suspended.', 403)
-
-        sync_uuid = data.get('sync_uuid')
+        sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        if photo:
+            validate_uploaded_photo(photo)
 
         with transaction.atomic():
             emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
@@ -260,16 +333,10 @@ class AttendanceTransactionService:
                 raise AttendanceTransactionError('Employee profile is inactive.', 403)
 
             if sync_uuid:
-                foreign_existing = Attendance.objects.filter(sync_uuid=sync_uuid).exclude(employee=emp_locked).first()
-                if foreign_existing:
-                    raise AttendanceTransactionError('Invalid idempotency key for this employee.', 400)
-
-                existing = Attendance.objects.filter(
-                    sync_uuid=sync_uuid,
-                    employee=emp_locked,
-                    attendance_type='check_in'
-                ).first()
+                existing = Attendance.objects.filter(sync_uuid=sync_uuid).first()
                 if existing:
+                    if existing.employee_id != emp_locked.pk or existing.attendance_type != 'check_in':
+                        raise AttendanceTransactionError('Invalid idempotency key for this employee.', 400)
                     ci_loc = existing.locations.filter(event='check_in').first()
                     existing_address = ci_loc.address if ci_loc else (existing.site_address or '')
                     return {
@@ -370,8 +437,7 @@ class AttendanceTransactionService:
             if not is_gps_missing and acc_val is not None and policy.max_gps_accuracy_meters and acc_val > policy.max_gps_accuracy_meters:
                 is_gps_poor = True
 
-            from apps.accounts.engine import PermissionEngine
-            is_admin_or_hr = user.is_superuser or PermissionEngine.evaluate(user, 'attendance.override').allowed or PermissionEngine.evaluate(user, 'attendance.edit').allowed or getattr(user, 'role', '') in ('admin', 'hr', 'system_owner', 'super_admin')
+            is_admin_or_hr = _is_admin_or_hr(user)
 
             if is_gps_missing:
                 gps_quality = 'missing'
@@ -393,9 +459,6 @@ class AttendanceTransactionService:
 
             if validate_photo and policy.photo_required and not photo and not is_admin_or_hr:
                 raise AttendanceTransactionError('Photo is required for attendance.', 400)
-
-            if photo:
-                validate_uploaded_photo(photo)
 
             attendance_type = data.get('type', '')
             if attendance_type not in ('office', 'field'):
@@ -451,27 +514,7 @@ class AttendanceTransactionService:
                 else:
                     status = 'on_time'
 
-            project = None
-            project_id = data.get('project') or data.get('project_id')
-            if project_id:
-                try:
-                    from apps.projects.models import Project
-                    project = Project.objects.get(pk=project_id)
-                except Exception:
-                    pass
-            if not project:
-                try:
-                    from apps.projects.models import Project, ProjectTask
-                    from django.db.models import Q
-                    project = Project.objects.filter(Q(project_managers=emp_locked) | Q(site_engineers=emp_locked)).first()
-                    if not project:
-                        task = ProjectTask.objects.filter(responsible_person=emp_locked, planned_start__lte=today, planned_finish__gte=today).first()
-                        if task:
-                            project = task.project
-                    if not project and emp_locked.branch:
-                        project = Project.objects.filter(branch=emp_locked.branch).first()
-                except Exception:
-                    pass
+            project = _resolve_project(emp_locked, data.get('project') or data.get('project_id'), today)
 
             attendance = _safe_create_with_seq_retry(
                 Attendance,
@@ -548,24 +591,13 @@ class AttendanceTransactionService:
 
     @staticmethod
     def check_out(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
-        from apps.attendance.views import check_role, get_employee, get_attendance_policy
+        from apps.attendance.views import get_attendance_policy
 
-        employee = get_employee(user)
-        if not employee:
-            raise AttendanceTransactionError('Employee profile not found.', 403)
-        if not employee.is_active:
-            raise AttendanceTransactionError('Employee profile is inactive.', 403)
+        employee = _validate_active_employee_actor(user)
 
-        if not check_role(user):
-            raise AttendanceTransactionError('Unauthorized role.', 403)
-
-        master = getattr(user, 'employee_master', None)
-        if not master and hasattr(user, 'employee_profile') and user.employee_profile.master_employee:
-            master = user.employee_profile.master_employee
-        if master and (master.is_suspended or master.business_status == 'suspended'):
-            raise AttendanceTransactionError('Account is suspended.', 403)
-
-        sync_uuid = data.get('sync_uuid')
+        sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        if photo:
+            validate_uploaded_photo(photo)
 
         raw_session_id = data.get('session_id')
         raw_attendance_id = data.get('attendance_id')
@@ -733,11 +765,10 @@ class AttendanceTransactionService:
                 validate_location_capture_time(data.get('location_captured_at'), event_time)
             address = data.get('address', '') or 'Location unavailable at check-out'
 
-            if is_gps_missing and require_gps:
-                raise AttendanceTransactionError('Location is required for attendance.', 400)
+            is_admin_or_hr = _is_admin_or_hr(user)
 
-            from apps.accounts.engine import PermissionEngine
-            is_admin_or_hr = user.is_superuser or PermissionEngine.evaluate(user, 'attendance.override').allowed or PermissionEngine.evaluate(user, 'attendance.edit').allowed
+            if is_gps_missing and (require_gps or (policy.gps_required == 'required' and not is_admin_or_hr)):
+                raise AttendanceTransactionError('Location is required for attendance.', 400)
 
             if not is_gps_missing and accuracy is not None and policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters:
                 if policy.gps_required == 'required' and not is_admin_or_hr:
@@ -746,14 +777,8 @@ class AttendanceTransactionService:
                         400
                     )
 
-            if is_gps_missing and policy.gps_required == 'required' and not is_admin_or_hr:
-                address = address or 'GPS unavailable at check-out'
-
             if validate_photo and policy.photo_required and not photo and not is_admin_or_hr:
                 raise AttendanceTransactionError('Photo is required for attendance.', 400)
-
-            if photo:
-                validate_uploaded_photo(photo)
 
             if not attendance.check_in_time:
                 raise AttendanceTransactionError('Malformed session: missing check-in time. Please submit an attendance correction request.', 400)
@@ -830,24 +855,13 @@ class AttendanceTransactionService:
 
     @staticmethod
     def field_visit(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False):
-        from apps.attendance.views import check_role, get_employee, get_attendance_policy
+        from apps.attendance.views import get_attendance_policy
 
-        employee = get_employee(user)
-        if not employee:
-            raise AttendanceTransactionError('Employee profile not found.', 403)
-        if not employee.is_active:
-            raise AttendanceTransactionError('Employee profile is inactive.', 403)
+        employee = _validate_active_employee_actor(user)
 
-        if not check_role(user):
-            raise AttendanceTransactionError('Unauthorized role.', 403)
-
-        master = getattr(user, 'employee_master', None)
-        if not master and hasattr(user, 'employee_profile') and user.employee_profile.master_employee:
-            master = user.employee_profile.master_employee
-        if master and (master.is_suspended or master.business_status == 'suspended'):
-            raise AttendanceTransactionError('Account is suspended.', 403)
-
-        sync_uuid = data.get('sync_uuid')
+        sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        if photo:
+            validate_uploaded_photo(photo)
 
         with transaction.atomic():
             emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
@@ -907,30 +921,7 @@ class AttendanceTransactionService:
             if validate_photo and policy.photo_required and not photo:
                 raise AttendanceTransactionError('Photo is required.', 400)
 
-            if photo:
-                validate_uploaded_photo(photo)
-
-            project = None
-            project_id = data.get('project') or data.get('project_id')
-            if project_id:
-                try:
-                    from apps.projects.models import Project
-                    project = Project.objects.get(pk=project_id)
-                except Exception:
-                    pass
-            if not project:
-                try:
-                    from apps.projects.models import Project, ProjectTask
-                    from django.db.models import Q
-                    project = Project.objects.filter(Q(project_managers=emp_locked) | Q(site_engineers=emp_locked)).first()
-                    if not project:
-                        task = ProjectTask.objects.filter(responsible_person=emp_locked, planned_start__lte=today, planned_finish__gte=today).first()
-                        if task:
-                            project = task.project
-                    if not project and emp_locked.branch:
-                        project = Project.objects.filter(branch=emp_locked.branch).first()
-                except Exception:
-                    pass
+            project = _resolve_project(emp_locked, data.get('project') or data.get('project_id'), today)
 
             attendance = _safe_create_with_seq_retry(
                 Attendance,

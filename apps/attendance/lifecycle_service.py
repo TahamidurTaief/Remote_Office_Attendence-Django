@@ -1,5 +1,6 @@
 import uuid
 import datetime
+import decimal
 from django.utils import timezone
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -41,6 +42,10 @@ class AttendanceLifecycleService:
 
         if check_out_time <= attendance.check_in_time:
             raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
+        if check_out_time > timezone.now():
+            raise AttendanceLifecycleError('Check-out time cannot be in the future.', 400)
+        if (check_out_time - attendance.check_in_time).total_seconds() / 3600.0 > 999.99:
+            raise AttendanceLifecycleError('Session duration exceeds system limits (999.99 hours).', 400)
 
         if ForgotCheckoutRequest.objects.filter(attendance=attendance, status__in=['pending_manager', 'pending_hr']).exists():
             raise AttendanceLifecycleError('A pending request already exists for this session.', 400)
@@ -108,7 +113,10 @@ class AttendanceLifecycleService:
 
                     attendance.check_out_time = req.check_out_time
                     duration = req.check_out_time - attendance.check_in_time
-                    attendance.total_hours = round(duration.total_seconds() / 3600.0, 2)
+                    diff_hours = duration.total_seconds() / 3600.0
+                    if diff_hours < 0 or diff_hours > 999.99:
+                        raise AttendanceLifecycleError('Session duration exceeds system limits (999.99 hours).', 400)
+                    attendance.total_hours = decimal.Decimal(str(round(diff_hours, 2)))
 
                     from .schedule_utils import get_branch_schedule, calculate_overtime, calculate_early_checkout
                     schedule = get_branch_schedule(attendance.employee)
@@ -130,7 +138,7 @@ class AttendanceLifecycleService:
                         latitude=0.0,
                         longitude=0.0,
                         address='Checked out via approved forgot-checkout request',
-                        accuracy=0.0,
+                        accuracy=None,
                         timestamp=req.check_out_time,
                         sync_uuid=uuid.uuid4(),
                         client_event_time=req.check_out_time,

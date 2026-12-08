@@ -144,8 +144,9 @@ def check_in(request):
         return JsonResponse(result)
     except AttendanceTransactionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=e.status_code)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("Unexpected error during check_in for user %s", getattr(request.user, 'id', None))
+        return JsonResponse({'success': False, 'error': 'An internal error occurred.'}, status=500)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -171,8 +172,9 @@ def check_out(request):
         return JsonResponse(result)
     except AttendanceTransactionError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=e.status_code)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("Unexpected error during check_out for user %s", getattr(request.user, 'id', None))
+        return JsonResponse({'success': False, 'error': 'An internal error occurred.'}, status=500)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -316,44 +318,54 @@ def location_sync(request):
         if not employee.is_active:
             return JsonResponse({'success': False, 'error': 'Employee profile is inactive.'}, status=403)
 
+        master = getattr(request.user, 'employee_master', None)
+        if not master and hasattr(request.user, 'employee_profile') and request.user.employee_profile.master_employee:
+            master = request.user.employee_profile.master_employee
+        if master and (master.is_suspended or master.business_status == 'suspended'):
+            return JsonResponse({'success': False, 'error': 'Account is suspended.'}, status=403)
+
         try:
             data = json.loads(request.body)
         except (json.JSONDecodeError, ValueError):
             data = request.POST
 
-        sync_uuid = data.get('sync_uuid')
+        from apps.attendance.transaction_service import (
+            AttendanceTransactionError,
+            _validate_sync_uuid,
+            parse_and_validate_coordinates,
+            validate_location_capture_time,
+        )
+        from apps.attendance.sync_utils import ClientTimeValidationError, validate_client_time
+
+        try:
+            sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        except AttendanceTransactionError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status_code)
+
         if sync_uuid:
             existing = EmployeeLocationSync.objects.filter(sync_uuid=sync_uuid).first()
             if existing:
                 return JsonResponse({'success': True})
 
         client_event_time_str = data.get('client_event_time')
-        client_time = parse_and_validate_client_time(client_event_time_str)
+        try:
+            client_time = validate_client_time(client_event_time_str)
+        except ClientTimeValidationError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=400)
 
         if client_time:
             synced_at = timezone.now()
-            today = timezone.localdate(client_time)
         else:
             synced_at = None
-            today = timezone.localdate()
 
-        # Only sync if actively checked in
-        active = Attendance.objects.filter(
-            employee=employee,
-            date=today,
-            attendance_type='check_in',
-            check_out_time__isnull=True,
-            is_expired=False
-        ).first()
+        from apps.attendance.schedule_utils import get_current_active_session_info
+        policy = get_attendance_policy(employee)
+        event_ref = client_time or timezone.localtime()
+        active = get_current_active_session_info(employee, now=event_ref, policy=policy)['active_session']
 
         if not active:
             return JsonResponse({'success': False, 'error': 'No active session. Location not synced.'})
 
-        from apps.attendance.transaction_service import (
-            AttendanceTransactionError,
-            parse_and_validate_coordinates,
-            validate_location_capture_time,
-        )
         try:
             lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
                 data.get('latitude'),
@@ -362,9 +374,7 @@ def location_sync(request):
             )
             if is_gps_missing:
                 return JsonResponse({'success': False, 'error': 'Coordinates required.'}, status=400)
-            event_ref = client_time or timezone.localtime()
             validate_location_capture_time(data.get('location_captured_at'), event_ref)
-            policy = get_attendance_policy(employee)
             if policy.max_gps_accuracy_meters and accuracy > policy.max_gps_accuracy_meters and policy.gps_required == 'required':
                 return JsonResponse({
                     'success': False,
@@ -390,8 +400,9 @@ def location_sync(request):
 
         return JsonResponse({'success': True})
 
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("Unexpected error during location_sync for user %s", getattr(request.user, 'id', None))
+        return JsonResponse({'success': False, 'error': 'An internal error occurred.'}, status=500)
 
 
 # ─────────────────────────────────────────────────────────────────
@@ -1231,8 +1242,9 @@ def bulk_sync(request):
             'synced': synced_count,
             'results': results
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'status': 'failed', 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("Unexpected error during bulk_sync for user %s", getattr(request.user, 'id', None))
+        return JsonResponse({'success': False, 'status': 'failed', 'error': 'An internal error occurred.'}, status=500)
 
 
 @login_required
