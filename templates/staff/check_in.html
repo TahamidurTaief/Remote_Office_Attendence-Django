@@ -992,7 +992,7 @@
     }
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
-    const targetSessionId = ACTIVE_SESSION_ID;
+    let targetSessionId = ACTIVE_SESSION_ID;
     const targetDependsOnSyncUuid = (!targetSessionId && pendingOfflineCheckInUuid) ? pendingOfflineCheckInUuid : null;
 
     // ── Offline check-out handling ─────────────────────────────────
@@ -1048,6 +1048,20 @@
     }
 
     // ── Online check-out ───────────────────────────────────────────
+    if (targetSessionId === null && !targetDependsOnSyncUuid) {
+      try {
+        const statusResp = await fetch('/attendance/status/?format=json', { credentials: 'same-origin' });
+        if (statusResp.ok) {
+          const statusData = await statusResp.json();
+          if (statusData && statusData.active_session_id) {
+            targetSessionId = statusData.active_session_id;
+          }
+        }
+      } catch (e) {
+        // Fallback to server-side resolution if status lookup fails
+      }
+    }
+
     const formData = new FormData();
     formData.append('latitude', lat);
     formData.append('longitude', lng);
@@ -1057,6 +1071,8 @@
     formData.append('location_captured_at', locationCapturedAt);
     if (targetSessionId !== null) {
       formData.append('session_id', targetSessionId);
+    } else if (targetDependsOnSyncUuid) {
+      formData.append('depends_on_sync_uuid', targetDependsOnSyncUuid);
     }
 
     if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {

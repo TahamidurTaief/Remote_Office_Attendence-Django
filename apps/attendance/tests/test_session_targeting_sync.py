@@ -1078,3 +1078,75 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             self.assertEqual(changed_resp.json()["results"][0]["status"], "failed")
             sess_b.refresh_from_db()
             self.assertIsNone(sess_b.check_out_time)
+
+    # Group 13: Stale historical open session does not block today's client_event_time checkout
+    def test_group_13_stale_previous_day_open_session_disambiguates_today_checkout(self):
+        with patch("django.utils.timezone.now", return_value=FIXED_NOW), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            today = FIXED_NOW.date()
+            yesterday = today - timedelta(days=1)
+
+            stale_sess = Attendance.objects.create(
+                employee=self.staff_emp,
+                date=yesterday,
+                check_in_time=self._bd_dt(yesterday, 9, 0),
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
+            today_sess = Attendance.objects.create(
+                employee=self.staff_emp,
+                date=today,
+                check_in_time=self._bd_dt(today, 12, 4),
+                attendance_type="check_in",
+                type="office",
+                status="late",
+            )
+
+            res = AttendanceTransactionService.check_out(
+                self.staff_user,
+                {
+                    "latitude": 23.8103,
+                    "longitude": 90.4125,
+                    "accuracy": 15,
+                    "client_event_time": self._bd_dt(today, 19, 8).isoformat(),
+                },
+                validate_photo=False,
+            )
+            self.assertTrue(res["success"])
+            self.assertEqual(res["session_id"], today_sess.id)
+            today_sess.refresh_from_db()
+            stale_sess.refresh_from_db()
+            self.assertIsNotNone(today_sess.check_out_time)
+            self.assertIsNone(stale_sess.check_out_time)
+
+            # Two open sessions on the same day without session_id still fail as ambiguous
+            Attendance.objects.create(
+                employee=self.other_emp,
+                date=today,
+                check_in_time=self._bd_dt(today, 9, 0),
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
+            Attendance.objects.create(
+                employee=self.other_emp,
+                date=today,
+                check_in_time=self._bd_dt(today, 13, 0),
+                attendance_type="check_in",
+                type="office",
+                status="late",
+            )
+            with self.assertRaises(AttendanceTransactionError) as cm:
+                AttendanceTransactionService.check_out(
+                    self.other_user,
+                    {
+                        "latitude": 23.8103,
+                        "longitude": 90.4125,
+                        "accuracy": 15,
+                        "client_event_time": self._bd_dt(today, 19, 8).isoformat(),
+                    },
+                    validate_photo=False,
+                )
+            self.assertEqual(cm.exception.status_code, 400)

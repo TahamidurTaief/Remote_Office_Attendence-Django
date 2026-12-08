@@ -698,10 +698,20 @@ class AttendanceTransactionService:
                             'Multiple open check-in sessions found. Please specify session_id.',
                             400
                         )
-                    raise AttendanceTransactionError(
-                        'Ambiguous open check-in sessions for offline checkout. Please specify session_id.',
-                        400
-                    )
+                    # Disambiguate when stale historical sessions remain open alongside
+                    # a single eligible session for event_time's date or shift window.
+                    eligible_candidates = [
+                        s for s in open_candidates
+                        if (s.checkout_deadline_at is not None and event_time < s.checkout_deadline_at)
+                        or (s.checkout_deadline_at is None and s.date == today)
+                    ]
+                    if len(eligible_candidates) == 1:
+                        attendance = eligible_candidates[0]
+                    else:
+                        raise AttendanceTransactionError(
+                            'Ambiguous open check-in sessions for offline checkout. Please specify session_id.',
+                            400
+                        )
                 else:
                     attendance = None
 
