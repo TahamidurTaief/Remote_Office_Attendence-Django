@@ -86,11 +86,11 @@
                 <div class="flex items-center gap-8">
                     <div>
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CHECK IN</p>
-                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_in_time|time:"H:i"|default:"--" }}</p>
+                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_in_time|time:"h:i A"|default:"--" }}</p>
                     </div>
                     <div>
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CHECK OUT</p>
-                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_out_time|time:"H:i"|default:"--" }}</p>
+                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_out_time|time:"h:i A"|default:"--" }}</p>
                     </div>
                 </div>
                 

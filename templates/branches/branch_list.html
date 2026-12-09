@@ -9,7 +9,9 @@
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Branches">
             <c-slot name="actions">
+                {% if can_add_branch %}
                 <c-button href="{% url 'branches:branch_add' %}" variant="accent" icon="plus" label="Add Branch" ></c-button>
+                {% endif %}
             </c-slot>
         </c-page-header>
         <!-- Filters -->
@@ -35,6 +37,7 @@
                         <tr>
                             <th>Name</th>
                             <th>Address</th>
+                            <th>Office Location</th>
                             <th>Radius</th>
                             <th>Status</th>
                             <th class="text-right">Actions</th>
@@ -50,6 +53,16 @@
                                 <span class="text-xs truncate max-w-xs block" style="color:var(--text-muted)">{{ branch.address }}</span>
                             </td>
                             <td>
+                                {% if branch.is_location_configured %}
+                                    <div class="text-xs font-mono" style="color:var(--text-secondary)">{{ branch.latitude }}, {{ branch.longitude }}</div>
+                                    {% if branch.maps_url %}
+                                    <a href="{{ branch.maps_url }}" target="_blank" rel="noopener noreferrer" class="text-[11px] text-indigo-600 hover:underline">Open in Maps</a>
+                                    {% endif %}
+                                {% else %}
+                                    <c-badge variant="warning" dot="true" label="Needs location setup" ></c-badge>
+                                {% endif %}
+                            </td>
+                            <td>
                                 <span class="text-xs" style="color:var(--text-secondary)">{{ branch.radius_meters }} m</span>
                             </td>
                             <td>
@@ -61,10 +74,12 @@
                             </td>
                             <td class="text-right">
                                 <div class="flex items-center justify-end gap-1">
+                                    {% if can_edit_branch %}
                                     <a href="{% url 'branches:branch_edit' branch.pk %}" class="ft-btn ft-btn-ghost ft-btn-sm p-1" title="Edit">
                                         <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                                     </a>
-                                    {% if branch.is_active %}
+                                    {% endif %}
+                                    {% if can_delete_branch and branch.is_active %}
                                     <form action="{% url 'branches:branch_delete' branch.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Deactivate this branch?', () => $el.submit())">
                                         {% csrf_token %}
                                         <button type="submit" class="ft-btn ft-btn-ghost ft-btn-sm p-1 text-red-500 hover:text-red-600" title="Deactivate">
@@ -77,7 +92,7 @@
                         </tr>
                         {% empty %}
                         <tr>
-                            <td colspan="5" class="py-12">
+                            <td colspan="6" class="py-12">
                                 <c-empty-state icon="building-2" title="No Branches Found" description="Add your first branch to get started." ></c-empty-state>
                             </td>
                         </tr>

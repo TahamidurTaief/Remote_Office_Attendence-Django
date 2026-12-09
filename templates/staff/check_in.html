@@ -438,12 +438,18 @@
 </div>
 
 <c-slot name="scripts">
+{{ office_config|json_script:"office-config-data" }}
 <script>
   let isGpsReady = false;
   let isPhotoReady = false;
   const photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
-  const officeLat = {{ branch.latitude|default:"23.8103" }};
-  const officeLng = {{ branch.longitude|default:"90.4125" }};
+  const officeConfig = (function () {
+    const el = document.getElementById('office-config-data');
+    if (!el) return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' };
+    try { return JSON.parse(el.textContent); } catch (e) { return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' }; }
+  })();
+  let officeLat = officeConfig.latitude;
+  let officeLng = officeConfig.longitude;
   const ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
   let pendingOfflineCheckInUuid = null;
   let watchId = null;
@@ -482,18 +488,29 @@
     }
   }
 
-  // 3. Haversine distance calculator in meters
+  // 3. Haversine distance calculator in meters (returns null if invalid/unconfigured)
+  function isValidCoordPair(lat, lng) {
+    return typeof lat === 'number' && typeof lng === 'number' &&
+           Number.isFinite(lat) && Number.isFinite(lng) &&
+           lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 &&
+           !(lat === 0 && lng === 0);
+  }
+
   function calculateDistance(lat1, lon1, lat2, lon2) {
-    const R = 6371e3; // Earth radius in meters
+    if (!isValidCoordPair(lat1, lon1) || !isValidCoordPair(lat2, lon2)) {
+      return null;
+    }
+    const R = 6371000; // Earth radius in meters
     const φ1 = lat1 * Math.PI / 180;
     const φ2 = lat2 * Math.PI / 180;
     const Δφ = (lat2 - lat1) * Math.PI / 180;
     const Δλ = (lon2 - lon1) * Math.PI / 180;
-    const a = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
-              Math.cos(φ1) * Math.cos(φ2) *
-              Math.sin(Δλ/2) * Math.sin(Δλ/2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-    return Math.round(R * c);
+    const rawA = Math.sin(Δφ/2) * Math.sin(Δφ/2) +
+                 Math.cos(φ1) * Math.cos(φ2) *
+                 Math.sin(Δλ/2) * Math.sin(Δλ/2);
+    const a = Math.min(1, Math.max(0, rawA));
+    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(Math.max(0, 1 - a)));
+    return R * c;
   }
 
   // 4. Multi-tier High-Accuracy GPS Engine
@@ -586,29 +603,35 @@
     const coordsEl = document.getElementById('gps-live-coords');
     if (coordsEl) coordsEl.textContent = `${lat.toFixed(5)}°, ${lng.toFixed(5)}° (±${Math.round(acc)}m)`;
 
-    // Calculate real distance to office branch
-    const dist = calculateDistance(lat, lng, officeLat, officeLng);
+    // Calculate straight-line distance to assigned office branch
+    const dist = officeConfig.is_usable ? calculateDistance(lat, lng, officeLat, officeLng) : null;
     const distEl = document.getElementById('gps-distance-display');
-    if (distEl) distEl.textContent = Math.round(dist);
+    if (distEl) distEl.textContent = dist !== null ? Math.round(dist) : '';
 
     const distTextEl = document.getElementById('gps-distance-text');
     if (distTextEl) {
-      if (dist < 1000) {
-        distTextEl.textContent = `${Math.round(dist)} m (${dist <= 200 ? 'Within geofence' : 'Near branch'})`;
+      if (dist === null) {
+        distTextEl.textContent = officeConfig.message || 'Office proximity unavailable—office location needs configuration';
       } else {
-        distTextEl.textContent = `${(dist / 1000).toFixed(2)} km from branch`;
+        const radius = Number.isFinite(Number(officeConfig.radius_meters)) ? Number(officeConfig.radius_meters) : null;
+        const formatted = dist < 1000 ? `${Math.round(dist)} m` : `${(dist / 1000).toFixed(2)} km`;
+        const statusLabel = radius !== null ? (dist <= radius ? 'Within geofence' : 'Outside geofence') : '';
+        const branchLabel = officeConfig.branch_name || 'assigned office';
+        distTextEl.textContent = statusLabel
+          ? `Approximate straight-line distance to ${branchLabel}: ${formatted} (${statusLabel})`
+          : `Approximate straight-line distance to ${branchLabel}: ${formatted}`;
       }
     }
 
-    // Accuracy badge
+    // Accuracy badge (never label low-accuracy readings as high precision)
     const accLabel = document.getElementById('gps-accuracy-label');
     if (accLabel) {
-      if (acc <= 50) {
+      if (acc <= 25) {
         accLabel.textContent = `High Precision (±${Math.round(acc)}m)`;
-      } else if (acc <= 200) {
-        accLabel.textContent = `Accurate (±${Math.round(acc)}m)`;
+      } else if (acc <= 100) {
+        accLabel.textContent = `Standard GPS (±${Math.round(acc)}m)`;
       } else {
-        accLabel.textContent = `GPS (±${Math.round(acc)}m)`;
+        accLabel.textContent = `Low Accuracy (±${Math.round(acc)}m)`;
       }
     }
 
@@ -865,6 +888,8 @@
             address: document.getElementById('id_address').value || 'Verified Branch Location',
             type: document.getElementById('id_attendance_type').value || 'office',
             sync_uuid: sync_uuid,
+            submission_mode: 'offline',
+            is_offline_queued: true,
             client_event_time: clientEventTime,
             location_captured_at: locationCapturedAt,
             photo: photoBase64 || null
@@ -907,8 +932,22 @@
     formData.append('address', document.getElementById('id_address').value || 'Verified Branch Location');
     formData.append('type', document.getElementById('id_attendance_type').value || 'office');
     formData.append('sync_uuid', sync_uuid);
+    formData.append('submission_mode', 'online');
+    formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
     formData.append('location_captured_at', locationCapturedAt);
+    if (officeConfig.branch_id !== null && officeConfig.branch_id !== undefined) {
+      formData.append('expected_branch_id', officeConfig.branch_id);
+    }
+    if (officeConfig.latitude !== null && officeConfig.latitude !== undefined) {
+      formData.append('expected_office_lat', officeConfig.latitude);
+    }
+    if (officeConfig.longitude !== null && officeConfig.longitude !== undefined) {
+      formData.append('expected_office_lng', officeConfig.longitude);
+    }
+    if (officeConfig.radius_meters !== null && officeConfig.radius_meters !== undefined) {
+      formData.append('expected_office_radius', officeConfig.radius_meters);
+    }
 
     if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
       formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
@@ -949,6 +988,28 @@
         if (window.showToast) showToast('Check-in completed successfully!', 'success');
         setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
       } else {
+        if (data.office_config) {
+          Object.assign(officeConfig, data.office_config);
+          officeLat = officeConfig.latitude;
+          officeLng = officeConfig.longitude;
+          const curLat = Number(document.getElementById('id_latitude')?.value);
+          const curLng = Number(document.getElementById('id_longitude')?.value);
+          const distTextEl = document.getElementById('gps-distance-text');
+          if (distTextEl && Number.isFinite(curLat) && Number.isFinite(curLng)) {
+            const refreshedDist = officeConfig.is_usable ? calculateDistance(curLat, curLng, officeLat, officeLng) : null;
+            if (refreshedDist === null) {
+              distTextEl.textContent = officeConfig.message || 'Office proximity unavailable—office location needs configuration';
+            } else {
+              const radius = Number.isFinite(Number(officeConfig.radius_meters)) ? Number(officeConfig.radius_meters) : null;
+              const formatted = refreshedDist < 1000 ? `${Math.round(refreshedDist)} m` : `${(refreshedDist / 1000).toFixed(2)} km`;
+              const statusLabel = radius !== null ? (refreshedDist <= radius ? 'Within geofence' : 'Outside geofence') : '';
+              const branchLabel = officeConfig.branch_name || 'assigned office';
+              distTextEl.textContent = statusLabel
+                ? `Approximate straight-line distance to ${branchLabel}: ${formatted} (${statusLabel})`
+                : `Approximate straight-line distance to ${branchLabel}: ${formatted}`;
+            }
+          }
+        }
         if (window.showToast) showToast(data.error || 'Check-in failed', 'error');
         if (data.error && data.error.includes('already checked in')) {
           setTimeout(() => { window.location.reload(); }, 1200);
@@ -1006,6 +1067,8 @@
             accuracy: acc,
             address: document.getElementById('id_address').value || 'Verified Branch Location',
             sync_uuid: sync_uuid,
+            submission_mode: 'offline',
+            is_offline_queued: true,
             client_event_time: clientEventTime,
             location_captured_at: locationCapturedAt,
             photo: photoBase64 || null
@@ -1067,8 +1130,22 @@
     formData.append('longitude', lng);
     formData.append('accuracy', acc);
     formData.append('sync_uuid', sync_uuid);
+    formData.append('submission_mode', 'online');
+    formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
     formData.append('location_captured_at', locationCapturedAt);
+    if (officeConfig.branch_id !== null && officeConfig.branch_id !== undefined) {
+      formData.append('expected_branch_id', officeConfig.branch_id);
+    }
+    if (officeConfig.latitude !== null && officeConfig.latitude !== undefined) {
+      formData.append('expected_office_lat', officeConfig.latitude);
+    }
+    if (officeConfig.longitude !== null && officeConfig.longitude !== undefined) {
+      formData.append('expected_office_lng', officeConfig.longitude);
+    }
+    if (officeConfig.radius_meters !== null && officeConfig.radius_meters !== undefined) {
+      formData.append('expected_office_radius', officeConfig.radius_meters);
+    }
     if (targetSessionId !== null) {
       formData.append('session_id', targetSessionId);
     } else if (targetDependsOnSyncUuid) {

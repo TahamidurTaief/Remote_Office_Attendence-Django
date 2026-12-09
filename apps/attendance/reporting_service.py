@@ -302,7 +302,8 @@ class OptimizedSchedule:
         self.working_days = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday']
         self.has_branch_working_days = False
         
-        branch = getattr(employee, 'branch', None)
+        from apps.attendance.schedule_utils import _get_canonical_branch
+        branch = _get_canonical_branch(employee)
         branch_schedule = None
         if branch:
             try:
@@ -332,7 +333,7 @@ class OptimizedSchedule:
             if e_time is not None:
                 self.office_end_time = e_time
 
-        branch_id = getattr(employee, 'branch_id', None)
+        branch_id = getattr(branch, 'id', None)
         if policies_by_branch is not None:
             policy = policies_by_branch.get(branch_id, global_policy)
         else:
@@ -381,8 +382,8 @@ def format_bd_timestamp(dt, with_seconds=True):
     else:
         local_dt = timezone.make_aware(dt, dt_mod.timezone.utc).astimezone(BD_TZ) if timezone.is_naive(dt) else dt
     if with_seconds:
-        return local_dt.strftime('%H:%M:%S')
-    return local_dt.strftime('%H:%M')
+        return local_dt.strftime('%I:%M:%S %p')
+    return local_dt.strftime('%I:%M %p')
 
 
 def format_bd_time_12h(dt, with_seconds=False):

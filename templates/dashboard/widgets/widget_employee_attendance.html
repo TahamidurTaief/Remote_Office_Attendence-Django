@@ -313,6 +313,8 @@
                       accuracy: acc,
                       address: address || 'Offline Check-out location',
                       sync_uuid: sync_uuid,
+                      submission_mode: 'offline',
+                      is_offline_queued: true,
                       client_event_time: clientEventTime,
                       location_captured_at: locationCapturedAt,
                       photo: photoBase64 || null
@@ -359,6 +361,8 @@
               fd.append('accuracy', acc);
               fd.append('address', address || (lat + ', ' + lng));
               fd.append('sync_uuid', sync_uuid);
+              fd.append('submission_mode', 'online');
+              fd.append('is_offline_queued', 'false');
               fd.append('client_event_time', clientEventTime);
               fd.append('location_captured_at', locationCapturedAt);
               if (widgetPreparedPhoto && (widgetPreparedPhoto.file || widgetPreparedPhoto.blob)) {

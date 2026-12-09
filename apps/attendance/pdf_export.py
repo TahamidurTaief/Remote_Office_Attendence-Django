@@ -164,7 +164,7 @@ class NumberedCanvas(canvas.Canvas):
 def format_time_with_seconds(dt):
     """
     Canonical time formatter for PDF and XLSX parity.
-    Always includes seconds in 24-hour Asia/Dhaka time: HH:MM:SS.
+    Always includes seconds in 12-hour Asia/Dhaka time: HH:MM:SS AM/PM.
     """
     if not dt:
         return '—'
@@ -172,7 +172,7 @@ def format_time_with_seconds(dt):
         local_dt = timezone.localtime(dt, BD_TZ)
     else:
         local_dt = timezone.make_aware(dt, timezone.utc).astimezone(BD_TZ) if timezone.is_naive(dt) else dt
-    return local_dt.strftime('%H:%M:%S')
+    return local_dt.strftime('%I:%M:%S %p')
 
 
 def get_employee_department_name(employee):

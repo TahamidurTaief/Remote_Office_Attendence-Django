@@ -678,6 +678,8 @@
             site_address: document.getElementById('id_site_address').value || '',
             note: document.getElementById('id_note').value || '',
             sync_uuid: sync_uuid,
+            submission_mode: 'offline',
+            is_offline_queued: true,
             client_event_time: clientEventTime,
             location_captured_at: locationCapturedAt,
             photo: photoBase64 || null
@@ -729,6 +731,8 @@
     formData.append('site_address', document.getElementById('id_site_address').value || '');
     formData.append('note', document.getElementById('id_note').value || '');
     formData.append('sync_uuid', sync_uuid);
+    formData.append('submission_mode', 'online');
+    formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
     formData.append('location_captured_at', locationCapturedAt);
 
