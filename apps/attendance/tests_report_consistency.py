@@ -1,6 +1,8 @@
 import csv
 import io
+import sys
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.db import connection
@@ -21,6 +23,16 @@ User = get_user_model()
 
 
 class ReportConsistencyTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from apps.attendance.tests.test_report_parity_checks import _build_googleapiclient_stubs
+        stubs = _build_googleapiclient_stubs()
+        if stubs:
+            patcher = patch.dict(sys.modules, stubs)
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         cls.branch_a = Branch.objects.create(name="Branch A", latitude=23.81, longitude=90.41, radius_meters=200)
@@ -88,7 +100,8 @@ class ReportConsistencyTests(TestCase):
             self.assertEqual(resp.status_code, 200)
             rows = list(csv.reader(io.StringIO(resp.content.decode())))
             self.assertEqual(len(rows), 2)  # header + 1 deduplicated employee-day
-            self.assertEqual(rows[1][6 if url_name.endswith("csv") else 7], "5.00")
+            expected_hrs = "5.00 (Incomplete)" if url_name.endswith("csv") else "5.00"
+            self.assertEqual(rows[1][6 if url_name.endswith("csv") else 7], expected_hrs)
 
         resp_xlsx = self.client.get(reverse("admin_panel:attendance_export"), {"date_from": d.isoformat(), "date_to": d.isoformat(), "employee": self.emp_a.id, "format": "xlsx"})
         wb = openpyxl.load_workbook(io.BytesIO(resp_xlsx.content))
@@ -110,7 +123,7 @@ class ReportConsistencyTests(TestCase):
         resp = self.client.get(reverse("admin_panel:attendance_export"), {"date_from": d.isoformat(), "date_to": d.isoformat(), "employee": self.emp_a.id, "format": "csv"})
         rows = list(csv.reader(io.StringIO(resp.content.decode())))
         self.assertEqual(len(rows), 2)
-        self.assertEqual(rows[1][6], "")  # Check Out empty
+        self.assertEqual(rows[1][6], "—")  # Check Out empty ('—')
 
     def test_3_overnight_attendance_belongs_to_original_session(self):
         d = self._workday(3)

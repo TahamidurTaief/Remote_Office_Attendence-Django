@@ -1,3 +1,4 @@
+{% load static %}
 <c-app-shell page_title="{{ employee.full_name }} Report | FieldTrack" active_href="{{ request.path }}">
 <div class="p-6 max-w-5xl mx-auto space-y-6">
 
@@ -51,18 +52,21 @@
                      class="absolute right-0 mt-2 w-44 bg-white dark:bg-slate-900 rounded-xl shadow-xl border border-slate-200 dark:border-slate-800 z-50 overflow-hidden">
                 
                     <a href="{% url 'admin_panel:export_attendance' %}?format=xlsx&employee={{ employee.pk }}&year={{ year }}&month={{ month }}"
+                       data-report-export
                        class="flex items-center gap-3 px-4 py-3 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-100 dark:border-slate-800">
                         <i data-lucide="table" class="w-4 h-4 text-emerald-600"></i>
                         <span>Excel (XLSX)</span>
                     </a>
                 
                     <a href="{% url 'admin_panel:export_attendance' %}?format=csv&employee={{ employee.pk }}&year={{ year }}&month={{ month }}"
+                       data-report-export
                        class="flex items-center gap-3 px-4 py-3 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors border-b border-slate-100 dark:border-slate-800">
                         <i data-lucide="file-text" class="w-4 h-4 text-blue-600"></i>
                         <span>CSV</span>
                     </a>
                 
                     <a href="{% url 'admin_panel:export_attendance' %}?format=pdf&employee={{ employee.pk }}&year={{ year }}&month={{ month }}"
+                       data-report-export
                        class="flex items-center gap-3 px-4 py-3 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                         <i data-lucide="file" class="w-4 h-4 text-rose-600"></i>
                         <span>PDF</span>
@@ -302,25 +306,17 @@
                     {{ row.date|date:"D" }}
                 </td>
                 <td class="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                    {% if row.check_in_time_str and row.check_in_time_str != '—' and row.check_in_time_str != '-' and row.check_in_time_str != 'Absent' and row.check_in_time_str != 'Holiday' and row.check_in_time_str != 'On Leave' %}
+                    {% if row.first_arrival and row.check_in_time_str %}
                         {{ row.check_in_time_str }}
-                    {% elif row.check_in and row.check_in.check_in_time %}
-                        {{ row.check_in.check_in_time|time:"H:i:s" }}
                     {% else %}
-                        <span class="text-slate-300 dark:text-slate-600">-</span>
+                        <span class="text-slate-300 dark:text-slate-600">—</span>
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5 text-slate-600 dark:text-slate-300">
-                    {% if row.is_missing_checkout %}
-                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Missing Checkout</span>
-                    {% elif row.is_open_session %}
-                        <span class="inline-flex items-center px-1.5 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Open</span>
-                    {% elif row.check_out_time_str and row.check_out_time_str != '—' and row.check_out_time_str != '-' and row.check_out_time_str != 'Absent' and row.check_out_time_str != 'Holiday' and row.check_out_time_str != 'On Leave' %}
+                    {% if not row.is_open_session and row.last_departure and row.check_out_time_str %}
                         {{ row.check_out_time_str }}
-                    {% elif row.check_out_time %}
-                        {{ row.check_out_time|time:"H:i:s" }}
                     {% else %}
-                        <span class="text-slate-300 dark:text-slate-600">-</span>
+                        <span class="text-slate-300 dark:text-slate-600">—</span>
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5 text-slate-600 dark:text-slate-300 font-mono text-xs">
@@ -358,37 +354,40 @@
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5">
-                    {% if row.check_in %}
+                    {% if row.check_in_sessions and row.field_visits %}
+                    <c-status-pill status="wfh" label="Office / Field" ></c-status-pill>
+                    <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">Field: {{ row.field_visit_time_str }}</div>
+                    {% elif row.check_in_sessions %}
                     <c-status-pill :status="row.check_in.attendance_type" :label="row.check_in.get_attendance_type_display" ></c-status-pill>
+                    {% elif row.field_visits %}
+                    <c-status-pill status="wfh" label="Field Visit" ></c-status-pill>
+                    <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">{{ row.field_visit_time_str }}</div>
                     {% else %}
-                    <span class="text-slate-300 dark:text-slate-600">-</span>
+                    <span class="text-slate-300 dark:text-slate-600">—</span>
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5">
-                    {% if row.is_weekend %}
-                        <span class="text-slate-400 dark:text-slate-500 text-xs font-medium">Off Day</span>
+                    {% if row.needs_review or row.is_missing_checkout or row.is_open_session or row.status == 'history_unavailable' or row.status == 'eligibility_unresolved' %}
+                        <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
                     {% elif row.status == 'on_leave' %}
-                        <c-status-pill status="on_leave" label="On Leave" ></c-status-pill>
-                    {% elif row.status == 'scheduled' %}
-                        <c-status-pill status="pending" label="Scheduled" ></c-status-pill>
-                    {% elif row.check_in or row.field_visits %}
-                        {% if row.status == 'on_time' %}
-                        <c-status-pill status="active" label="On Time" ></c-status-pill>
-                        {% elif row.status == 'late' %}
-                        <c-status-pill status="late" label="Late" ></c-status-pill>
-                        {% else %}
-                        <c-status-pill status="inactive" label="Absent" ></c-status-pill>
-                        {% endif %}
+                        <c-status-pill status="on_leave" :label="row.status_display" ></c-status-pill>
+                    {% elif row.status == 'holiday' or row.status == 'scheduled' or row.status == 'not_employed' %}
+                        <c-status-pill status="pending" :label="row.status_display" ></c-status-pill>
+                    {% elif row.status == 'absent' %}
+                        <c-status-pill status="inactive" :label="row.status_display" ></c-status-pill>
+                    {% elif row.status == 'late' %}
+                        <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
                     {% else %}
-                        <c-status-pill status="inactive" label="Absent" ></c-status-pill>
+                        <c-status-pill status="active" :label="row.status_display" ></c-status-pill>
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5 text-slate-500 dark:text-slate-400 text-xs max-w-[150px] truncate">
-                    {{ row.check_in.note|default:"-" }}
+                    {{ row.notes|default:"—" }}
                 </td>
             </tr>
             {% endfor %}
         </c-table>
     </c-card>
 </div>
+<script src="{% static 'js/report_export.js' %}"></script>
 </c-app-shell>

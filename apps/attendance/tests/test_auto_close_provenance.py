@@ -1,7 +1,9 @@
 import csv
 import io
 import decimal
+import sys
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
@@ -42,6 +44,16 @@ User = get_user_model()
 
 
 class AutoCloseProvenanceTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from apps.attendance.tests.test_report_parity_checks import _build_googleapiclient_stubs
+        stubs = _build_googleapiclient_stubs()
+        if stubs:
+            patcher = patch.dict(sys.modules, stubs)
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         cls.branch = Branch.objects.create(
@@ -221,7 +233,7 @@ class AutoCloseProvenanceTests(TestCase):
         gen_row = by_emp[self.genuine_profile.id]
         self.assertFalse(gen_row["is_missing_checkout"])
         self.assertEqual(gen_row["check_out_time"], genuine_out)
-        self.assertEqual(gen_row["check_out_time_str"], "18:00:00")
+        self.assertEqual(gen_row["check_out_time_str"], "06:00:00 PM")
         self.assertEqual(gen_row["total_hours"], 9.0)
         self.assertFalse(gen_row["needs_review"])
 
@@ -284,7 +296,7 @@ class AutoCloseProvenanceTests(TestCase):
         self.assertFalse(row["is_missing_checkout"])
         self.assertFalse(row["needs_review"])
         self.assertEqual(row["check_out_time"], corrected_out)
-        self.assertEqual(row["check_out_time_str"], "19:30:00")
+        self.assertEqual(row["check_out_time_str"], "07:30:00 PM")
         self.assertEqual(row["total_hours"], 10.5)
 
         res = resolve_session_checkout(att)
@@ -399,9 +411,9 @@ class AutoCloseProvenanceTests(TestCase):
         csv_resp = ExportReportCSVView.as_view()(req_csv)
         csv_rows = list(csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
         by_id_csv = {r[2]: r for r in csv_rows[1:]}
-        self.assertEqual(by_id_csv["EMP-PROV-01"][5], "")
-        self.assertEqual(by_id_csv["EMP-PROV-01"][6], "")
-        self.assertEqual(by_id_csv["EMP-PROV-02"][5], "18:00:00")
+        self.assertEqual(by_id_csv["EMP-PROV-01"][5], "—")
+        self.assertEqual(by_id_csv["EMP-PROV-01"][6], "0.00 (Incomplete)")
+        self.assertEqual(by_id_csv["EMP-PROV-02"][5], "06:00:00 PM")
         self.assertEqual(by_id_csv["EMP-PROV-02"][6], "9.00")
 
         # 4. XLSX Export
@@ -412,16 +424,17 @@ class AutoCloseProvenanceTests(TestCase):
         ws = wb.active
         xl_by_id = {ws.cell(row=r_idx, column=3).value: r_idx for r_idx in range(5, ws.max_row + 1)}
         self.assertEqual(ws.cell(row=xl_by_id["EMP-PROV-01"], column=6).value, "—")
-        self.assertEqual(ws.cell(row=xl_by_id["EMP-PROV-01"], column=7).value, "0.00h")
-        self.assertEqual(ws.cell(row=xl_by_id["EMP-PROV-02"], column=6).value, "18:00:00")
+        self.assertEqual(ws.cell(row=xl_by_id["EMP-PROV-01"], column=7).value, "0.00h (Incomplete)")
+        self.assertEqual(ws.cell(row=xl_by_id["EMP-PROV-02"], column=6).value, "06:00:00 PM")
 
         # 5. Daily PDF & Individual Monthly PDF
         req_pdf = self.factory.get(f"/admin-panel/reports/export/pdf/?date={d.isoformat()}&employee={self.emp_profile.id}")
         req_pdf.user = self.admin_user
         pdf_resp = ExportReportPDFView.as_view()(req_pdf)
-        pdf_text = " ".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_resp.content)).pages)
+        pdf_text = " ".join(" ".join((page.extract_text() or "") for page in PdfReader(io.BytesIO(pdf_resp.content)).pages).split())
         self.assertIn("Missing Checkout", pdf_text)
         self.assertNotIn("18:00:00", pdf_text)
+        self.assertNotIn("06:00:00 PM", pdf_text)
 
         indiv_data = get_monthly_report_data(year=2026, month=10, employee_id=self.emp_profile.id)
         indiv_pdf = render_individual_attendance_pdf(self.emp_profile, 2026, 10, indiv_data)
@@ -817,9 +830,9 @@ class FailClosedProvenanceRegressionTests(TestCase):
         req_csv.user = self.admin_user
         csv_rows = list(csv.reader(io.StringIO(ExportReportCSVView.as_view()(req_csv).content.decode("utf-8-sig"))))
         by_id_csv = {r[2]: r for r in csv_rows[1:]}
-        self.assertEqual(by_id_csv["EMP-FC-01"][5], "")
-        self.assertEqual(by_id_csv["EMP-FC-01"][6], "")
-        self.assertEqual(by_id_csv["EMP-FC-02"][5], "18:00:00")
+        self.assertEqual(by_id_csv["EMP-FC-01"][5], "—")
+        self.assertEqual(by_id_csv["EMP-FC-01"][6], "0.00 (Incomplete)")
+        self.assertEqual(by_id_csv["EMP-FC-02"][5], "06:00:00 PM")
         self.assertEqual(by_id_csv["EMP-FC-02"][6], "9.00")
 
         req_xl = self.factory.get(f"/admin-panel/reports/export/excel/?date={d.isoformat()}")
@@ -828,8 +841,8 @@ class FailClosedProvenanceRegressionTests(TestCase):
         ws = wb.active
         xl_by_id = {ws.cell(row=r_idx, column=3).value: r_idx for r_idx in range(5, ws.max_row + 1)}
         self.assertEqual(ws.cell(row=xl_by_id["EMP-FC-01"], column=6).value, "—")
-        self.assertEqual(ws.cell(row=xl_by_id["EMP-FC-01"], column=7).value, "0.00h")
-        self.assertEqual(ws.cell(row=xl_by_id["EMP-FC-02"], column=6).value, "18:00:00")
+        self.assertEqual(ws.cell(row=xl_by_id["EMP-FC-01"], column=7).value, "0.00h (Incomplete)")
+        self.assertEqual(ws.cell(row=xl_by_id["EMP-FC-02"], column=6).value, "06:00:00 PM")
 
         req_pdf = self.factory.get(f"/admin-panel/reports/export/pdf/?date={d.isoformat()}&employee={self.emp_profile.id}")
         req_pdf.user = self.admin_user

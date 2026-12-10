@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.admin_panel.analytics_service import get_attendance_analytics
 from apps.admin_panel.views import get_absent_records
-from apps.attendance.models import Attendance
+from apps.attendance.models import Attendance, AttendanceCoverageRecord
 from apps.attendance.reporting_service import (
     OptimizedSchedule,
     get_daily_report_data,
@@ -98,6 +98,7 @@ class WeeklySchedulePrecedenceTests(TestCase):
     def test_1_branch_friday_working_overrides_company_friday_off(self):
         fri = self._last_friday()
         _, prof = self._make_emp("WSP-1", self.branch_fri_work, policy="")
+        AttendanceCoverageRecord.objects.create(employee=prof, date=fri, coverage_state="complete")
         sched = OptimizedSchedule(prof)
 
         self.assertFalse(is_employee_holiday(prof, fri))
@@ -172,6 +173,7 @@ class WeeklySchedulePrecedenceTests(TestCase):
     def test_5_payroll_divisor_agreement_and_zero_per_day_queries(self):
         fri = self._last_friday()
         master, prof = self._make_emp("WSP-5", self.branch_fri_work, policy="", joined_date=fri - timedelta(days=10))
+        AttendanceCoverageRecord.objects.create(employee=prof, date=fri, coverage_state="complete")
         sched = OptimizedSchedule(prof)
 
         # Prefetched schedule/holiday collections execute 0 DB queries

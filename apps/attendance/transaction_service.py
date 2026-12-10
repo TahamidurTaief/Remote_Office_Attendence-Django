@@ -1,3 +1,4 @@
+import io
 import json
 import uuid
 import datetime
@@ -265,6 +266,34 @@ def validate_uploaded_photo(photo):
         raise AttendanceTransactionError('Invalid or corrupted image file.', 400)
 
 
+def _transcode_photo_to_webp(photo):
+    """
+    Transcode an uploaded image to EXIF-oriented, max-1280px WebP bytes (method=0)
+    outside DB row locks so Attendance.save() skips slow synchronous pilkit re-encoding.
+    """
+    if not photo:
+        return None
+    from PIL import Image as PILImage, ImageOps
+    pos = photo.tell() if hasattr(photo, 'tell') else 0
+    if hasattr(photo, 'seek'):
+        photo.seek(0)
+    try:
+        with PILImage.open(photo) as img:
+            img = ImageOps.exif_transpose(img)
+            if max(img.size) > 1280:
+                img.thumbnail((1280, 1280), PILImage.Resampling.LANCZOS)
+            if img.mode not in ('RGB', 'RGBA'):
+                img = img.convert('RGB')
+            out = io.BytesIO()
+            img.save(out, format='WEBP', quality=80, method=0)
+    except Exception:
+        raise AttendanceTransactionError('Invalid or corrupted image file.', 400)
+    finally:
+        if hasattr(photo, 'seek'):
+            photo.seek(pos)
+    return out.getvalue()
+
+
 def _parse_positive_int_id(raw_value, error_message='Invalid attendance session target.'):
     """Parse strict positive integer IDs or digit strings; reject bools, floats, <= 0, and non-digits."""
     if isinstance(raw_value, bool):
@@ -376,9 +405,12 @@ class AttendanceTransactionService:
         employee = _validate_active_employee_actor(user)
 
         sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        prepared_photo_bytes = None
         if photo:
             validate_uploaded_photo(photo)
+            prepared_photo_bytes = _transcode_photo_to_webp(photo)
 
+        saved_photo_name = None
         with transaction.atomic():
             emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
             if not emp_locked.is_active:
@@ -604,78 +636,95 @@ class AttendanceTransactionService:
 
             project = _resolve_project(emp_locked, data.get('project') or data.get('project_id'), today)
 
-            attendance = _safe_create_with_seq_retry(
-                Attendance,
-                employee=emp_locked,
-                project=project,
-                date=today,
-                check_in_time=event_time,
-                type=attendance_type,
-                attendance_type='check_in',
-                status=status,
-                note=note,
-                photo=photo,
-                is_policy_exception=is_exception,
-                is_outside_geofence=is_outside_geofence,
-                gps_quality=gps_quality,
-                sync_uuid=sync_uuid or uuid.uuid4(),
-                client_event_time=client_time,
-                synced_at=synced_at,
-                **shift_snapshot_kwargs,
-            )
-
-            _safe_create_with_seq_retry(
-                AttendanceLocation,
-                attendance=attendance,
-                event='check_in',
-                latitude=float(lat),
-                longitude=float(lng),
-                address=address,
-                accuracy=float(acc_val) if acc_val is not None else None,
-                timestamp=event_time,
-                sync_uuid=uuid.uuid4(),
-                client_event_time=client_time,
-                synced_at=synced_at
-            )
-
-            notif_type = 'late' if status == 'late' else 'check_in'
-            transaction.on_commit(lambda: _safe_notify_admins(emp_locked, notif_type, location=address))
-
-            from apps.attendance.models import AttendanceActivityLog, AttendanceAbsentLog, AttendanceCoverageRecord
-            if synced_at is not None:
-                cov = AttendanceCoverageRecord.objects.filter(employee=emp_locked, date=today).first()
-                if cov and cov.coverage_state == 'complete':
-                    cov.coverage_state = 'reconciled_late_offline'
-                    cov.attestation_source = 'late_offline_sync'
-                    cov.save(update_fields=['coverage_state', 'attestation_source', 'updated_at'])
-                if AttendanceAbsentLog.objects.filter(employee=emp_locked, date=today).exists():
-                    try:
-                        _safe_create_with_seq_retry(
-                            AttendanceActivityLog,
-                            employee=emp_locked,
-                            action='late_offline_reconciliation',
-                            description=f"Late offline check-in synced for {today} after prior absence log; manual financial reconciliation required.",
-                        )
-                    except Exception:
-                        pass
+            photo_arg = photo
+            photo_storage = None
+            if prepared_photo_bytes is not None:
+                from django.core.files.base import ContentFile
+                photo_storage = Attendance._meta.get_field('photo').storage
+                rel_path = f"attendance/photos/{today:%Y/%m/%d}/{uuid.uuid4().hex}.webp"
+                saved_photo_name = photo_storage.save(rel_path, ContentFile(prepared_photo_bytes))
+                photo_arg = saved_photo_name
 
             try:
-                _safe_create_with_seq_retry(
-                    AttendanceActivityLog,
+                attendance = _safe_create_with_seq_retry(
+                    Attendance,
                     employee=emp_locked,
-                    action='check_in',
-                    description=f"Checked In at {timezone.localtime(event_time, BD_TZ).strftime('%I:%M %p')}"
+                    project=project,
+                    date=today,
+                    check_in_time=event_time,
+                    type=attendance_type,
+                    attendance_type='check_in',
+                    status=status,
+                    note=note,
+                    photo=photo_arg,
+                    is_policy_exception=is_exception,
+                    is_outside_geofence=is_outside_geofence,
+                    gps_quality=gps_quality,
+                    sync_uuid=sync_uuid or uuid.uuid4(),
+                    client_event_time=client_time,
+                    synced_at=synced_at,
+                    **shift_snapshot_kwargs,
                 )
-            except Exception:
-                pass
 
-            return {
-                'success': True,
-                'session_id': attendance.id,
-                'type': attendance_type,
-                'status': status,
-                'address': address
-            }
+                _safe_create_with_seq_retry(
+                    AttendanceLocation,
+                    attendance=attendance,
+                    event='check_in',
+                    latitude=float(lat),
+                    longitude=float(lng),
+                    address=address,
+                    accuracy=float(acc_val) if acc_val is not None else None,
+                    timestamp=event_time,
+                    sync_uuid=uuid.uuid4(),
+                    client_event_time=client_time,
+                    synced_at=synced_at
+                )
+
+                notif_type = 'late' if status == 'late' else 'check_in'
+                transaction.on_commit(lambda: _safe_notify_admins(emp_locked, notif_type, location=address))
+
+                from apps.attendance.models import AttendanceActivityLog, AttendanceAbsentLog, AttendanceCoverageRecord
+                if synced_at is not None:
+                    cov = AttendanceCoverageRecord.objects.filter(employee=emp_locked, date=today).first()
+                    if cov and cov.coverage_state == 'complete':
+                        cov.coverage_state = 'reconciled_late_offline'
+                        cov.attestation_source = 'late_offline_sync'
+                        cov.save(update_fields=['coverage_state', 'attestation_source', 'updated_at'])
+                    if AttendanceAbsentLog.objects.filter(employee=emp_locked, date=today).exists():
+                        try:
+                            _safe_create_with_seq_retry(
+                                AttendanceActivityLog,
+                                employee=emp_locked,
+                                action='late_offline_reconciliation',
+                                description=f"Late offline check-in synced for {today} after prior absence log; manual financial reconciliation required.",
+                            )
+                        except Exception:
+                            pass
+
+                try:
+                    _safe_create_with_seq_retry(
+                        AttendanceActivityLog,
+                        employee=emp_locked,
+                        action='check_in',
+                        description=f"Checked In at {timezone.localtime(event_time, BD_TZ).strftime('%I:%M %p')}"
+                    )
+                except Exception:
+                    pass
+
+                return {
+                    'success': True,
+                    'session_id': attendance.id,
+                    'type': attendance_type,
+                    'status': status,
+                    'address': address
+                }
+            except Exception:
+                if saved_photo_name and photo_storage is not None:
+                    try:
+                        photo_storage.delete(saved_photo_name)
+                    except Exception:
+                        pass
+                raise
 
     @staticmethod
     def check_out(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False, offline_queued=None):
@@ -937,9 +986,12 @@ class AttendanceTransactionService:
         employee = _validate_active_employee_actor(user)
 
         sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        prepared_photo_bytes = None
         if photo:
             validate_uploaded_photo(photo)
+            prepared_photo_bytes = _transcode_photo_to_webp(photo)
 
+        saved_photo_name = None
         with transaction.atomic():
             emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
             if not emp_locked.is_active:

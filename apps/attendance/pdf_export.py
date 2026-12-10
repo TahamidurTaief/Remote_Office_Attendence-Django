@@ -434,10 +434,10 @@ def render_daily_attendance_pdf(report_data, filters=None, user=None):
     avail_w = doc.width
 
     # Assert and allocate strictly bounded column widths (10 columns):
-    # SN (28) | Emp+Dept (150) | ID (64) | Date (62) | In (54) | Out (54) | Hours (46) | Type (68) | Status (70) | Remarks (Remainder)
-    fixed_sum = 28 + 150 + 64 + 62 + 54 + 54 + 46 + 68 + 70  # 596 pt
-    remarks_w = math.floor((avail_w - fixed_sum) * 100) / 100.0  # ~189.88 pt
-    col_widths = [28, 150, 64, 62, 54, 54, 46, 68, 70, remarks_w]
+    # SN (28) | Emp+Dept (150) | ID (64) | Date (62) | In (54) | Out (54) | Hours (76) | Type (68) | Status (70) | Remarks (Remainder)
+    fixed_sum = 28 + 150 + 64 + 62 + 54 + 54 + 76 + 68 + 70  # 626 pt
+    remarks_w = math.floor((avail_w - fixed_sum) * 100) / 100.0  # ~159.88 pt
+    col_widths = [28, 150, 64, 62, 54, 54, 76, 68, 70, remarks_w]
 
     assert sum(col_widths) <= avail_w + 1e-3, f"Total column width {sum(col_widths)} exceeds available width {avail_w}"
 
@@ -538,39 +538,25 @@ def render_daily_attendance_pdf(report_data, filters=None, user=None):
             ci = r.get('check_in')
             cis = r.get('check_in_sessions') or []
             fvs = r.get('field_visits') or []
-            all_sessions = cis + fvs
 
-            ci_times = [s.check_in_time for s in all_sessions if s and s.check_in_time]
-            earliest_ci = min(ci_times) if ci_times else None
-            if 'is_open_session' in r:
-                has_open_session = bool(r.get('is_open_session'))
-                latest_co = None if has_open_session else r.get('check_out_time')
-            else:
-                co_times = [s.check_out_time for s in cis if s and s.check_out_time]
-                has_open_session = any(s and s.check_in_time and not s.check_out_time for s in cis)
-                latest_co = None if has_open_session else (max(co_times) if co_times else None)
+            # Authoritative office In/Out only (never mix field-visit timestamps or recompute raw checkouts)
+            earliest_ci = r.get('check_in_time') or r.get('first_arrival')
+            has_open_session = bool(r.get('is_open_session'))
+            latest_co = None if has_open_session else r.get('check_out_time')
+            is_incomplete = bool(r.get('is_incomplete_total') or has_open_session or r.get('needs_review') or r.get('history_unavailable'))
 
-            # In string (with seconds)
-            if earliest_ci:
-                in_str = format_time_with_seconds(earliest_ci)
-            elif r['status'] == 'on_leave':
-                in_str = 'Leave'
-            elif r['status'] == 'holiday':
-                in_str = 'Holiday'
-            elif r.get('is_absent'):
-                in_str = 'Absent'
-            else:
-                in_str = '—'
+            in_str = format_time_with_seconds(earliest_ci) if earliest_ci else '—'
+            out_str = format_time_with_seconds(latest_co) if (latest_co and not has_open_session) else '—'
 
-            # Out string: empty ('—') while any office session remains open or for field-only days
-            if latest_co and not has_open_session:
-                out_str = format_time_with_seconds(latest_co)
-            else:
-                out_str = '—'
-
-            # Hours (right-aligned numeric total)
+            # Hours (right-aligned numeric total; wrap incomplete label cleanly to avoid clipping)
             hrs = float(r.get('total_hours') or 0.0)
-            hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
+            if is_incomplete:
+                hrs_cell = Paragraph(
+                    f"{hrs:.2f}h <font size='6.5' color='#64748B'>(Incomplete)</font>",
+                    styles['td_right']
+                )
+            else:
+                hrs_cell = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
 
             # Type
             if len(cis) > 0 and len(fvs) > 0:
@@ -592,7 +578,7 @@ def render_daily_attendance_pdf(report_data, filters=None, user=None):
             status_text = r.get('status_display', 'Present')
             st_lower = r.get('status', '').lower()
             status_bold = True
-            if 'late' in st_lower:
+            if 'late' in st_lower or r.get('needs_review') or st_lower in ('eligibility_unresolved', 'history_unavailable'):
                 status_color = _C_AMBER
             elif 'absent' in st_lower or r.get('is_absent'):
                 status_color = _C_RED
@@ -649,7 +635,16 @@ def render_daily_attendance_pdf(report_data, filters=None, user=None):
             if r.get('location') and hasattr(r['location'], 'address') and r['location'].address:
                 loc_str = r['location'].address.strip()
 
+            fv_times = [
+                format_time_with_seconds(fv.check_in_time)
+                for fv in fvs
+                if fv and getattr(fv, 'check_in_time', None)
+            ]
+            fv_label = f"Field Visit: {', '.join(fv_times)}" if fv_times else ''
+
             full_remarks = raw_notes
+            if fv_label:
+                full_remarks = f"{fv_label} | {full_remarks}" if full_remarks else fv_label
             if loc_str and loc_str not in full_remarks:
                 full_remarks = f"{full_remarks} ({loc_str})" if full_remarks else loc_str
 
@@ -679,7 +674,7 @@ def render_daily_attendance_pdf(report_data, filters=None, user=None):
                 str(r.get('date', '')),
                 in_str,
                 out_str,
-                hrs_str,
+                hrs_cell,
                 type_str if (len(type_str) <= 18 and type_str.isascii()) else Paragraph(_esc(type_str), td_center_style),
                 status_cell,
                 remarks_cell,
@@ -894,10 +889,10 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
     story.append(Spacer(1, 8))
 
     # ── 1. Executive Summary Table ───────────────────────────────────────────
-    # Fixed columns sum = 28 + 62 + 46*5 + 56 + 58 + 48 = 482 pt; remainder to Employee + Dept
-    fixed_sum = 28 + 62 + 46 + 46 + 46 + 46 + 46 + 56 + 58 + 48
+    # Fixed columns sum = 28 + 62 + 38*5 + 56 + 58 + 78 = 472 pt; remainder to Employee + Dept
+    fixed_sum = 28 + 62 + 38 + 38 + 38 + 38 + 38 + 56 + 58 + 78
     emp_col_w = math.floor((avail_w - fixed_sum) * 100) / 100.0
-    sum_widths = [28, emp_col_w, 62, 46, 46, 46, 46, 46, 56, 58, 48]
+    sum_widths = [28, emp_col_w, 62, 38, 38, 38, 38, 38, 56, 58, 78]
     assert sum(sum_widths) <= avail_w + 1e-3, f"Summary width {sum(sum_widths)} exceeds {avail_w}"
 
     sum_headers = [
@@ -964,6 +959,12 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
             tot_hrs = f"{r.get('total_hours', 0.0):.2f}h"
             raw_ot = str(r.get('overtime', '—'))
             att_pct = r.get('att_pct_display', '—') if r.get('att_pct') is None else f"{r.get('att_pct', 0)}%"
+            if att_pct == 'Unavailable (Incomplete)':
+                att_cell = Paragraph("Unavailable<br/><font size='6' color='#64748B'>(Incomplete)</font>", styles['td_right'])
+            elif len(att_pct) > 10:
+                att_cell = Paragraph(_esc(att_pct), styles['td_right'])
+            else:
+                att_cell = att_pct
 
             raw_eid = emp.employee_id or '—'
             eid_cell = raw_eid if (len(raw_eid) <= 12 and raw_eid.isascii()) else Paragraph(_esc(raw_eid), styles['td_center'])
@@ -987,7 +988,7 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
                 str(fv_cnt),
                 tot_hrs,
                 ot_cell,
-                att_pct,
+                att_cell,
             ])
             row_bg = _C_WHITE if idx % 2 != 0 else _C_SLATE_50
             t_style.append(('BACKGROUND', (0, idx), (-1, idx), row_bg))
@@ -995,6 +996,14 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
         # Summary Footer Row
         tot_hrs_sum = f"{sum(r.get('total_hours', 0.0) for r in rows):.2f}h"
         footer_idx = len(sum_table_data)
+        footer_att = monthly_data.get('avg_att_pct_display', '—') if monthly_data.get('avg_att_pct') is None else f"{monthly_data.get('avg_att_pct', 0)}%"
+        if footer_att == 'Unavailable (Incomplete)':
+            footer_att_cell = Paragraph("<b>Unavailable</b><br/><font size='6' color='#475569'>(Incomplete)</font>", styles['td_right'])
+        elif len(footer_att) > 10:
+            footer_att_cell = Paragraph(f"<b>{_esc(footer_att)}</b>", styles['td_right'])
+        else:
+            footer_att_cell = footer_att
+
         sum_table_data.append([
             "",
             "Monthly Totals",
@@ -1006,7 +1015,7 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
             str(monthly_data.get('total_field', 0)),
             tot_hrs_sum,
             str(monthly_data.get('total_overtime', '0h')),
-            monthly_data.get('avg_att_pct_display', '—') if monthly_data.get('avg_att_pct') is None else f"{monthly_data.get('avg_att_pct', 0)}%",
+            footer_att_cell,
         ])
         t_style.append(('BACKGROUND', (0, footer_idx), (-1, footer_idx), _C_SLATE_200))
         t_style.append(('FONTNAME', (0, footer_idx), (-1, footer_idx), bold_font))
@@ -1097,12 +1106,14 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
             )
         ]
     ]
-    header_table = Table(header_table_data, colWidths=[avail_w * 0.65, avail_w * 0.35])
+    header_table = Table(header_table_data, colWidths=[avail_w * 0.60, avail_w * 0.40])
     header_table.setStyle(TableStyle([
         ('VALIGN', (0, 0), (-1, -1), 'TOP'),
         ('ALIGN', (1, 0), (1, -1), 'RIGHT'),
         ('LEFTPADDING', (0, 0), (-1, -1), 0),
         ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 1), (0, 1), 10),
+        ('LEFTPADDING', (1, 1), (1, 1), 10),
         ('TOPPADDING', (0, 0), (-1, -1), 1),
         ('BOTTOMPADDING', (0, 0), (-1, -1), 2),
     ]))
@@ -1137,10 +1148,10 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
     story.append(Spacer(1, 8))
 
     # ── Day-by-Day Register Table ────────────────────────────────────────────
-    # Columns: Date (64) | Day (46) | In (60) | Out (60) | Hours (50) | Type (80) | Status (70) | Remarks (Remainder)
-    fixed_sum = 64 + 46 + 60 + 60 + 50 + 80 + 70  # 430 pt
-    rem_w = round(avail_w - fixed_sum, 2)         # ~355.89 pt
-    col_w = [64, 46, 60, 60, 50, 80, 70, rem_w]
+    # Columns: Date (64) | Day (46) | In (60) | Out (60) | Hours (74) | Type (80) | Status (70) | Remarks (Remainder)
+    fixed_sum = 64 + 46 + 60 + 60 + 74 + 80 + 70  # 454 pt
+    rem_w = round(avail_w - fixed_sum, 2)         # ~331.89 pt
+    col_w = [64, 46, 60, 60, 74, 80, 70, rem_w]
 
     t_head = [
         Paragraph("<b>Date</b>", styles['th']),
@@ -1173,36 +1184,20 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
         fvs = dc.get('field_visits') or []
         all_s = cis + fvs
 
-        ci_times = [s.check_in_time for s in all_s if s and s.check_in_time]
-        earliest_ci = min(ci_times) if ci_times else None
-        if 'is_open_session' in dc:
-            has_open = bool(dc.get('is_open_session'))
-            latest_co = None if has_open else dc.get('check_out_time')
-        else:
-            co_times = [s.check_out_time for s in cis if s and s.check_out_time]
-            has_open = any(s and s.check_in_time and not s.check_out_time for s in cis)
-            latest_co = None if has_open else (max(co_times) if co_times else None)
+        # Authoritative office In/Out only (never mix field-visit timestamps or recompute raw checkouts)
+        earliest_ci = dc.get('check_in_time') or dc.get('first_arrival')
+        has_open = bool(dc.get('is_open_session'))
+        latest_co = None if has_open else dc.get('check_out_time')
+        is_incomplete = bool(dc.get('is_incomplete_total') or has_open or dc.get('needs_review') or dc.get('history_unavailable'))
 
-        # In string
-        if earliest_ci:
-            in_str = format_time_with_seconds(earliest_ci)
-        elif dc.get('is_on_leave'):
-            in_str = 'Leave'
-        elif dc.get('is_holiday'):
-            in_str = 'Holiday'
-        elif dc.get('is_absent'):
-            in_str = 'Absent'
-        else:
-            in_str = '—'
-
-        # Out string: empty ('—') while any office session remains open or for field-only days
-        if latest_co and not has_open:
-            out_str = format_time_with_seconds(latest_co)
-        else:
-            out_str = '—'
+        in_str = format_time_with_seconds(earliest_ci) if earliest_ci else '—'
+        out_str = format_time_with_seconds(latest_co) if (latest_co and not has_open) else '—'
 
         hrs = float(dc.get('total_hours') or 0.0)
-        hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
+        if is_incomplete:
+            hrs_html = f"{hrs:.2f}h <font size='6.5' color='#64748B'>(Incomplete)</font>"
+        else:
+            hrs_html = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
 
         # Type
         if len(cis) > 0 and len(fvs) > 0:
@@ -1241,6 +1236,14 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
         if not raw_notes and all_s:
             s_notes = [s.note.strip() for s in all_s if s and hasattr(s, 'note') and s.note and s.note.strip()]
             raw_notes = " | ".join(s_notes)
+        fv_times = [
+            format_time_with_seconds(fv.check_in_time)
+            for fv in fvs
+            if fv and getattr(fv, 'check_in_time', None)
+        ]
+        if fv_times:
+            fv_label = f"Field Visit: {', '.join(fv_times)}"
+            raw_notes = f"{fv_label} | {raw_notes}" if raw_notes else fv_label
         if not raw_notes:
             remarks_html = "<font color='#94A3B8'>—</font>"
         elif len(raw_notes) > 75:
@@ -1264,7 +1267,7 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
             Paragraph(f"<font color='#64748B'>{day_name}</font>" if is_wknd else day_name, styles['td_center']),
             Paragraph(in_str, styles['td_center']),
             Paragraph(out_str, styles['td_center']),
-            Paragraph(hrs_str, styles['td_right']),
+            Paragraph(hrs_html, styles['td_right']),
             Paragraph(html.escape(type_str), styles['td_center']),
             Paragraph(status_html, styles['td_center']),
             Paragraph(remarks_html, styles['td_left']),

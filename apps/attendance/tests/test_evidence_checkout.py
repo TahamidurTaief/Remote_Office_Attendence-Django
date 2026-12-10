@@ -195,7 +195,7 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             csv_resp = ExportReportCSVView.as_view()(req)
             self.assertEqual(csv_resp.status_code, 200)
             rows = list(csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
-            self.assertEqual(rows[1][5], "")  # Check-out column empty
+            self.assertEqual(rows[1][5], "—")  # Check-out column empty ('—')
 
             # Excel & PDF export consistency
             req_xl = self.factory.get(f"/admin-panel/reports/export/excel/?date={yesterday.isoformat()}&employee={self.staff_emp.id}")

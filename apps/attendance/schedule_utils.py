@@ -94,8 +94,24 @@ def _get_canonical_branch(employee):
         return canonical
     master = getattr(employee, 'master_employee', None)
     if master and getattr(master, 'branch_id', None):
-        return master.branch
+        master_branch = getattr(master, 'branch', None)
+        if master_branch is not None:
+            return master_branch
     return getattr(employee, 'branch', None)
+
+
+def _get_canonical_branch_id(employee):
+    """Return the employee's canonical branch ID (supporting lightweight _MasterLite objects)."""
+    if not employee:
+        return None
+    master = getattr(employee, 'master_employee', None)
+    master_branch_id = getattr(master, 'branch_id', None) if master else None
+    if master_branch_id is not None:
+        return master_branch_id
+    branch = _get_canonical_branch(employee)
+    if branch is not None:
+        return getattr(branch, 'id', None)
+    return getattr(employee, 'branch_id', None)
 
 
 class DynamicSchedule:
@@ -221,8 +237,7 @@ def resolve_employee_holiday(
         except Exception:
             pass
 
-    branch = _get_canonical_branch(employee)
-    branch_id = getattr(branch, 'id', None)
+    branch_id = _get_canonical_branch_id(employee)
 
     if branch_id:
         if branch_holidays is not None:

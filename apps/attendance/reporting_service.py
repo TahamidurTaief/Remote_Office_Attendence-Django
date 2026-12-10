@@ -302,7 +302,7 @@ class OptimizedSchedule:
         self.working_days = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday']
         self.has_branch_working_days = False
         
-        from apps.attendance.schedule_utils import _get_canonical_branch
+        from apps.attendance.schedule_utils import _get_canonical_branch, _get_canonical_branch_id
         branch = _get_canonical_branch(employee)
         branch_schedule = None
         if branch:
@@ -333,7 +333,7 @@ class OptimizedSchedule:
             if e_time is not None:
                 self.office_end_time = e_time
 
-        branch_id = getattr(branch, 'id', None)
+        branch_id = _get_canonical_branch_id(employee)
         if policies_by_branch is not None:
             policy = policies_by_branch.get(branch_id, global_policy)
         else:
@@ -417,18 +417,23 @@ def _times_match(t1, t2, tolerance_seconds=60):
 def build_checkout_provenance_map(attendances):
     """
     Bulk-loads authorized correction, forgot-checkout, and audit evidence in at most
-    3 bounded queries for check-in sessions that carry an Auto-closed marker.
+    3 bounded queries for closed check-in sessions.
     """
-    target_ids = [
-        a.id
+    closed_sessions = [
+        a
         for a in (attendances or [])
         if getattr(a, 'id', None)
         and getattr(a, 'attendance_type', None) == 'check_in'
         and getattr(a, 'check_out_time', None) is not None
-        and _AUTO_CLOSE_MARKER_RE.search(getattr(a, 'note', None) or '')
     ]
-    if not target_ids:
+    if not closed_sessions:
         return {}
+
+    target_ids = list(dict.fromkeys(a.id for a in closed_sessions))
+    auto_closed_ids = list(dict.fromkeys(
+        a.id for a in closed_sessions
+        if _AUTO_CLOSE_MARKER_RE.search(getattr(a, 'note', None) or '')
+    ))
 
     provenance_map = defaultdict(lambda: {
         'corrections': [],
@@ -437,45 +442,79 @@ def build_checkout_provenance_map(attendances):
         'checkout_locations': [],
     })
 
+    from django.db.models import CharField, DateTimeField, F, IntegerField, Value
     from apps.attendance.models import AttendanceLocation
+
     # Chunk in batches of 500 for portable SQLite/Postgres IN-clause bounds
-    unique_ids = list(dict.fromkeys(target_ids))
-    for i in range(0, len(unique_ids), 500):
-        chunk = unique_ids[i:i + 500]
+    for i in range(0, len(auto_closed_ids), 500):
+        ac_chunk = auto_closed_ids[i:i + 500]
         for loc in (
             AttendanceLocation.objects.filter(
-                attendance_id__in=chunk,
+                attendance_id__in=ac_chunk,
                 event='check_out',
             )
             .only('id', 'attendance_id', 'event', 'client_event_time', 'timestamp', 'synced_at')
         ):
             provenance_map[loc.attendance_id]['checkout_locations'].append(loc)
-        for row in (
-            AttendanceCorrectionRequest.objects.filter(
-                attendance_id__in=chunk,
-                status='approved',
-            )
-            .values('id', 'attendance_id', 'status', 'check_out_time', 'note', 'reviewed_by_id', 'reviewed_at', 'requested_at')
-            .order_by('reviewed_at', 'requested_at', 'id')
-        ):
-            provenance_map[row['attendance_id']]['corrections'].append(row)
 
         for row in (
-            ForgotCheckoutRequest.objects.filter(
-                attendance_id__in=chunk,
-                status='approved',
-            )
-            .values('id', 'attendance_id', 'status', 'check_out_time', 'reviewed_by_manager_id', 'reviewed_by_hr_id', 'requested_at')
-            .order_by('requested_at', 'id')
-        ):
-            provenance_map[row['attendance_id']]['forgot_checkouts'].append(row)
-
-        for row in (
-            AttendanceAuditLog.objects.filter(attendance_id__in=chunk)
+            AttendanceAuditLog.objects.filter(attendance_id__in=ac_chunk)
             .values('id', 'attendance_id', 'action', 'old_check_out_time', 'new_check_out_time', 'reason', 'changed_by_id', 'timestamp')
             .order_by('timestamp', 'id')
         ):
             provenance_map[row['attendance_id']]['audit_logs'].append(row)
+
+    for i in range(0, len(target_ids), 500):
+        chunk = target_ids[i:i + 500]
+        corr_qs = (
+            AttendanceCorrectionRequest.objects.filter(
+                attendance_id__in=chunk,
+                status='approved',
+            )
+            .annotate(
+                source_kind=Value('correction', output_field=CharField()),
+                actor1_id=F('reviewed_by_id'),
+                actor2_id=Value(None, output_field=IntegerField()),
+                rev_at=F('reviewed_at'),
+            )
+            .values('id', 'attendance_id', 'status', 'check_out_time', 'actor1_id', 'actor2_id', 'rev_at', 'requested_at', 'source_kind')
+            .order_by()
+        )
+        fc_qs = (
+            ForgotCheckoutRequest.objects.filter(
+                attendance_id__in=chunk,
+                status='approved',
+            )
+            .annotate(
+                source_kind=Value('forgot_checkout', output_field=CharField()),
+                actor1_id=F('reviewed_by_hr_id'),
+                actor2_id=F('reviewed_by_manager_id'),
+                rev_at=Value(None, output_field=DateTimeField()),
+            )
+            .values('id', 'attendance_id', 'status', 'check_out_time', 'actor1_id', 'actor2_id', 'rev_at', 'requested_at', 'source_kind')
+            .order_by()
+        )
+        for row in corr_qs.union(fc_qs, all=True):
+            if row['source_kind'] == 'correction':
+                provenance_map[row['attendance_id']]['corrections'].append({
+                    'id': row['id'],
+                    'attendance_id': row['attendance_id'],
+                    'status': row['status'],
+                    'check_out_time': row['check_out_time'],
+                    'reviewed_by_id': row['actor1_id'],
+                    'reviewed_at': row['rev_at'],
+                    'requested_at': row['requested_at'],
+                })
+            else:
+                provenance_map[row['attendance_id']]['forgot_checkouts'].append({
+                    'id': row['id'],
+                    'attendance_id': row['attendance_id'],
+                    'status': row['status'],
+                    'check_out_time': row['check_out_time'],
+                    'reviewed_by_hr_id': row['actor1_id'],
+                    'reviewed_by_manager_id': row['actor2_id'],
+                    'requested_at': row['requested_at'],
+                })
 
     return dict(provenance_map)
 
@@ -505,6 +544,7 @@ def _normalize_checkout_evidence(session, evidence, co_locs):
         item = {
             'attendance_id': a.get('attendance_id', session_id),
             'source': 'audit',
+            'ref_label': f"Audit#{a.get('id')}" if a.get('id') is not None else 'Audit',
             'action': action,
             'approval_state': 'approved',
             'actor_id': a.get('changed_by_id'),
@@ -521,6 +561,7 @@ def _normalize_checkout_evidence(session, evidence, co_locs):
         auth_items.append({
             'attendance_id': c.get('attendance_id', session_id),
             'source': 'correction',
+            'ref_label': f"Correction#{c.get('id')}" if c.get('id') is not None else 'Correction',
             'action': 'correction',
             'approval_state': 'approved',
             'actor_id': c.get('reviewed_by_id'),
@@ -546,6 +587,7 @@ def _normalize_checkout_evidence(session, evidence, co_locs):
         auth_items.append({
             'attendance_id': f.get('attendance_id', session_id),
             'source': 'forgot_checkout',
+            'ref_label': f"ForgotCheckout#{f.get('id')}" if f.get('id') is not None else 'ForgotCheckout',
             'action': 'forgot_checkout',
             'approval_state': 'approved',
             'actor_id': f.get('reviewed_by_hr_id') or f.get('reviewed_by_manager_id'),
@@ -584,13 +626,15 @@ def _ambiguous_result():
     }
 
 
-def _corrected_result(raw_co):
+def _corrected_result(raw_co, approval_ref=None, approval_source=None):
     return {
         'effective_check_out_time': raw_co,
         'is_open': False,
         'is_auto_closed': False,
         'needs_review': False,
         'provenance': 'corrected',
+        'approval_ref': approval_ref,
+        'approval_source': approval_source,
     }
 
 
@@ -613,13 +657,17 @@ def resolve_session_checkout(session, evidence=None):
     note_text = getattr(session, 'note', None) or ''
     has_auto_close_marker = bool(_AUTO_CLOSE_MARKER_RE.search(note_text))
     if not has_auto_close_marker:
-        return {
-            'effective_check_out_time': raw_co,
-            'is_open': False,
-            'is_auto_closed': False,
-            'needs_review': False,
-            'provenance': 'genuine',
-        }
+        has_approved_auth = isinstance(evidence, dict) and (
+            bool(evidence.get('corrections')) or bool(evidence.get('forgot_checkouts'))
+        )
+        if not has_approved_auth:
+            return {
+                'effective_check_out_time': raw_co,
+                'is_open': False,
+                'is_auto_closed': False,
+                'needs_review': False,
+                'provenance': 'genuine',
+            }
 
     if evidence is None and getattr(session, 'pk', None) is not None:
         evidence = build_checkout_provenance_map([session]).get(session.id, {})
@@ -668,7 +716,19 @@ def resolve_session_checkout(session, evidence=None):
                     return _ambiguous_result()
 
         if _times_match(raw_co, target_time):
-            return _corrected_result(raw_co)
+            matching_auth = [
+                item for item in auth_items
+                if _times_match(target_time, item['event_time'])
+            ]
+            winning = next(
+                (i for i in matching_auth if i.get('source') in ('correction', 'forgot_checkout')),
+                matching_auth[0] if matching_auth else None,
+            )
+            return _corrected_result(
+                raw_co,
+                approval_ref=winning.get('ref_label') if winning else None,
+                approval_source=winning.get('source') if winning else None,
+            )
         return _ambiguous_result()
 
     # Only checkout location evidence exists alongside auto-close marker
@@ -1019,24 +1079,86 @@ def calculate_employee_day(
         has_open_office = any(eff_co is None for eff_co in effective_checkouts)
         is_missing_checkout = bool(has_open_office and target_date < today)
         has_leave_conflict = bool(is_on_leave)
+        has_corrected_checkout = any(res['provenance'] == 'corrected' for res in session_resolutions)
+        has_genuine_checkout = any(res['provenance'] == 'genuine' for res in session_resolutions)
+        is_incomplete_total = bool(has_open_office or day_needs_review)
+
+        if checkout_needs_review:
+            checkout_provenance = 'ambiguous'
+        elif has_auto_closed_checkout:
+            checkout_provenance = 'system_closed'
+        elif is_missing_checkout:
+            checkout_provenance = 'missing_checkout'
+        elif has_open_office:
+            checkout_provenance = 'open'
+        elif has_corrected_checkout:
+            checkout_provenance = 'corrected'
+        elif has_genuine_checkout:
+            checkout_provenance = 'genuine'
+        else:
+            checkout_provenance = 'none'
+
+        approval_refs = list(dict.fromkeys(
+            res['approval_ref'] for res in session_resolutions if res.get('approval_ref')
+        ))
+        checkout_approval_ref = ", ".join(approval_refs)
+
+        if checkout_provenance == 'ambiguous':
+            checkout_provenance_display = 'Ambiguous Evidence'
+        elif checkout_provenance == 'system_closed':
+            checkout_provenance_display = 'System Closed'
+        elif checkout_provenance == 'missing_checkout':
+            checkout_provenance_display = 'Missing Checkout'
+        elif checkout_provenance == 'open':
+            checkout_provenance_display = 'Open Session'
+        elif checkout_provenance == 'corrected':
+            checkout_provenance_display = (
+                f"Approved Correction ({checkout_approval_ref})"
+                if checkout_approval_ref
+                else 'Approved Correction'
+            )
+        elif checkout_provenance == 'genuine':
+            checkout_provenance_display = 'Genuine Checkout'
+        else:
+            checkout_provenance_display = '—'
+
+        def _format_status_with_context(base_label):
+            tags = []
+            if is_holiday:
+                tags.append('Worked on Holiday')
+            if checkout_needs_review:
+                tags.append('Missing Checkout - Review' if is_missing_checkout else 'Ambiguous Checkout')
+            elif has_auto_closed_checkout:
+                tags.append('System Closed - Missing Checkout' if is_missing_checkout else 'System Closed')
+            elif is_missing_checkout:
+                tags.append('Missing Checkout')
+            elif has_open_office:
+                tags.append('Open')
+            elif has_corrected_checkout:
+                tags.append(
+                    f"Approved Correction: {checkout_approval_ref}"
+                    if checkout_approval_ref
+                    else 'Approved Correction'
+                )
+            elif day_needs_review:
+                tags.append('Review Needed')
+            return f"{base_label} ({', '.join(tags)})" if tags else base_label
 
         if day_has_late:
             status = 'late'
-            status_display = 'Late (Missing Checkout)' if is_missing_checkout else 'Late'
+            status_display = _format_status_with_context('Late')
             monthly_status = 'Late'
             calendar_color = 'amber'
         elif has_check_in:
             first_ci = check_in_sessions[0]
             status = first_ci.status if first_ci.status in ('on_time', 'present') else 'on_time'
-            if is_missing_checkout:
-                status_display = 'Present (Missing Checkout)'
-            else:
-                status_display = 'On Time' if status == 'on_time' else 'Present'
+            base_label = 'Present' if is_missing_checkout else ('On Time' if status == 'on_time' else 'Present')
+            status_display = _format_status_with_context(base_label)
             monthly_status = 'Present'
             calendar_color = 'green'
         else:
             status = 'on_time'
-            status_display = 'On Field'
+            status_display = _format_status_with_context('On Field')
             monthly_status = 'Field Visit'
             calendar_color = 'purple'
 
@@ -1045,9 +1167,15 @@ def calculate_employee_day(
         merged_intervals, _ = _merge_verified_intervals(check_in_sessions, effective_checkouts=effective_checkouts)
         ot_minutes = _compute_observed_overtime_minutes(merged_intervals, schedule, employee, target_date)
 
-        all_sessions = check_in_sessions + field_visits
-        ci_times = [s.check_in_time for s in all_sessions if s and s.check_in_time]
-        earliest_ci = min(ci_times) if ci_times else None
+        # Separate office punches from field-visit timestamps: In/Out reflect office sessions only.
+        office_ci_times = [s.check_in_time for s in check_in_sessions if s and s.check_in_time]
+        earliest_ci = min(office_ci_times) if office_ci_times else None
+        field_visit_times = [
+            format_bd_timestamp(fv.check_in_time, with_seconds=True)
+            for fv in field_visits
+            if fv and getattr(fv, 'check_in_time', None)
+        ]
+        field_visit_time_str = ", ".join(field_visit_times) if field_visit_times else '—'
 
         # Final office checkout stays empty while any office session remains open/unverified,
         # and field visit timestamps never become office checkout.
@@ -1059,7 +1187,7 @@ def calculate_employee_day(
 
         primary_ci = check_in_sessions[0] if check_in_sessions else (field_visits[0] if field_visits else None)
 
-        in_time_str = format_bd_timestamp(earliest_ci, with_seconds=True) if earliest_ci else ('Field' if field_visits else 'Present')
+        in_time_str = format_bd_timestamp(earliest_ci, with_seconds=True) if earliest_ci else '—'
         if has_open_office:
             out_time_str = ''
         elif last_completed_co:
@@ -1099,6 +1227,15 @@ def calculate_employee_day(
             'check_out_time_str': out_time_str,
             'check_in_sessions': check_in_sessions,
             'field_visits': field_visits,
+            'field_visit_times': field_visit_times,
+            'field_visit_time_str': field_visit_time_str,
+            'session_resolutions': session_resolutions,
+            'checkout_provenance': checkout_provenance,
+            'checkout_provenance_display': checkout_provenance_display,
+            'checkout_approval_ref': checkout_approval_ref,
+            'checkout_approval_refs': approval_refs,
+            'has_corrected_checkout': has_corrected_checkout,
+            'is_incomplete_total': is_incomplete_total,
             'eligibility_conflict': not is_employed,
             'eligibility_unresolved': elig_unresolved or emp_unresolved,
             'history_unavailable': False,
@@ -1198,8 +1335,8 @@ def calculate_employee_day(
             'check_in': None,
             'check_in_time': None,
             'check_out_time': None,
-            'check_in_time_str': 'On Leave',
-            'check_out_time_str': 'On Leave',
+            'check_in_time_str': '—',
+            'check_out_time_str': '—',
             'check_in_sessions': [],
             'field_visits': [],
         }
@@ -1242,8 +1379,8 @@ def calculate_employee_day(
             'check_in': None,
             'check_in_time': None,
             'check_out_time': None,
-            'check_in_time_str': 'Holiday',
-            'check_out_time_str': 'Holiday',
+            'check_in_time_str': '—',
+            'check_out_time_str': '—',
             'check_in_sessions': [],
             'field_visits': [],
         }
@@ -1287,8 +1424,8 @@ def calculate_employee_day(
             'check_in': None,
             'check_in_time': None,
             'check_out_time': None,
-            'check_in_time_str': 'Review Needed',
-            'check_out_time_str': 'Review Needed',
+            'check_in_time_str': '—',
+            'check_out_time_str': '—',
             'check_in_sessions': [],
             'field_visits': [],
         }
@@ -1375,8 +1512,8 @@ def calculate_employee_day(
             'check_in': None,
             'check_in_time': None,
             'check_out_time': None,
-            'check_in_time_str': 'History Unavailable',
-            'check_out_time_str': 'History Unavailable',
+            'check_in_time_str': '—',
+            'check_out_time_str': '—',
             'check_in_sessions': [],
             'field_visits': [],
         }
@@ -1417,8 +1554,8 @@ def calculate_employee_day(
         'check_in': None,
         'check_in_time': None,
         'check_out_time': None,
-        'check_in_time_str': 'Absent',
-        'check_out_time_str': 'Absent',
+        'check_in_time_str': '—',
+        'check_out_time_str': '—',
         'check_in_sessions': [],
         'field_visits': [],
     }
@@ -1466,10 +1603,12 @@ def get_daily_report_data(
         'branch__schedule',
         'master_employee',
         'master_employee__department',
+        'master_employee__branch',
+        'master_employee__branch__schedule',
     ).order_by('full_name', 'id')
 
     if employee_queryset is not None:
-        employees_qs = employees_qs.filter(id__in=employee_queryset.values_list('id', flat=True))
+        pass
     elif allowed_employee_ids is not None:
         employees_qs = employees_qs.filter(id__in=allowed_employee_ids)
 
@@ -1588,7 +1727,14 @@ def get_daily_report_data(
                 'check_in_time_str': day_calc.get('check_in_time_str', '—'),
                 'check_out_time_str': day_calc.get('check_out_time_str', ''),
                 'total_hours': day_calc['total_hours'],
+                'is_incomplete_total': day_calc.get('is_incomplete_total', False),
                 'field_visits': fvs,
+                'field_visit_times': day_calc.get('field_visit_times', []),
+                'field_visit_time_str': day_calc.get('field_visit_time_str', '—'),
+                'checkout_provenance': day_calc.get('checkout_provenance', 'none'),
+                'checkout_provenance_display': day_calc.get('checkout_provenance_display', '—'),
+                'checkout_approval_ref': day_calc.get('checkout_approval_ref', ''),
+                'has_corrected_checkout': day_calc.get('has_corrected_checkout', False),
                 'location': loc,
                 'status': day_calc['status'],
                 'status_display': day_calc['status_display'],
@@ -1699,10 +1845,12 @@ def get_monthly_report_data(
         'branch__schedule',
         'master_employee',
         'master_employee__department',
+        'master_employee__branch',
+        'master_employee__branch__schedule',
     ).order_by('full_name', 'id')
 
     if employee_queryset is not None:
-        employees_qs = employees_qs.filter(id__in=employee_queryset.values_list('id', flat=True))
+        pass
     elif allowed_employee_ids is not None:
         employees_qs = employees_qs.filter(id__in=allowed_employee_ids)
 
@@ -1734,8 +1882,6 @@ def get_monthly_report_data(
         date__lte=month_end,
         employee_id__in=employee_ids,
     ).select_related('employee', 'employee__branch')
-    if page is None:
-        att_qs = att_qs.prefetch_related('locations')
     attendances = list(att_qs.order_by('date', 'check_in_time'))
 
     att_by_emp_date = defaultdict(list)
