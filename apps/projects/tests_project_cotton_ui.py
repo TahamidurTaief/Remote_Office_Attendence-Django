@@ -14,6 +14,8 @@ User = get_user_model()
 
 class ProjectCottonUITests(TestCase):
     def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
         self.client = Client()
         self.admin = User.objects.create_superuser(
             email="cotton_admin@example.com",
@@ -572,4 +574,180 @@ class ProjectCottonUITests(TestCase):
             request=req,
         )
         self.assertIn(form.over_delivery_warning, html)
+
+    def _get_or_create_project_perm(self, action_code, action_name=None):
+        from apps.accounts.models import Module, Action, Permission
+        mod, _ = Module.objects.get_or_create(code="projects", defaults={"name": "Projects"})
+        act, _ = Action.objects.get_or_create(
+            code=action_code,
+            defaults={"name": action_name or action_code.title()},
+        )
+        perm, _ = Permission.objects.get_or_create(
+            codename=f"projects.{action_code}",
+            defaults={"module": mod, "action": act, "name": f"{action_code.title()} Projects"},
+        )
+        return perm
+
+    def test_revoked_admin_gantt_import_blocked_and_legitimate_allowed(self):
+        from apps.accounts.engine import PermissionEngine
+        from apps.accounts.models import (
+            DataScope,
+            Role,
+            RolePermission,
+            UserPermissionOverride,
+            UserRoleAssignment,
+        )
+        from apps.projects.services.gantt_import import check_gantt_import_permission
+
+        perm_view = self._get_or_create_project_perm("view")
+        perm_add = self._get_or_create_project_perm("add")
+        perm_edit = self._get_or_create_project_perm("edit")
+
+        admin_role = Role.objects.create(code="project_admin_test", name="Project Admin Test", is_active=True)
+        for perm in (perm_view, perm_add, perm_edit):
+            RolePermission.objects.create(role=admin_role, permission=perm, data_scope=DataScope.GLOBAL)
+
+        non_super_admin = User.objects.create_user(
+            email="non_super_admin@example.com",
+            password="AdminPass123!",
+            role="admin",
+        )
+        UserRoleAssignment.objects.create(user=non_super_admin, role=admin_role)
+
+        import_url = reverse("projects:project_gantt_import", kwargs={"pk": self.project.pk})
+
+        # Legitimate non-superuser admin with RBAC grants can access Gantt import
+        self._login(non_super_admin)
+        self.assertTrue(check_gantt_import_permission(non_super_admin, self.project))
+        self.assertEqual(self.client.get(import_url).status_code, 200)
+
+        # Explicitly revoking projects.edit blocks Gantt import despite role='admin'
+        ov_edit = UserPermissionOverride.objects.create(
+            user=non_super_admin, permission=perm_edit, is_granted=False
+        )
+        PermissionEngine.invalidate_user_cache(non_super_admin)
+        self.assertFalse(check_gantt_import_permission(non_super_admin, self.project))
+        self.assertEqual(self.client.get(import_url).status_code, 403)
+        self.assertEqual(self.client.post(import_url, {}).status_code, 403)
+
+        # Restoring projects.edit and revoking projects.add also blocks Gantt import
+        ov_edit.delete()
+        UserPermissionOverride.objects.create(
+            user=non_super_admin, permission=perm_add, is_granted=False
+        )
+        PermissionEngine.invalidate_user_cache(non_super_admin)
+        self.assertFalse(check_gantt_import_permission(non_super_admin, self.project))
+        self.assertEqual(self.client.get(import_url).status_code, 403)
+        self.assertEqual(self.client.post(import_url, {}).status_code, 403)
+
+        # Superuser policy remains preserved
+        self._login(self.admin)
+        self.assertTrue(check_gantt_import_permission(self.admin, self.project))
+        self.assertEqual(self.client.get(import_url).status_code, 200)
+
+    def test_revoked_pm_unassigned_task_completion_blocked_and_legitimate_preserved(self):
+        from apps.accounts.engine import PermissionEngine
+        from apps.accounts.models import UserPermissionOverride
+        from apps.projects.scoping import get_scoped_project_task_queryset
+
+        perm_view = self._get_or_create_project_perm("view")
+        perm_edit = self._get_or_create_project_perm("edit")
+
+        pm_user = User.objects.create_user(
+            email="pm_revoked@example.com",
+            password="PmPass123!",
+            role="staff",
+        )
+        pm_emp = EmployeeProfile.objects.create(
+            user=pm_user,
+            full_name="Paula PM",
+            employee_id="EMP-PM-01",
+            phone="01700000099",
+            joined_date=date(2025, 1, 1),
+            is_active=True,
+            is_project_manager=True,
+        )
+        self.project.project_managers.add(pm_emp)
+
+        unassigned_task = ProjectTask.objects.create(
+            project=self.project,
+            order=10,
+            activity="Unassigned Commissioning",
+            responsible_person=None,
+            status="Not Started",
+            progress_percent=0,
+        )
+        pm_assigned_task = ProjectTask.objects.create(
+            project=self.project,
+            order=11,
+            activity="PM Assigned Commissioning",
+            responsible_person=pm_emp,
+            status="Not Started",
+            progress_percent=0,
+        )
+
+        # Grant projects.view, revoke projects.edit for PM
+        UserPermissionOverride.objects.create(user=pm_user, permission=perm_view, is_granted=True)
+        ov_edit = UserPermissionOverride.objects.create(user=pm_user, permission=perm_edit, is_granted=False)
+        PermissionEngine.invalidate_user_cache(pm_user)
+
+        # Revoked PM can still view authorized tasks
+        self.assertTrue(get_scoped_project_task_queryset(pm_user, action="view").filter(pk=unassigned_task.pk).exists())
+
+        # Revoked PM cannot mutate unassigned task progress (403)
+        self._login(pm_user)
+        unassigned_url = reverse("projects:staff_task_complete", kwargs={"pk": unassigned_task.pk})
+        resp_unassigned = self.client.post(unassigned_url, {"progress_percent": 100, "note": "Bypass"})
+        self.assertEqual(resp_unassigned.status_code, 403)
+        unassigned_task.refresh_from_db()
+        self.assertEqual(unassigned_task.progress_percent, 0)
+        self.assertEqual(unassigned_task.status, "Not Started")
+
+        # Revoked PM cannot approve/reject task progress (403)
+        approve_url = reverse("projects:task_approve_api", kwargs={"pk": self.task2.pk})
+        self.assertEqual(self.client.post(approve_url, {"action": "approve"}).status_code, 403)
+
+        # Revoked PM assigned to task submits for review instead of direct completion
+        pm_assigned_url = reverse("projects:staff_task_complete", kwargs={"pk": pm_assigned_task.pk})
+        resp_pm_assigned = self.client.post(pm_assigned_url, {"progress_percent": 100, "note": "Submitted"})
+        self.assertEqual(resp_pm_assigned.status_code, 200)
+        pm_assigned_task.refresh_from_db()
+        self.assertEqual(pm_assigned_task.status, "Under Review")
+        self.assertEqual(pm_assigned_task.progress_percent, 0)
+        self.assertEqual(pm_assigned_task.pending_progress_percent, 100)
+
+        # Legitimate assigned-employee submission preserved
+        self._login(self.staff)
+        emp_task_url = reverse("projects:staff_task_complete", kwargs={"pk": self.task2.pk})
+        resp_emp = self.client.post(emp_task_url, {"progress_percent": 80, "note": "Work done"})
+        self.assertEqual(resp_emp.status_code, 200)
+        self.task2.refresh_from_db()
+        self.assertEqual(self.task2.status, "Under Review")
+        self.assertEqual(self.task2.pending_progress_percent, 80)
+
+        # Legitimate PM (without revocation) can complete unassigned task directly
+        ov_edit.delete()
+        PermissionEngine.invalidate_user_cache(pm_user)
+        self._login(pm_user)
+        resp_pm_ok = self.client.post(unassigned_url, {"progress_percent": 100, "note": "PM completed"})
+        self.assertEqual(resp_pm_ok.status_code, 200)
+        unassigned_task.refresh_from_db()
+        self.assertEqual(unassigned_task.status, "Completed")
+        self.assertEqual(unassigned_task.progress_percent, 100)
+
+        # Superuser policy preserved on unassigned task
+        unassigned_task2 = ProjectTask.objects.create(
+            project=self.project,
+            order=12,
+            activity="Superuser Task",
+            responsible_person=None,
+            status="Not Started",
+            progress_percent=0,
+        )
+        self._login(self.admin)
+        su_url = reverse("projects:staff_task_complete", kwargs={"pk": unassigned_task2.pk})
+        self.assertEqual(self.client.post(su_url, {"progress_percent": 100}).status_code, 200)
+        unassigned_task2.refresh_from_db()
+        self.assertEqual(unassigned_task2.status, "Completed")
+        self.assertEqual(unassigned_task2.progress_percent, 100)
 

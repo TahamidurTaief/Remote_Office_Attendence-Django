@@ -2264,15 +2264,17 @@ def staff_task_complete(request, pk):
 
         employee = getattr(request.user, 'employee_profile', None)
 
+        is_pm = bool(employee and task.project and task.project.project_managers.filter(id=employee.id).exists())
+        has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
+        is_manager_or_admin = bool(request.user.is_superuser or has_scoped_edit)
+
         if task.responsible_person:
             # Assigned tasks may be submitted only by the assigned employee
             if not employee or task.responsible_person_id != employee.id:
                 return JsonResponse({'error': 'Only the assigned employee can submit this task.'}, status=403)
         else:
-            # Unassigned tasks may be completed only by the task's actual project manager, an authorized scoped editor, or superuser—never by role name alone.
-            is_pm = bool(employee and task.project and task.project.project_managers.filter(id=employee.id).exists())
-            has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
-            if not (request.user.is_superuser or is_pm or has_scoped_edit):
+            # Unassigned tasks may be completed only by an authorized scoped editor (incl. non-revoked PM) or superuser
+            if not is_manager_or_admin:
                 return JsonResponse({'error': 'Only project managers or authorized editors can update unassigned tasks.'}, status=403)
 
         # Save attachments
@@ -2289,10 +2291,6 @@ def staff_task_complete(request, pk):
                     attachment_type='completion'
                 )
 
-        is_pm = bool(employee and task.project and task.project.project_managers.filter(id=employee.id).exists())
-        has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
-        is_manager_or_admin = bool(request.user.is_superuser or is_pm or has_scoped_edit)
-
         if not task.responsible_person and is_manager_or_admin:
             task.progress_percent = progress_percent
             task.pending_progress_percent = None
@@ -2304,7 +2302,7 @@ def staff_task_complete(request, pk):
                     task.completed_at = timezone.now()
             else:
                 task.status = 'In Progress'
-        elif task.responsible_person and (is_pm or request.user.is_superuser):
+        elif task.responsible_person and (request.user.is_superuser or (is_pm and has_scoped_edit)):
             task.progress_percent = progress_percent
             task.pending_progress_percent = None
             task.employee_note = note
@@ -2497,11 +2495,9 @@ def task_approve_api(request, pk):
             return JsonResponse({'error': 'Task not found'}, status=404)
         task = ProjectTask.objects.select_for_update().get(pk=pk)
 
-        employee = getattr(request.user, 'employee_profile', None)
-        is_pm = bool(employee and task.project and task.project.project_managers.filter(id=employee.id).exists())
         has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
 
-        if not (request.user.is_superuser or is_pm or has_scoped_edit):
+        if not (request.user.is_superuser or has_scoped_edit):
             return JsonResponse({'error': 'Permission denied'}, status=403)
 
         if action == 'approve':

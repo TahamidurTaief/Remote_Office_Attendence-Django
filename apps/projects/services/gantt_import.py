@@ -1291,25 +1291,21 @@ def check_gantt_import_permission(user: Any, project: Project) -> bool:
     if not user or not user.is_authenticated:
         return False
 
-    # Superuser and admin has global access
-    if user.is_superuser or getattr(user, 'role', '') in ['admin', 'system_owner', 'super_admin']:
+    # Superuser has global access
+    if user.is_superuser:
         return True
 
-    # Check permission engine (explicit revocation overrides role membership)
+    # Check permission engine (explicit revocation overrides role names and project relationships)
     from apps.accounts.engine import PermissionEngine
     edit_res = PermissionEngine.evaluate(user, 'projects.edit', action_type='update', branch=project.branch)
     add_res = PermissionEngine.evaluate(user, 'projects.add', action_type='create', branch=project.branch)
     if (
-        (
-            (not edit_res.allowed and 'explicitly revoked' in edit_res.reason)
-            or (not add_res.allowed and 'explicitly revoked' in add_res.reason)
-        )
-        and not (edit_res.allowed or add_res.allowed)
-    ):
-        return False
-    if (
-        (not edit_res.allowed and 'blocked from system access' in edit_res.reason)
+        (not edit_res.allowed and 'explicitly revoked' in edit_res.reason)
+        or (not add_res.allowed and 'explicitly revoked' in add_res.reason)
+        or (not edit_res.allowed and 'blocked from system access' in edit_res.reason)
         or (not add_res.allowed and 'blocked from system access' in add_res.reason)
+        or (not edit_res.allowed and 'Read-Only' in edit_res.reason)
+        or (not add_res.allowed and 'Read-Only' in add_res.reason)
     ):
         return False
     edit_perm = edit_res.allowed
