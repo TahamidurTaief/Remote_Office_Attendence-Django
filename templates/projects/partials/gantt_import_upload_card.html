@@ -9,7 +9,7 @@
     {% csrf_token %}
 
     {% if error %}
-      <c-form-error-summary title="Workbook Upload Failed" :errors="error"></c-form-error-summary>
+      <c-alert variant="danger" title="Workbook Upload Failed" message="{{ error }}"></c-alert>
     {% endif %}
 
     <div class="space-y-1">

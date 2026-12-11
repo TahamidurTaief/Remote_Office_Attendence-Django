@@ -210,7 +210,7 @@
             count="{{ all_count }}"
             icon="check-square"
             active_condition="activeTab === 'tasks'"
-            attrs="@click=&quot;activeTab = 'tasks'&quot;">
+            @click="activeTab = 'tasks'">
         </c-tab-button>
 
         <c-tab-button
@@ -218,7 +218,7 @@
             count="{{ progress_logs.count }}"
             icon="clipboard-list"
             active_condition="activeTab === 'logs'"
-            attrs="@click=&quot;activeTab = 'logs'&quot;">
+            @click="activeTab = 'logs'">
         </c-tab-button>
 
         <c-tab-button
@@ -226,7 +226,7 @@
             count="{{ manpower_logs.count }}"
             icon="users"
             active_condition="activeTab === 'manpower'"
-            attrs="@click=&quot;activeTab = 'manpower'&quot;">
+            @click="activeTab = 'manpower'">
         </c-tab-button>
 
         <c-tab-button
@@ -234,14 +234,14 @@
             count="{{ materials.count }}"
             icon="package"
             active_condition="activeTab === 'materials'"
-            attrs="@click=&quot;activeTab = 'materials'&quot;">
+            @click="activeTab = 'materials'">
         </c-tab-button>
 
         <c-tab-button
             label="Work Plan Sign-off"
             icon="pen-tool"
             active_condition="activeTab === 'signoff'"
-            attrs="@click=&quot;activeTab = 'signoff'&quot;">
+            @click="activeTab = 'signoff'">
         </c-tab-button>
 
         <c-tab-button
@@ -249,7 +249,7 @@
             count="{{ activities.count }}"
             icon="history"
             active_condition="activeTab === 'activities'"
-            attrs="@click=&quot;activeTab = 'activities'&quot;">
+            @click="activeTab = 'activities'">
         </c-tab-button>
     </div>
 
@@ -273,7 +273,7 @@
                         label="All"
                         count="{{ all_count }}"
                         active_condition="statusFilter === 'all'"
-                        attrs="@click=&quot;statusFilter = 'all'; $nextTick(() => updateSelectAll())&quot;">
+                        @click="statusFilter = 'all'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
 
                     <c-filter-button
@@ -281,7 +281,7 @@
                         count="{{ not_started_count }}"
                         variant="neutral"
                         active_condition="statusFilter === 'Not Started'"
-                        attrs="@click=&quot;statusFilter = 'Not Started'; $nextTick(() => updateSelectAll())&quot;">
+                        @click="statusFilter = 'Not Started'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
 
                     <c-filter-button
@@ -289,7 +289,7 @@
                         count="{{ in_progress_count }}"
                         variant="info"
                         active_condition="statusFilter === 'In Progress'"
-                        attrs="@click=&quot;statusFilter = 'In Progress'; $nextTick(() => updateSelectAll())&quot;">
+                        @click="statusFilter = 'In Progress'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
 
                     <c-filter-button
@@ -297,7 +297,7 @@
                         count="{{ delayed_count }}"
                         variant="danger"
                         active_condition="statusFilter === 'Delayed'"
-                        attrs="@click=&quot;statusFilter = 'Delayed'; $nextTick(() => updateSelectAll())&quot;">
+                        @click="statusFilter = 'Delayed'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
 
                     <c-filter-button
@@ -305,7 +305,7 @@
                         count="{{ completed_count }}"
                         variant="success"
                         active_condition="statusFilter === 'Completed'"
-                        attrs="@click=&quot;statusFilter = 'Completed'; $nextTick(() => updateSelectAll())&quot;">
+                        @click="statusFilter = 'Completed'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
                 </div>
 
@@ -392,7 +392,7 @@
                         <c-checkbox
                             value="{{ task.pk }}"
                             x_model="selectedTasks"
-                            attrs="@change=&quot;updateSelectAll()&quot;"
+                            @change="updateSelectAll()"
                             label="Select task"
                             extra_class="pb-1">
                         </c-checkbox>
@@ -424,7 +424,7 @@
                         <th class="py-2.5 px-3 text-left w-10">
                             <c-checkbox
                                 x_model="selectAll"
-                                attrs="@change=&quot;toggleAll()&quot;"
+                                @change="toggleAll()"
                                 title="Select all visible tasks">
                             </c-checkbox>
                         </th>
@@ -443,7 +443,7 @@
                             <c-checkbox
                                 value="{{ task.pk }}"
                                 x_model="selectedTasks"
-                                attrs="@change=&quot;updateSelectAll()&quot;">
+                                @change="updateSelectAll()">
                             </c-checkbox>
                         </td>
                         <td class="py-2.5 px-3 text-[11px] font-bold text-gray-400 font-mono">{{ task.order }}</td>
@@ -699,7 +699,7 @@
                 <c-slot name="actions">
                     <form action="{% url 'projects:material_increment' mat.pk %}" method="POST" class="flex items-center gap-1">
                         {% csrf_token %}
-                        <c-input type="number" name="increment_qty" placeholder="+Qty" required="true" attrs="step='0.01' min='0.01'" extra_class="w-20"></c-input>
+                        <c-input type="number" name="increment_qty" placeholder="+Qty" required="true" step='0.01' min='0.01' extra_class="w-20"></c-input>
                         <c-button type="submit" variant="primary" size="sm" icon="plus" title="Add Quantity"></c-button>
                     </form>
                     <c-button href="{% url 'projects:material_edit' mat.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Material"></c-button>
@@ -749,7 +749,7 @@
                         <td class="py-2.5 px-3">
                             <form action="{% url 'projects:material_increment' mat.pk %}" method="POST" class="flex items-center gap-1">
                                 {% csrf_token %}
-                                <c-input type="number" name="increment_qty" placeholder="Qty" required="true" attrs="step='0.01' min='0.01'" extra_class="w-20"></c-input>
+                                <c-input type="number" name="increment_qty" placeholder="Qty" required="true" step='0.01' min='0.01' extra_class="w-20"></c-input>
                                 <c-button type="submit" variant="primary" size="sm" icon="plus" title="Add Quantity"></c-button>
                             </form>
                         </td>
@@ -1011,9 +1011,9 @@
             <c-input name="material_name" label="Material Name" required="true" placeholder="e.g. Copper Pipe, GI Sheet"></c-input>
             <div class="grid grid-cols-2 gap-3">
                 <c-input name="unit" label="Unit" placeholder="e.g. Meters, Rolls, Pcs" required="true"></c-input>
-                <c-input name="required_qty" type="number" label="Required Qty" placeholder="0.00" attrs="step='0.01'" required="true"></c-input>
+                <c-input name="required_qty" type="number" label="Required Qty" placeholder="0.00" step='0.01' required="true"></c-input>
             </div>
-            <c-input name="received_qty" type="number" label="Received Qty" value="0.00" attrs="step='0.01'"></c-input>
+            <c-input name="received_qty" type="number" label="Received Qty" value="0.00" step='0.01'></c-input>
             <c-input name="remarks" label="Remarks (Optional)" placeholder="Supplier or specification remarks"></c-input>
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
                 <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>

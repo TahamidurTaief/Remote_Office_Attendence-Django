@@ -758,7 +758,9 @@ def _resolve_sync_uuid_retry(request, model_cls, project_id, success_message, su
         try:
             data = json.loads(request.body)
         except (json.JSONDecodeError, ValueError):
-            data = request.POST
+            return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON payload must be an object.'}, status=400)
     else:
         data = request.POST
 
@@ -1423,6 +1425,7 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         from django.http import HttpResponse
         from django.utils import timezone
         from reportlab.lib.pagesizes import A4
+        from xml.sax.saxutils import escape as xml_escape
         from reportlab.lib import colors
         from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
         from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
@@ -1444,10 +1447,13 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         try:
             sign_off = project.sign_off
         except ProjectSignOff.DoesNotExist:
-            sign_off = ProjectSignOff.objects.create(project=project)
+            sign_off = ProjectSignOff(project=project)
 
         response = HttpResponse(content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="work_plan_sheet_{project.id}_{timezone.localdate()}.pdf"'
+
+        def pdf_text(value):
+            return xml_escape(str(value if value is not None else "—"))
 
         # Build Document
         doc = SimpleDocTemplate(
@@ -1530,20 +1536,20 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
 
         # 1. Main Title — #6: use project_type.name instead of hardcoded 'HVAC'
         pdf_title = f"{project.project_type.name.upper()} PROJECT WORK PLAN SHEET"
-        elements.append(Paragraph(pdf_title, title_style))
-        elements.append(Paragraph(f"Generated: {timezone.localtime(timezone.now()).strftime('%d %b %Y, %I:%M %p')}", cell_style))
+        elements.append(Paragraph(pdf_text(pdf_title), title_style))
+        elements.append(Paragraph(pdf_text(f"Generated: {timezone.localtime(timezone.now()).strftime('%d %b %Y, %I:%M %p')}"), cell_style))
         elements.append(Spacer(1, 15))
 
         # 2. Project Information Section
         elements.append(Paragraph("Project Details", section_style))
         info_data = [
-            [Paragraph("Project Name:", body_bold), Paragraph(project.name, body_style),
-             Paragraph("Client Name:", body_bold), Paragraph(project.client_name, body_style)],
-            [Paragraph("Location:", body_bold), Paragraph(project.location, body_style),
+            [Paragraph("Project Name:", body_bold), Paragraph(pdf_text(project.name), body_style),
+             Paragraph("Client Name:", body_bold), Paragraph(pdf_text(project.client_name), body_style)],
+            [Paragraph("Location:", body_bold), Paragraph(pdf_text(project.location), body_style),
              # #6: render '\u2014' when system_type is null/empty instead of blank
-             Paragraph("System Type:", body_bold), Paragraph(project.system_type or "\u2014", body_style)],
-            [Paragraph("Start Date:", body_bold), Paragraph(str(project.start_date), body_style),
-             Paragraph("Branch:", body_bold), Paragraph(project.branch.name if project.branch else "—", body_style)]
+             Paragraph("System Type:", body_bold), Paragraph(pdf_text(project.system_type or "\u2014"), body_style)],
+            [Paragraph("Start Date:", body_bold), Paragraph(pdf_text(str(project.start_date)), body_style),
+             Paragraph("Branch:", body_bold), Paragraph(pdf_text(project.branch.name if project.branch else "—"), body_style)]
         ]
         info_table = Table(info_data, colWidths=[90, 175, 90, 175])
         info_table.setStyle(TableStyle([
@@ -1570,13 +1576,13 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         task_data = [task_headers]
         for idx, task in enumerate(project.tasks.all(), 1):
             task_data.append([
-                Paragraph(str(idx), cell_style),
-                Paragraph(task.activity, cell_left),
-                Paragraph(task.responsible_person.full_name if task.responsible_person else "—", cell_left),
-                Paragraph(str(task.planned_start) if task.planned_start else "—", cell_style),
-                Paragraph(str(task.planned_finish) if task.planned_finish else "—", cell_style),
-                Paragraph(task.get_status_display(), cell_style),
-                Paragraph(task.remarks or "—", cell_left),
+                Paragraph(pdf_text(str(idx)), cell_style),
+                Paragraph(pdf_text(task.activity), cell_left),
+                Paragraph(pdf_text(task.responsible_person.full_name if task.responsible_person else "—"), cell_left),
+                Paragraph(pdf_text(str(task.planned_start) if task.planned_start else "—"), cell_style),
+                Paragraph(pdf_text(str(task.planned_finish) if task.planned_finish else "—"), cell_style),
+                Paragraph(pdf_text(task.get_status_display()), cell_style),
+                Paragraph(pdf_text(task.remarks or "—"), cell_left),
             ])
         task_table = Table(task_data, colWidths=[25, 140, 95, 55, 55, 60, 100], repeatRows=1)
         task_table.setStyle(TableStyle([
@@ -1602,12 +1608,12 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         prog_data = [prog_headers]
         for log in project.progress_logs.all():
             prog_data.append([
-                Paragraph(str(log.date), cell_style),
-                Paragraph(log.supervisor_name, cell_left),
-                Paragraph(str(log.manpower_count or "—"), cell_style),
-                Paragraph(log.planned_work, cell_left),
-                Paragraph(log.completed_work, cell_left),
-                Paragraph(log.delay_reason or "—", cell_left),
+                Paragraph(pdf_text(str(log.date)), cell_style),
+                Paragraph(pdf_text(log.supervisor_name), cell_left),
+                Paragraph(pdf_text(str(log.manpower_count or "—")), cell_style),
+                Paragraph(pdf_text(log.planned_work), cell_left),
+                Paragraph(pdf_text(log.completed_work), cell_left),
+                Paragraph(pdf_text(log.delay_reason or "—"), cell_left),
             ])
         prog_table = Table(prog_data, colWidths=[60, 85, 55, 120, 120, 90], repeatRows=1)
         prog_table.setStyle(TableStyle([
@@ -1631,10 +1637,10 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         man_data = [man_headers]
         for log in project.manpower_logs.all():
             man_data.append([
-                Paragraph(str(log.date), cell_style),
-                Paragraph(log.trade, cell_left),
-                Paragraph(str(log.required_count), cell_style),
-                Paragraph(str(log.present_count if log.present_count is not None else "—"), cell_style),
+                Paragraph(pdf_text(str(log.date)), cell_style),
+                Paragraph(pdf_text(log.trade), cell_left),
+                Paragraph(pdf_text(str(log.required_count)), cell_style),
+                Paragraph(pdf_text(str(log.present_count if log.present_count is not None else "—")), cell_style),
             ])
         man_table = Table(man_data, colWidths=[70, 200, 130, 130], repeatRows=1)
         man_table.setStyle(TableStyle([
@@ -1660,12 +1666,12 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         mat_data = [mat_headers]
         for log in project.materials.all():
             mat_data.append([
-                Paragraph(log.material_name, cell_left),
-                Paragraph(log.unit, cell_style),
-                Paragraph(str(log.required_qty), cell_style),
-                Paragraph(str(log.received_qty), cell_style),
-                Paragraph(str(log.balance), cell_style),
-                Paragraph(log.remarks or "—", cell_left),
+                Paragraph(pdf_text(log.material_name), cell_left),
+                Paragraph(pdf_text(log.unit), cell_style),
+                Paragraph(pdf_text(str(log.required_qty)), cell_style),
+                Paragraph(pdf_text(str(log.received_qty)), cell_style),
+                Paragraph(pdf_text(str(log.balance)), cell_style),
+                Paragraph(pdf_text(log.remarks or "—"), cell_left),
             ])
         mat_table = Table(mat_data, colWidths=[150, 50, 80, 80, 80, 90], repeatRows=1)
         mat_table.setStyle(TableStyle([
@@ -1683,7 +1689,7 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
 
         def get_sign_str(name, signed_at):
             if signed_at:
-                return f"{name}<br/>Signed: {timezone.localtime(signed_at).strftime('%d %b %Y, %I:%M %p')}"
+                return f"{pdf_text(name)}<br/>Signed: {timezone.localtime(signed_at).strftime('%d %b %Y, %I:%M %p')}"
             return "Pending Sign-off"
 
         sign_data = [
@@ -2225,20 +2231,22 @@ def staff_task_complete(request, pk):
     if not check_staff_role(request.user):
         return JsonResponse({'error': 'Unauthorized'}, status=403)
 
-    note = ""
-    progress_percent = None
     if request.content_type == 'application/json':
         try:
             data = json.loads(request.body)
-            note = data.get('note', '')
-            progress_percent = data.get('progress_percent')
-        except json.JSONDecodeError:
-            pass
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON payload must be an object.'}, status=400)
     else:
-        note = request.POST.get('note', '')
-        progress_percent = request.POST.get('progress_percent')
+        data = request.POST
 
-    if progress_percent is not None:
+    note = data.get('note', '')
+    if not isinstance(note, str):
+        return JsonResponse({'error': 'Note must be text.'}, status=400)
+    progress_percent = data.get('progress_percent', 100)
+
+    if type(progress_percent) is int or isinstance(progress_percent, str):
         try:
             progress_percent = int(progress_percent)
             if progress_percent < 0 or progress_percent > 100:
@@ -2246,7 +2254,7 @@ def staff_task_complete(request, pk):
         except (ValueError, TypeError):
             return JsonResponse({'error': 'Invalid progress percent.'}, status=400)
     else:
-        progress_percent = 100
+        return JsonResponse({'error': 'Invalid progress percent.'}, status=400)
 
     completion_attachments = request.FILES.getlist('completion_attachments')
     if completion_attachments:
@@ -2436,14 +2444,20 @@ def task_detail_api(request, pk):
 @login_required
 @require_POST
 def task_add_reply_api(request, pk):
-    message = request.POST.get('message', '').strip()
-    if not message:
-        if request.content_type == 'application/json':
-            try:
-                payload = json.loads(request.body)
-                message = payload.get('message', '').strip()
-            except json.JSONDecodeError:
-                pass
+    if request.content_type == 'application/json':
+        try:
+            payload = json.loads(request.body)
+        except (ValueError, UnicodeDecodeError):
+            return JsonResponse({'error': 'Invalid JSON payload.'}, status=400)
+        if not isinstance(payload, dict):
+            return JsonResponse({'error': 'JSON payload must be an object.'}, status=400)
+    else:
+        payload = request.POST
+
+    message = payload.get('message', '')
+    if not isinstance(message, str):
+        return JsonResponse({'error': 'Message must be text.'}, status=400)
+    message = message.strip()
 
     if not message:
         return JsonResponse({'error': 'Message cannot be empty'}, status=400)
@@ -3060,7 +3074,7 @@ class ProjectGanttImportPreviewView(RoleRequiredMixin, View):
                 pass
 
         staged_data = batch.staged_data or {}
-        rows = staged_data.get('rows', [])
+        rows = [dict(row, staged_index=index) for index, row in enumerate(staged_data.get('rows', []))]
         stats = staged_data.get('stats', {})
 
         filter_type = request.GET.get('filter', 'all')

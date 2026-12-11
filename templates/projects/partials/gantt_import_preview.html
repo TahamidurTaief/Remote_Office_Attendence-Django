@@ -1,5 +1,5 @@
 {% load static %}
-<div class="space-y-4" id="gantt-preview-wrapper">
+<div class="space-y-4" id="gantt-preview-wrapper" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
 
   {# ── Header Bar: Detected Format & Stats ────────────────────────────── #}
   <c-card padding="sm">
@@ -24,7 +24,7 @@
           label="Sheet"
           value="{{ selected_sheet }}"
           extra_class="min-w-[220px]"
-          attrs='hx-get="{% url "projects:project_gantt_import_preview" project.pk batch.uuid %}" hx-target="#gantt-import-container" hx-swap="innerHTML"'>
+          hx-get="{% url "projects:project_gantt_import_preview" project.pk batch.uuid %}" hx-target="#gantt-import-container" hx-swap="innerHTML">
           {% for s in sheets %}
             <option value="{{ s.name }}" {% if s.name == selected_sheet %}selected{% endif %}>
               {{ s.name }} ({{ s.total_rows }} rows)
@@ -166,11 +166,8 @@
                     hx-trigger="change">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="toggle_exclude">
-                <input type="hidden" name="row_idx" value="{{ forloop.counter0 }}">
-                <input type="checkbox"
-                       {% if not row.excluded %}checked{% endif %}
-                       class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300 cursor-pointer min-h-[20px]"
-                       title="Toggle inclusion for this row">
+                <input type="hidden" name="row_idx" value="{{ row.staged_index }}">
+                <c-checkbox id="desktop-include-{{ row.staged_index }}" checked="{% if not row.excluded %}true{% endif %}" input_class="w-5 h-5" aria-label="Include source row {{ row.source_row }}"></c-checkbox>
               </form>
             </td>
 
@@ -182,19 +179,19 @@
             {# Activity Name (Editable) #}
             <td class="px-3 py-2">
               <div class="relative">
-                <input type="text"
+                <c-input type="text"
                        value="{{ row.activity }}"
-                       class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.activity %}!border-red-500 border-red-500{% endif %}"
+                       input_class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.activity %}!border-red-500 border-red-500{% endif %}"
                        aria-invalid="{% if row.errors_by_field.activity %}true{% else %}false{% endif %}"
-                       aria-describedby="act-err-{{ forloop.counter0 }}"
+                       aria-describedby="act-err-{{ row.staged_index }}"
                        hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                        hx-trigger="blur changed"
                        hx-target="#gantt-import-container"
                        hx-swap="innerHTML"
-                       hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "activity"}'
-                       name="value">
+                       hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "activity"}'
+                       name="value" id="desktop-activity-{{ row.staged_index }}" aria-label="Activity for source row {{ row.source_row }}"></c-input>
                 {% if row.errors_by_field.activity %}
-                  <p id="act-err-{{ forloop.counter0 }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.activity }}</p>
+                  <p id="act-err-{{ row.staged_index }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.activity }}</p>
                 {% endif %}
               </div>
             </td>
@@ -202,19 +199,19 @@
             {# Planned Start #}
             <td class="px-3 py-2">
               <div class="relative">
-                <input type="date"
+                <c-input type="date"
                        value="{{ row.planned_start|default:'' }}"
-                       class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.planned_start %}!border-red-500 border-red-500{% endif %}"
+                       input_class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.planned_start %}!border-red-500 border-red-500{% endif %}"
                        aria-invalid="{% if row.errors_by_field.planned_start %}true{% else %}false{% endif %}"
-                       aria-describedby="start-err-{{ forloop.counter0 }}"
+                       aria-describedby="start-err-{{ row.staged_index }}"
                        hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                        hx-trigger="change"
                        hx-target="#gantt-import-container"
                        hx-swap="innerHTML"
-                       hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "planned_start"}'
-                       name="value">
+                       hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "planned_start"}'
+                       name="value" id="desktop-planned_start-{{ row.staged_index }}" aria-label="Planned Start for source row {{ row.source_row }}"></c-input>
                 {% if row.errors_by_field.planned_start %}
-                  <p id="start-err-{{ forloop.counter0 }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_start }}</p>
+                  <p id="start-err-{{ row.staged_index }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_start }}</p>
                 {% endif %}
               </div>
             </td>
@@ -222,19 +219,19 @@
             {# Planned Finish #}
             <td class="px-3 py-2">
               <div class="relative">
-                <input type="date"
+                <c-input type="date"
                        value="{{ row.planned_finish|default:'' }}"
-                       class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.planned_finish %}!border-red-500 border-red-500{% endif %}"
+                       input_class="ft-input text-xs py-1 px-2 w-full {% if row.errors_by_field.planned_finish %}!border-red-500 border-red-500{% endif %}"
                        aria-invalid="{% if row.errors_by_field.planned_finish %}true{% else %}false{% endif %}"
-                       aria-describedby="finish-err-{{ forloop.counter0 }}"
+                       aria-describedby="finish-err-{{ row.staged_index }}"
                        hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                        hx-trigger="change"
                        hx-target="#gantt-import-container"
                        hx-swap="innerHTML"
-                       hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "planned_finish"}'
-                       name="value">
+                       hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "planned_finish"}'
+                       name="value" id="desktop-planned_finish-{{ row.staged_index }}" aria-label="Planned Finish for source row {{ row.source_row }}"></c-input>
                 {% if row.errors_by_field.planned_finish %}
-                  <p id="finish-err-{{ forloop.counter0 }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_finish }}</p>
+                  <p id="finish-err-{{ row.staged_index }}" class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_finish }}</p>
                 {% endif %}
               </div>
             </td>
@@ -253,12 +250,12 @@
 
             {# Responsible Employee #}
             <td class="px-3 py-2">
-              <select class="ft-input text-xs py-1 px-2 w-full"
+              <c-select id="desktop-responsible-{{ row.staged_index }}" label="Responsible employee" extra_class="min-w-[180px]"
                       hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                       hx-trigger="change"
                       hx-target="#gantt-import-container"
                       hx-swap="innerHTML"
-                      hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "responsible_id"}'
+                      hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "responsible_id"}'
                       name="value">
                 <option value="">-- Unassigned --</option>
                 {% for emp in employees %}
@@ -266,7 +263,7 @@
                     {{ emp.full_name }}
                   </option>
                 {% endfor %}
-              </select>
+              </c-select>
             </td>
 
             {# Status #}
@@ -325,10 +322,8 @@
                     class="flex items-center justify-center min-w-[44px] min-h-[44px]">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="toggle_exclude">
-                <input type="hidden" name="row_idx" value="{{ forloop.counter0 }}">
-                <input type="checkbox"
-                       {% if not row.excluded %}checked{% endif %}
-                       class="w-5 h-5 rounded text-indigo-600 focus:ring-indigo-500 border-gray-300 cursor-pointer">
+                <input type="hidden" name="row_idx" value="{{ row.staged_index }}">
+                <c-checkbox id="mobile-include-{{ row.staged_index }}" checked="{% if not row.excluded %}true{% endif %}" input_class="w-5 h-5" aria-label="Include source row {{ row.source_row }}"></c-checkbox>
               </form>
               <div>
                 <span class="text-[10px] font-mono text-gray-400">Row {{ row.source_row }}</span>
@@ -343,16 +338,16 @@
           {# Activity Field #}
           <div>
             <label class="ft-label text-[11px]">Task Activity</label>
-            <input type="text"
+            <c-input type="text"
                    value="{{ row.activity }}"
-                   class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.activity %}!border-red-500 border-red-500{% endif %}"
+                   input_class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.activity %}!border-red-500 border-red-500{% endif %}"
                    aria-invalid="{% if row.errors_by_field.activity %}true{% else %}false{% endif %}"
                    hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                    hx-trigger="blur changed"
                    hx-target="#gantt-import-container"
                    hx-swap="innerHTML"
-                   hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "activity"}'
-                   name="value">
+                   hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "activity"}'
+                   name="value" id="mobile-activity-{{ row.staged_index }}" aria-label="Activity for source row {{ row.source_row }}"></c-input>
             {% if row.errors_by_field.activity %}
               <p class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.activity }}</p>
             {% endif %}
@@ -362,32 +357,32 @@
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="ft-label text-[11px]">Start Date</label>
-              <input type="date"
+              <c-input type="date"
                      value="{{ row.planned_start|default:'' }}"
-                     class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.planned_start %}!border-red-500 border-red-500{% endif %}"
+                     input_class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.planned_start %}!border-red-500 border-red-500{% endif %}"
                      aria-invalid="{% if row.errors_by_field.planned_start %}true{% else %}false{% endif %}"
                      hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                      hx-trigger="change"
                      hx-target="#gantt-import-container"
                      hx-swap="innerHTML"
-                     hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "planned_start"}'
-                     name="value">
+                     hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "planned_start"}'
+                     name="value" id="mobile-planned_start-{{ row.staged_index }}" aria-label="Planned Start for source row {{ row.source_row }}"></c-input>
               {% if row.errors_by_field.planned_start %}
                 <p class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_start }}</p>
               {% endif %}
             </div>
             <div>
               <label class="ft-label text-[11px]">Finish Date</label>
-              <input type="date"
+              <c-input type="date"
                      value="{{ row.planned_finish|default:'' }}"
-                     class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.planned_finish %}!border-red-500 border-red-500{% endif %}"
+                     input_class="ft-input text-xs py-2 px-3 w-full min-h-[44px] {% if row.errors_by_field.planned_finish %}!border-red-500 border-red-500{% endif %}"
                      aria-invalid="{% if row.errors_by_field.planned_finish %}true{% else %}false{% endif %}"
                      hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                      hx-trigger="change"
                      hx-target="#gantt-import-container"
                      hx-swap="innerHTML"
-                     hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "planned_finish"}'
-                     name="value">
+                     hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "planned_finish"}'
+                     name="value" id="mobile-planned_finish-{{ row.staged_index }}" aria-label="Planned Finish for source row {{ row.source_row }}"></c-input>
               {% if row.errors_by_field.planned_finish %}
                 <p class="text-[10px] text-red-500 mt-0.5">{{ row.errors_by_field.planned_finish }}</p>
               {% endif %}
@@ -397,12 +392,12 @@
           {# Assignee #}
           <div>
             <label class="ft-label text-[11px]">Responsible Assignee</label>
-            <select class="ft-input text-xs py-2 px-3 w-full min-h-[44px]"
+            <c-select id="mobile-responsible-{{ row.staged_index }}" label="Responsible employee" extra_class="min-w-[180px]"
                     hx-post="{% url 'projects:project_gantt_import_preview' project.pk batch.uuid %}"
                     hx-trigger="change"
                     hx-target="#gantt-import-container"
                     hx-swap="innerHTML"
-                    hx-vals='{"action": "update_field", "row_idx": "{{ forloop.counter0 }}", "field": "responsible_id"}'
+                    hx-vals='{"action": "update_field", "row_idx": "{{ row.staged_index }}", "field": "responsible_id"}'
                     name="value">
               <option value="">-- Unassigned --</option>
               {% for emp in employees %}
@@ -410,7 +405,7 @@
                   {{ emp.full_name }}
                 </option>
               {% endfor %}
-            </select>
+            </c-select>
           </div>
 
           {# Row Diagnostics #}

@@ -13,7 +13,7 @@
 
         <!-- Main Card Component -->
         <c-card padding="md">
-            <form method="POST" enctype="multipart/form-data" class="space-y-4">
+            <form id="project-task-form" method="POST" enctype="multipart/form-data" class="space-y-4">
                 {% csrf_token %}
                 
                 <c-form-error-summary :form="form"></c-form-error-summary>
@@ -21,49 +21,63 @@
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
                     <!-- Sequence Order -->
                     <div class="sm:col-span-2">
-                        <c-input type="number" name="order" label="Sequence Order" value="{{ form.order.value|default:'' }}" required="true" error="{{ form.order.errors.0 }}"></c-input>
+                        <c-input type="number" name="order" id="{{ form.order.id_for_label }}" label="Sequence Order" value="{{ form.order.value|default:'' }}" required="true" error="{{ form.order.errors.0 }}"></c-input>
                     </div>
 
                     <!-- Activity Description -->
                     <div class="sm:col-span-4">
-                        <c-input type="text" name="activity" label="Activity" value="{{ form.activity.value|default:'' }}" required="true" placeholder="e.g. Duct Installation & Insulation" error="{{ form.activity.errors.0 }}"></c-input>
+                        <c-input type="text" name="activity" id="{{ form.activity.id_for_label }}" label="Activity" value="{{ form.activity.value|default:'' }}" required="true" placeholder="e.g. Duct Installation & Insulation" error="{{ form.activity.errors.0 }}"></c-input>
                     </div>
 
                     <!-- Responsible Person -->
                     <div class="sm:col-span-6">
-                        <c-select name="responsible_person" label="Responsible Person" is_django_form="true" error="{{ form.responsible_person.errors.0 }}">
+                        <c-select name="responsible_person" id="{{ form.responsible_person.id_for_label }}" label="Responsible Person" is_django_form="true" error="{{ form.responsible_person.errors.0 }}">
                             {{ form.responsible_person }}
                         </c-select>
                     </div>
 
                     <!-- Planned Start -->
                     <div class="sm:col-span-3">
-                        <c-input type="date" name="planned_start" label="Planned Start Date" value="{{ form.planned_start.value|date:'Y-m-d'|default:form.planned_start.value|default:'' }}" error="{{ form.planned_start.errors.0 }}"></c-input>
+                        <c-input type="date" name="planned_start" id="{{ form.planned_start.id_for_label }}" label="Planned Start Date" value="{{ form.planned_start.value|date:'Y-m-d'|default:form.planned_start.value|default:'' }}" error="{{ form.planned_start.errors.0 }}"></c-input>
                     </div>
 
                     <!-- Planned Finish -->
                     <div class="sm:col-span-3">
-                        <c-input type="date" name="planned_finish" label="Planned Finish Date" value="{{ form.planned_finish.value|date:'Y-m-d'|default:form.planned_finish.value|default:'' }}" error="{{ form.planned_finish.errors.0 }}"></c-input>
+                        <c-input type="date" name="planned_finish" id="{{ form.planned_finish.id_for_label }}" label="Planned Finish Date" value="{{ form.planned_finish.value|date:'Y-m-d'|default:form.planned_finish.value|default:'' }}" error="{{ form.planned_finish.errors.0 }}"></c-input>
                     </div>
 
                     <!-- Duration (Days) -->
                     <div class="sm:col-span-3">
-                        <c-input type="number" name="duration_days" label="Duration (Days)" value="{{ form.duration_days.value|default:'' }}" error="{{ form.duration_days.errors.0 }}"></c-input>
+                        <c-input type="number" name="duration_days" id="{{ form.duration_days.id_for_label }}" label="Duration (Days)" value="{{ form.duration_days.value|default:'' }}" error="{{ form.duration_days.errors.0 }}"></c-input>
                     </div>
 
                     <!-- Status -->
                     <div class="sm:col-span-3">
-                        <c-select name="status" label="Status" is_django_form="true" required="true" error="{{ form.status.errors.0 }}">
+                        <c-select name="status" id="{{ form.status.id_for_label }}" label="Status" is_django_form="true" required="true" error="{{ form.status.errors.0 }}">
                             {{ form.status }}
                         </c-select>
                     </div>
 
                     <!-- Remarks -->
                     <div class="sm:col-span-6">
-                        <c-textarea name="remarks" label="Remarks" rows="3" placeholder="Additional notes or instructions..." error="{{ form.remarks.errors.0 }}">{{ form.remarks.value|default:'' }}</c-textarea>
+                        <c-textarea name="remarks" id="{{ form.remarks.id_for_label }}" label="Remarks" rows="3" placeholder="Additional notes or instructions..." error="{{ form.remarks.errors.0 }}">{{ form.remarks.value|default:'' }}</c-textarea>
                     </div>
 
                     <!-- Attachment -->
+                    <div class="sm:col-span-3">
+                        <c-project-field :field="form.points"></c-project-field>
+                    </div>
+                    <div class="sm:col-span-3">
+                        <c-checkbox name="is_milestone" id="{{ form.is_milestone.id_for_label }}"
+                                    :checked="form.is_milestone.value" label="Milestone task"></c-checkbox>
+                        {% for error in form.is_milestone.errors %}<p class="ft-error-text">{{ error }}</p>{% endfor %}
+                    </div>
+                    <div class="sm:col-span-3"><c-project-field :field="form.baseline_start"></c-project-field></div>
+                    <div class="sm:col-span-3"><c-project-field :field="form.baseline_finish"></c-project-field></div>
+                    <div class="sm:col-span-3"><c-project-field :field="form.actual_start"></c-project-field></div>
+                    <div class="sm:col-span-3"><c-project-field :field="form.actual_finish"></c-project-field></div>
+                    <div class="sm:col-span-6"><c-project-field :field="form.employee_note"></c-project-field></div>
+
                     <div class="sm:col-span-6">
                         <c-file-input
                             name="assignment_attachments"
@@ -131,7 +145,7 @@
 {% if object %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    const form = document.querySelector('form');
+    const form = document.getElementById('project-task-form');
     if (!form) return;
     
     form.addEventListener('submit', function(e) {

@@ -2,47 +2,28 @@
 
 <div class="p-4 max-w-3xl mx-auto space-y-4">
 
-    <div class="flex items-center justify-between">
-        <div>
-            <h1 class="text-[14px] font-semibold" style="color:var(--text)">
-                {% if object %}Edit Manpower: {{ object.trade }} on {{ object.date|date:"d/m/Y" }}{% else %}Add New Manpower Requirement{% endif %}
-            </h1>
-            <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">
-                Project: <strong style="color:var(--text)">{{ project.name }}</strong>
-            </p>
-        </div>
-        <c-button href="{% url 'projects:project_detail' project.pk %}" variant="secondary" icon="arrow-left" label="Back to Project" ></c-button>
-    </div>
+    <c-page-header title="{% if object %}Edit Manpower: {{ object.trade }} on {{ object.date|date:'d/m/Y' }}{% else %}Add New Manpower Requirement{% endif %}" subtitle="Project: {{ project.name }}" icon="clipboard-list">
+        <c-slot name="actions"><c-button href="{% url 'projects:project_detail' project.pk %}" variant="secondary" icon="arrow-left" label="Back to Project" ></c-button></c-slot>
+    </c-page-header>
 
     <c-card padding="md">
         <form method="POST" class="space-y-4">
             {% csrf_token %}
 
-            {% if form.errors %}
-            <div class="rounded-[4px] p-3 border" style="background:rgba(228,30,63,0.06); border-color:rgba(228,30,63,0.25);">
-                <div class="text-[12px] font-semibold mb-1" style="color:#E41E3F">Please correct the errors below:</div>
-                <ul class="text-[12px] list-disc list-inside" style="color:#E41E3F">
-                    {% for field in form %}{% for error in field.errors %}<li><strong>{{ field.label }}:</strong> {{ error }}</li>{% endfor %}{% endfor %}
-                </ul>
-            </div>
-            {% endif %}
+            <c-form-error-summary :form="form"></c-form-error-summary>
 
             <div class="grid grid-cols-1 gap-4 sm:grid-cols-6">
                 <div class="sm:col-span-2">
-                    <label for="{{ form.date.id_for_label }}" class="ft-label">Date *</label>
-                    {{ form.date }}
+                    <c-project-field :field="form.date"></c-project-field>
                 </div>
                 <div class="sm:col-span-4">
-                    <label for="{{ form.trade.id_for_label }}" class="ft-label">Trade *</label>
-                    {{ form.trade }}
+                    <c-project-field :field="form.trade"></c-project-field>
                 </div>
                 <div class="sm:col-span-3">
-                    <label for="{{ form.required_count.id_for_label }}" class="ft-label">Required Count *</label>
-                    {{ form.required_count }}
+                    <c-project-field :field="form.required_count"></c-project-field>
                 </div>
                 <div class="sm:col-span-3">
-                    <label for="{{ form.present_count.id_for_label }}" class="ft-label">Present Count</label>
-                    {{ form.present_count }}
+                    <c-project-field :field="form.present_count"></c-project-field>
                 </div>
             </div>
 

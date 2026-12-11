@@ -360,7 +360,7 @@
             <div x-show="activeTab === 'project'" x-cloak class="space-y-3 min-h-[300px]">
                 {% for item in project_list %}
                 <c-card padding="none" extra_class="overflow-hidden mb-3">
-                    <div @click="expandedProject = (expandedProject === 'proj-{{ forloop.index }}' ? null : 'proj-{{ forloop.index }}')"
+                    <div @click="expandedProject = (expandedProject === 'proj-{{ item.project.pk }}' ? null : 'proj-{{ item.project.pk }}')"
                          class="p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3 cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/40 select-none transition-colors">
                         <div class="flex-1 min-w-0">
                             <div class="flex items-center gap-2">
@@ -378,14 +378,14 @@
                             <div class="flex items-center gap-2">
                                 <c-button href="{% url 'projects:project_task_add' item.project.pk %}" variant="secondary" size="sm" icon="plus" label="Add Task" @click.stop=""></c-button>
                                 <div class="p-1 text-gray-400 rounded-lg pointer-events-none">
-                                    <i data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200" :class="expandedProject === 'proj-{{ forloop.index }}' ? 'rotate-180' : ''"></i>
+                                    <i data-lucide="chevron-down" class="w-4 h-4 transition-transform duration-200" :class="expandedProject === 'proj-{{ item.project.pk }}' ? 'rotate-180' : ''"></i>
                                 </div>
                             </div>
                         </div>
                     </div>
 
                     <!-- Expanded Checklist List -->
-                    <div x-show="expandedProject === 'proj-{{ forloop.index }}'" x-collapse class="border-t" style="border-color:var(--border)">
+                    <div x-show="expandedProject === 'proj-{{ item.project.pk }}'" x-collapse class="border-t" style="border-color:var(--border)">
                         <c-table extra_class="!border-0 !shadow-none !rounded-none">
                             <c-slot name="header">
                                 <th>Seq</th>
@@ -496,7 +496,7 @@
                             <div class="flex items-center justify-between gap-2">
                                 <span class="text-[10px] font-bold uppercase tracking-wider" style="color:var(--text-muted)">Attachments (<span x-text="detailedTask.attachments ? detailedTask.attachments.length : 0"></span>)</span>
                                 <div class="flex items-center gap-2" x-show="detailedTask.attachments && detailedTask.attachments.length > 1">
-                                    <c-select name="active_file_index" extra_class="w-48" attrs='x-model="activeFileIndex"'>
+                                    <c-select name="active_file_index" extra_class="w-48" x-model="activeFileIndex" x-effect="activeFileIndex; $nextTick(() => syncOptions())">
                                         <template x-for="(file, idx) in detailedTask.attachments" :key="idx">
                                             <option :value="idx" x-text="file.name"></option>
                                         </template>
@@ -572,7 +572,7 @@
                             </div>
 
                             <form @submit.prevent="submitReply()" class="flex gap-2 items-end pt-2">
-                                <c-textarea name="new_reply_message" rows="1" extra_class="flex-1" placeholder="Write a comment... (Enter to send)" attrs='x-model="newReplyMessage" @keydown.enter.prevent="if($event.ctrlKey || $event.metaKey) { newReplyMessage += \"\n\" } else { submitReply() }"'></c-textarea>
+                                <c-textarea name="new_reply_message" rows="1" extra_class="flex-1" placeholder="Write a comment... (Enter to send)" x-model="newReplyMessage" @keydown.enter.prevent="if($event.ctrlKey || $event.metaKey) { newReplyMessage += '\n' } else { submitReply() }"></c-textarea>
                                 <c-button type="submit" variant="primary" size="md" icon="send" label="Send" :disabled="submittingReply"></c-button>
                             </form>
                         </div>
@@ -591,11 +591,11 @@
                         </div>
 
                         <form @submit.prevent="saveTaskChanges()" class="space-y-4">
-                            <c-input name="drawer_activity" label="Activity Description" required="true" placeholder="e.g. Duct Installation & Insulation" attrs='x-model="editForm.activity"'></c-input>
+                            <c-input name="drawer_activity" label="Activity Description" required="true" placeholder="e.g. Duct Installation & Insulation" x-model="editForm.activity"></c-input>
 
-                            <c-input type="number" name="drawer_order" label="Sequence Order" required="true" attrs='x-model="editForm.order" min="1"'></c-input>
+                            <c-input type="number" name="drawer_order" label="Sequence Order" required="true" x-model="editForm.order" min="1"></c-input>
 
-                            <c-select name="drawer_responsible" label="Responsible Person (Assignee)" attrs='x-model="editForm.responsible_person"'>
+                            <c-select name="drawer_responsible" label="Responsible Person (Assignee)" x-model="editForm.responsible_person" x-effect="editForm.responsible_person; $nextTick(() => syncOptions())">
                                 <option value="">-- Unassigned --</option>
                                 {% for emp in employees %}
                                 <option value="{{ emp.id }}">{{ emp.full_name }}</option>
@@ -603,20 +603,20 @@
                             </c-select>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <c-input type="date" name="drawer_planned_start" label="Planned Start Date" attrs='x-model="editForm.planned_start" @change="calculateDuration()"'></c-input>
-                                <c-input type="date" name="drawer_planned_finish" label="Planned Finish Date" attrs='x-model="editForm.planned_finish" @change="calculateDuration()"'></c-input>
+                                <c-input type="date" name="drawer_planned_start" label="Planned Start Date" x-model="editForm.planned_start" @change="calculateDuration()"></c-input>
+                                <c-input type="date" name="drawer_planned_finish" label="Planned Finish Date" x-model="editForm.planned_finish" @change="calculateDuration()"></c-input>
                             </div>
 
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                                <c-input type="number" name="drawer_duration_days" label="Duration (Days)" attrs='x-model="editForm.duration_days" min="1"'></c-input>
-                                <c-select name="drawer_status" label="Status" required="true" attrs='x-model="editForm.status"'>
+                                <c-input type="number" name="drawer_duration_days" label="Duration (Days)" x-model="editForm.duration_days" min="1"></c-input>
+                                <c-select name="drawer_status" label="Status" required="true" x-model="editForm.status" x-effect="editForm.status; $nextTick(() => syncOptions())">
                                     {% for st_val, st_lbl in statuses %}
                                     <option value="{{ st_val }}">{{ st_lbl }}</option>
                                     {% endfor %}
                                 </c-select>
                             </div>
 
-                            <c-textarea name="drawer_remarks" label="Manager Remarks / Instructions" rows="3" placeholder="Add instructions, remarks or feedback..." attrs='x-model="editForm.remarks"'></c-textarea>
+                            <c-textarea name="drawer_remarks" label="Manager Remarks / Instructions" rows="3" placeholder="Add instructions, remarks or feedback..." x-model="editForm.remarks"></c-textarea>
 
                             <c-file-input id="drawer_assignment_attachments" name="drawer_assignment_attachments" label="Attach Reference File(s)" multiple="true" accept=".jpg,.jpeg,.png,.pdf" help="Allowed types: JPG, PNG, PDF. Max 10MB per file."></c-file-input>
 

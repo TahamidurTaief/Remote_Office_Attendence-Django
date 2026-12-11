@@ -576,6 +576,132 @@ class ProjectCottonUITests(TestCase):
         self.assertEqual(created.planned_start, date(2026, 1, 1))
         self.assertEqual(created.planned_finish, date(2026, 1, 2))
 
+    def test_cotton_bound_fields_preserve_values_and_validation(self):
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        from apps.projects.forms import (
+            DailyProgressLogForm, ManpowerDeploymentForm,
+            ProjectMaterialForm, ProjectTypeForm,
+        )
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        for template, form in (
+            ('log_form.html', DailyProgressLogForm(data={
+                'date': 'invalid-date', 'manpower_count': '0',
+                'planned_work': '<script>bad()</script>',
+            })),
+            ('manpower_form.html', ManpowerDeploymentForm(data={
+                'date': 'invalid-date', 'required_count': '0', 'present_count': '0',
+            })),
+            ('material_form.html', ProjectMaterialForm(data={
+                'required_qty': '0.00', 'received_qty': '0.00',
+            })),
+            ('project_type_form.html', ProjectTypeForm(data={'name': ''})),
+        ):
+            with self.subTest(template=template):
+                self.assertFalse(form.is_valid())
+                html = render_to_string('projects/' + template, {
+                    'form': form, 'project': self.project,
+                }, request=request)
+                self.assertIn('ft-error-text', html)
+                self.assertIn('role="alert"', html)
+                self.assertIn('ft-input', html)
+                self.assertNotIn('<script>bad()</script>', html)
+                for field_name in form.data:
+                    self.assertIn('name="' + field_name + '"', html)
+                for field in form:
+                    if field.errors:
+                        self.assertIn('id="' + field.auto_id + '_error"', html)
+                if 'present_count' in form.data:
+                    self.assertIn('value="0"', html)
+                if 'received_qty' in form.data:
+                    self.assertIn('value="0.00"', html)
+
+    def test_task_status_component_swap_and_edit_controls_keep_identity(self):
+        from django.template.loader import render_to_string
+        from django.test import RequestFactory
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        self.task2.status = 'Under Review'
+        html = render_to_string('projects/partials/task_status_dropdown.html', {
+            'task': self.task2,
+        }, request=request)
+        self.assertIn('data-task-status', html)
+        self.assertIn('hx-target="closest [data-task-status]"', html)
+        self.assertIn('value="Under Review" selected', html)
+        self._login(self.admin)
+        response = self.client.get(reverse('projects:project_task_edit', kwargs={'pk': self.task1.pk}))
+        self.assertContains(response, 'id="project-task-form"')
+        self.assertContains(response, 'id="id_status"')
+        self.assertContains(response, 'id="id_planned_finish"')
+        for field_name in ('points', 'baseline_start', 'baseline_finish', 'actual_start', 'actual_finish', 'employee_note'):
+            self.assertContains(response, 'name="' + field_name + '"')
+
+    def test_project_cotton_controls_forward_interactive_attributes(self):
+        from html.parser import HTMLParser
+        import shutil
+        import subprocess
+
+        class Controls(HTMLParser):
+            def __init__(self):
+                super().__init__()
+                self.controls = []
+                self.expressions = []
+
+            def handle_starttag(self, tag, attrs):
+                for key, value in attrs:
+                    if not value:
+                        continue
+                    if key == 'x-data' or key.startswith(':'):
+                        self.expressions.append('return (' + value + ')')
+                    elif key.startswith('@') or key in ('x-init', 'x-effect', 'x-show'):
+                        self.expressions.append(value)
+                if tag in ('button', 'input', 'select', 'textarea'):
+                    self.controls.append((tag, dict(attrs)))
+
+        self._login(self.admin)
+        detail = self.client.get(reverse('projects:project_detail', kwargs={'pk': self.project.pk}))
+        parser = Controls()
+        parser.feed(detail.content.decode())
+        self.assertTrue(any(attrs.get('@click') == "activeTab = 'tasks'" for _, attrs in parser.controls))
+        self.assertTrue(any(attrs.get('@change') == 'updateSelectAll()' for _, attrs in parser.controls))
+        self.assertTrue(any(attrs.get('name') == 'required_qty' and attrs.get('step') == '0.01'
+                            for _, attrs in parser.controls))
+        expressions = list(parser.expressions)
+        listing = self.client.get(reverse('projects:global_task_list'))
+        parser = Controls()
+        parser.feed(listing.content.decode())
+        expressions.extend(parser.expressions)
+        self.assertNotIn("'proj-'", listing.content.decode())
+        for name, binding in (
+            ('drawer_activity', 'editForm.activity'),
+            ('drawer_status', 'editForm.status'),
+            ('new_reply_message', 'newReplyMessage'),
+        ):
+            self.assertTrue(any(attrs.get('name') == name and attrs.get('x-model') == binding
+                                for _, attrs in parser.controls), name)
+        if shutil.which('node'):
+            result = subprocess.run(
+                ['node', '-e', 'for (const body of JSON.parse(require("fs").readFileSync(0, "utf8"))) { new Function(body); }'],
+                input=json.dumps(expressions), text=True, capture_output=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_project_pdf_escapes_user_markup_and_does_not_create_signoff(self):
+        from apps.projects.models import ProjectSignOff
+        self._login(self.admin)
+        self.project.name = 'HVAC <broken> & Partners'
+        self.project.save(update_fields=['name'])
+        ProjectTask.objects.filter(pk=self.task1.pk).update(
+            activity='<img src="file:///definitely-not-a-report-image">',
+            remarks='Use <angle brackets> & keep text literal',
+        )
+        ProjectSignOff.objects.filter(project=self.project).delete()
+        response = self.client.get(reverse('projects:export_pdf', kwargs={'project_id': self.project.pk}))
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.content.startswith(b'%PDF-'))
+        self.assertFalse(ProjectSignOff.objects.filter(project=self.project).exists())
+
     def test_material_over_delivery_warning_rendered(self):
         from django.template.loader import render_to_string
         from django.test import RequestFactory

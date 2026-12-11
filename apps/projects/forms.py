@@ -1,16 +1,8 @@
 from django import forms
 from .models import Project, ProjectType, TaskTemplate, TaskDependency
 
-TEXT_INPUT = (
-    "w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm text-gray-800 "
-    "focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent "
-    "placeholder:text-gray-400 transition-colors"
-)
-
-SELECT_INPUT = (
-    "w-full px-3 py-1.5 border border-gray-200 rounded-xl text-sm text-gray-800 bg-white "
-    "focus:outline-none focus:ring-2 focus:ring-primary-500 focus:border-transparent"
-)
+TEXT_INPUT = "ft-input"
+SELECT_INPUT = "ft-input"
 
 class ProjectTypeForm(forms.ModelForm):
     class Meta:
@@ -128,7 +120,22 @@ class TaskTemplateItemForm(forms.ModelForm):
             'default_duration_days': forms.NumberInput(attrs={'class': TEXT_INPUT, 'min': 1, 'placeholder': 'Duration (days)'}),
         }
 
-class ProjectTaskForm(forms.ModelForm):
+class TaskStatusProgressMixin:
+    """Keep task forms consistent with explicit single/bulk status changes."""
+
+    def save(self, commit=True):
+        task = super().save(commit=False)
+        if task.status in ('Completed', 'Not Started'):
+            task.progress_percent = 100 if task.status == 'Completed' else 0
+            task.pending_progress_percent = None
+            task.pending_employee_note = ''
+        if commit:
+            task.save()
+            self.save_m2m()
+        return task
+
+
+class ProjectTaskForm(TaskStatusProgressMixin, forms.ModelForm):
     class Meta:
         model = ProjectTask
         fields = [
@@ -299,7 +306,7 @@ class ProjectMaterialForm(forms.ModelForm):
             )
 
         return cleaned_data
-class GlobalProjectTaskForm(forms.ModelForm):
+class GlobalProjectTaskForm(TaskStatusProgressMixin, forms.ModelForm):
     assignment_mode = forms.ChoiceField(
         choices=[
             ('project', 'Project-based Task'),

@@ -1,0 +1,22 @@
+{% comment %}Render a bound Project form field without losing Django widget values,
+validation constraints, selected choices, or file-clear controls.{% endcomment %}
+<c-vars field="" extra_class="" />
+<div class="flex flex-col gap-1 {{ extra_class }}">
+  {% if field.field.widget.input_type == 'select' %}
+    <c-select name="{{ field.html_name }}" id="{{ field.id_for_label }}"
+              label="{{ field.label }}" :required="field.field.required"
+              :disabled="field.field.disabled" is_django_form="true"
+              error="{{ field.errors.0 }}" help="{{ field.help_text }}">
+      {{ field }}
+    </c-select>
+    {% if field.errors %}<span id="{{ field.auto_id }}_error" class="sr-only">{{ field.errors|striptags }}</span>{% endif %}
+    {% if field.help_text %}<span id="{{ field.auto_id }}_helptext" class="sr-only">{{ field.help_text }}</span>{% endif %}
+  {% else %}
+    <label for="{{ field.id_for_label }}" class="ft-label">
+      {{ field.label }}{% if field.field.required %}<span class="text-red-500">*</span>{% endif %}
+    </label>
+    {{ field }}
+    {% if field.errors %}<div id="{{ field.auto_id }}_error">{% for error in field.errors %}<p class="ft-error-text">{{ error }}</p>{% endfor %}</div>{% endif %}
+    {% if field.help_text %}<p id="{{ field.auto_id }}_helptext" class="ft-help-text">{{ field.help_text }}</p>{% endif %}
+  {% endif %}
+</div>

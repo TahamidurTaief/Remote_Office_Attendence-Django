@@ -2,31 +2,18 @@
 
 <div class="p-4 max-w-xl mx-auto space-y-4">
 
-    <div class="flex items-center justify-between">
-        <div>
-            <h1 class="text-[14px] font-semibold" style="color:var(--text)">
-                {% if object %}Edit Project Type: {{ object.name }}{% else %}Create New Project Type{% endif %}
-            </h1>
-            <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">Provide a name for the project type.</p>
-        </div>
-        <c-button href="{% url 'projects:project_type_list' %}" variant="secondary" icon="arrow-left" label="Back to List" ></c-button>
-    </div>
+    <c-page-header title="{% if object %}Edit Project Type: {{ object.name }}{% else %}Create New Project Type{% endif %}" subtitle="Provide a name for the project type." icon="clipboard-list">
+        <c-slot name="actions"><c-button href="{% url 'projects:project_type_list' %}" variant="secondary" icon="arrow-left" label="Back to List" ></c-button></c-slot>
+    </c-page-header>
 
     <c-card padding="md">
         <form method="POST" class="space-y-4">
             {% csrf_token %}
 
-            {% if form.errors %}
-            <div class="rounded-[4px] p-3 border" style="background:rgba(228,30,63,0.06); border-color:rgba(228,30,63,0.25);">
-                <div class="text-[12px] font-semibold" style="color:#E41E3F">Please correct the errors below.</div>
-                <div class="text-[12px] mt-1" style="color:#E41E3F">{{ form.non_field_errors }}</div>
-            </div>
-            {% endif %}
+            <c-form-error-summary :form="form"></c-form-error-summary>
 
             <div>
-                <label for="{{ form.name.id_for_label }}" class="ft-label">Project Type Name *</label>
-                {{ form.name }}
-                {% if form.name.errors %}<p class="ft-error-text">{{ form.name.errors.0 }}</p>{% endif %}
+                <c-project-field :field="form.name"></c-project-field>
             </div>
 
             <div class="pt-3 flex justify-end gap-2 border-t" style="border-color:var(--border)">
