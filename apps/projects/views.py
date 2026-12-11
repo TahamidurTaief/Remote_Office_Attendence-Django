@@ -940,6 +940,10 @@ class ProjectTaskUpdateStatusView(AdminRequiredMixin, View):
             status = request.POST.get('status')
             if status in dict(ProjectTask.STATUS_CHOICES):
                 task.status = status
+                if status in ('Completed', 'Not Started'):
+                    task.progress_percent = 100 if status == 'Completed' else 0
+                    task.pending_progress_percent = None
+                    task.pending_employee_note = ''
                 task.save()
             return render(request, 'projects/partials/task_status_dropdown.html', {'task': task})
 

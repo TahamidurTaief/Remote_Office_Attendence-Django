@@ -485,6 +485,32 @@ class ProjectCottonUITests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.project.progress_percent, 50)
 
+    def test_single_status_completion_and_reset_sync_progress_like_bulk(self):
+        self._login(self.admin)
+        url = reverse("projects:project_task_update_status", kwargs={"pk": self.task2.pk})
+        for status, expected_task_progress, expected_project_progress in (
+            ("Completed", 100, 100),
+            ("Not Started", 0, 50),
+        ):
+            with self.subTest(status=status):
+                ProjectTask.objects.filter(pk=self.task2.pk).update(
+                    pending_progress_percent=75,
+                    pending_employee_note="Awaiting review",
+                )
+                response = self.client.post(url, {"status": status})
+                self.assertEqual(response.status_code, 200)
+                self.task2.refresh_from_db()
+                self.project.refresh_from_db()
+                self.task1.refresh_from_db()
+                self.assertEqual(self.task2.status, status)
+                self.assertEqual(self.task2.progress_percent, expected_task_progress)
+                self.assertIsNone(self.task2.pending_progress_percent)
+                self.assertEqual(self.task2.pending_employee_note, "")
+                self.assertEqual(self.project.progress_percent, expected_project_progress)
+                self.assertEqual(self.task1.status, "Completed")
+                self.assertEqual(self.task1.progress_percent, 100)
+                self.assertIsNotNone(self.task2.completed_at)
+
     def test_gantt_escapes_script_injection_and_unicode_via_json_script(self):
         import re
         self._login(self.admin)
