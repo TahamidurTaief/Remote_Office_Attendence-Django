@@ -670,8 +670,9 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
             ws['A1'].font = title_font
             ws['A1'].alignment = left_align
 
+            from apps.attendance.reporting_service import BD_TZ
             ws.merge_cells('A2:K2')
-            ws['A2'] = f"Generated on: {timezone.localtime().strftime('%d %B %Y, %I:%M %p')} | Filter: {date_from_obj} to {date_to_obj}"
+            ws['A2'] = f"Generated on: {timezone.localtime(timezone.now(), BD_TZ).strftime('%d %B %Y, %I:%M %p')} (Asia/Dhaka) | Filter: {date_from_obj} to {date_to_obj}"
             ws['A2'].font = subtitle_font
             ws['A2'].alignment = left_align
 
@@ -692,9 +693,9 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
                 ci = r['check_in']
                 cis = r['check_in_sessions'] or []
                 fvs = r['field_visits'] or []
-                in_val = r['check_in_time_str'] if r['check_in_time_str'] not in ('—', 'Absent', 'Holiday', 'On Leave') else '—'
-                out_val = '—' if r.get('is_open_session') else (
-                    r['check_out_time_str'] if r.get('check_out_time_str') not in ('', '—', 'Absent', 'Holiday', 'On Leave') else '—'
+                in_val = r['check_in_time_str'] if (r.get('check_in_time') and r.get('check_in_time_str')) else '—'
+                out_val = '—' if (r.get('is_open_session') or not r.get('check_out_time')) else (
+                    r['check_out_time_str'] or '—'
                 )
                 branch_name = emp.branch.name if getattr(emp, 'branch', None) else 'Unassigned'
                 hours_val = float(r.get('total_hours') or 0.0)
@@ -761,9 +762,9 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
             ci = r['check_in']
             cis = r['check_in_sessions'] or []
             fvs = r['field_visits'] or []
-            in_val = r['check_in_time_str'] if r['check_in_time_str'] not in ('—', 'Absent', 'Holiday', 'On Leave') else ''
-            out_val = '' if r.get('is_open_session') else (
-                r['check_out_time_str'] if r.get('check_out_time_str') not in ('', '—', 'Absent', 'Holiday', 'On Leave') else ''
+            in_val = r['check_in_time_str'] if (r.get('check_in_time') and r.get('check_in_time_str')) else '—'
+            out_val = '—' if (r.get('is_open_session') or not r.get('check_out_time')) else (
+                r['check_out_time_str'] or '—'
             )
             branch_name = emp.branch.name if getattr(emp, 'branch', None) else 'Unassigned'
             if cis and fvs:
@@ -1684,19 +1685,38 @@ class EmployeeReportView(AdminRequiredMixin, View):
             is_early_co = bool(latest_co and calculate_early_checkout(latest_co, schedule, session_date=d))
             ot_min = dc['overtime_minutes']
 
+            cis = dc.get('check_in_sessions', [])
+            all_notes = [s.note.strip() for s in (cis or []) + (fv or []) if getattr(s, 'note', None) and s.note.strip()]
+            seen_n = set()
+            notes_str = " | ".join(n for n in all_notes if not (n in seen_n or seen_n.add(n)))
+            is_incomplete = bool(dc.get('is_incomplete_total') or dc.get('is_open_session') or dc.get('needs_review') or dc.get('history_unavailable'))
+            hrs_val = float(dc.get('total_hours') or 0.0)
+            if is_incomplete:
+                total_hours_str = f"{format_hours_minutes(hrs_val)} (Incomplete)" if hrs_val > 0 else "0.00h (Incomplete)"
+            else:
+                total_hours_str = format_hours_minutes(hrs_val) if hrs_val > 0 else ''
+
             table_rows.append({
                 'date': d,
                 'check_in': ci,
-                'check_in_sessions': dc.get('check_in_sessions', []),
+                'check_in_sessions': cis,
                 'field_visits': fv,
+                'field_visit_times': dc.get('field_visit_times', []),
+                'field_visit_time_str': dc.get('field_visit_time_str', '—'),
                 'first_arrival': dc.get('first_arrival'),
                 'last_departure': dc.get('last_departure'),
                 'is_open_session': dc.get('is_open_session', False),
                 'is_missing_checkout': dc.get('is_missing_checkout', False),
+                'is_incomplete_total': is_incomplete,
+                'needs_review': dc.get('needs_review', False),
+                'checkout_needs_review': dc.get('checkout_needs_review', False),
+                'has_auto_closed_checkout': dc.get('has_auto_closed_checkout', False),
+                'has_corrected_checkout': dc.get('has_corrected_checkout', False),
+                'checkout_provenance': dc.get('checkout_provenance', 'none'),
                 'has_leave_conflict': dc.get('has_leave_conflict', False),
                 'check_in_time_str': dc.get('check_in_time_str', '—'),
                 'check_out_time_str': dc.get('check_out_time_str', ''),
-                'total_hours': dc.get('total_hours', 0.0),
+                'total_hours': hrs_val,
                 'is_weekend': dc['is_holiday'],
                 'is_late': dc['is_late'],
                 'is_early_checkout': is_early_co,
@@ -1704,7 +1724,8 @@ class EmployeeReportView(AdminRequiredMixin, View):
                 'status_display': dc['status_display'],
                 'overtime_minutes': ot_min,
                 'overtime_str': format_minutes(ot_min) if ot_min > 0 else '',
-                'total_hours_str': format_hours_minutes(dc['total_hours']) if dc['total_hours'] > 0 else '',
+                'total_hours_str': total_hours_str,
+                'notes': notes_str,
             })
 
         early_checkouts = sum(1 for r in table_rows if r['is_early_checkout'])
@@ -1783,53 +1804,67 @@ class EmployeeDayDetailView(AdminRequiredMixin, View):
             return HttpResponse('Invalid date', status=400)
 
         from apps.attendance.reporting_service import (
-            _sum_non_overlapping_hours,
-            build_checkout_provenance_map,
-            classify_day_attendance_evidence,
-            resolve_session_checkout,
+            format_bd_timestamp,
+            get_daily_report_data,
         )
-        raw_day_atts = list(
-            Attendance.objects.filter(employee=employee, date=day)
-            .prefetch_related('locations').order_by('check_in_time')
+        data = get_daily_report_data(
+            report_date=day,
+            employee_id=employee.id,
+            allowed_employee_ids={employee.id},
         )
-        classified = classify_day_attendance_evidence(raw_day_atts)
-        day_atts = classified['usable']
-        ci_sessions = [a for a in day_atts if a.attendance_type == 'check_in']
-        ci      = ci_sessions[0] if ci_sessions else None
-        fv_list = [a for a in day_atts if a.attendance_type == 'field_visit']
-        ci_loc  = next((l for l in ci.locations.all() if l.event == 'check_in'), None) if ci else None
-        co_loc  = next((l for l in ci.locations.all() if l.event == 'check_out'), None) if ci else None
+        row = data['rows'][0] if data.get('rows') else {}
+        day_calc = row.get('day_calc', {})
+        ci_sessions = day_calc.get('check_in_sessions', [])
+        fv_list = day_calc.get('field_visits', [])
+        ci = ci_sessions[0] if ci_sessions else None
+        ci_loc = next((l for l in ci.locations.all() if l.event == 'check_in'), None) if ci else None
+        co_loc = next((l for l in ci.locations.all() if l.event == 'check_out'), None) if ci else None
 
-        prov_map = build_checkout_provenance_map(ci_sessions)
-        is_open_session = False
-        needs_review = bool(classified['ambiguous_expired']) or (not day_atts and bool(classified['invalidated']))
-        effective_checkouts = []
-        for s in ci_sessions:
-            res = resolve_session_checkout(s, prov_map.get(s.id))
-            s.effective_check_out_time = res['effective_check_out_time']
-            effective_checkouts.append(res['effective_check_out_time'])
-            if res['is_open']:
-                is_open_session = True
-            if res['needs_review']:
-                needs_review = True
-        effective_total_hours = _sum_non_overlapping_hours(ci_sessions, effective_checkouts=effective_checkouts)
+        resolutions = day_calc.get('session_resolutions', [])
+        for idx, s in enumerate(ci_sessions):
+            res = resolutions[idx] if idx < len(resolutions) else {}
+            eff_co = res.get('effective_check_out_time')
+            s.effective_check_out_time = eff_co
+            s.checkout_provenance = res.get('provenance', 'open')
+            s.formatted_in = format_bd_timestamp(s.check_in_time, with_seconds=True) if s.check_in_time else '—'
+            s.formatted_out = format_bd_timestamp(eff_co, with_seconds=True) if eff_co else '—'
 
-        if ci and getattr(ci, 'overtime_minutes', 0) > 0 and not is_open_session:
-            ci.overtime_str = f"{ci.overtime_minutes // 60}h {ci.overtime_minutes % 60}m"
-        else:
-            if ci: ci.overtime_str = ""
+        for fv in fv_list:
+            fv.formatted_time = format_bd_timestamp(fv.check_in_time, with_seconds=True) if getattr(fv, 'check_in_time', None) else '—'
+
+        is_open_session = bool(day_calc.get('is_open_session', False))
+        needs_review = bool(day_calc.get('needs_review', False))
+        effective_total_hours = day_calc.get('total_hours', 0.0)
+        ot_minutes = day_calc.get('overtime_minutes', 0)
+        overtime_str = f"{ot_minutes // 60}h {ot_minutes % 60}m" if ot_minutes > 0 and not is_open_session else ""
 
         return render(request, 'admin_panel/reports/partials/day_detail.html', {
-            'employee':              employee,
-            'day':                   day,
-            'check_in':              ci,
-            'check_in_sessions':     ci_sessions,
-            'is_open_session':       is_open_session,
-            'needs_review':          needs_review,
-            'effective_total_hours': effective_total_hours,
-            'ci_loc':                ci_loc,
-            'co_loc':                co_loc,
-            'field_visits':          fv_list,
+            'employee':                 employee,
+            'day':                      day,
+            'day_calc':                 day_calc,
+            'check_in':                 ci,
+            'check_in_sessions':        ci_sessions,
+            'is_open_session':          is_open_session,
+            'is_missing_checkout':      bool(day_calc.get('is_missing_checkout', False)),
+            'is_incomplete_total':      bool(day_calc.get('is_incomplete_total', False)),
+            'needs_review':             needs_review,
+            'checkout_needs_review':    bool(day_calc.get('checkout_needs_review', False)),
+            'has_auto_closed_checkout': bool(day_calc.get('has_auto_closed_checkout', False)),
+            'has_corrected_checkout':   bool(day_calc.get('has_corrected_checkout', False)),
+            'checkout_provenance':      day_calc.get('checkout_provenance', 'none'),
+            'checkout_provenance_display': day_calc.get('checkout_provenance_display', '—'),
+            'checkout_approval_ref':    day_calc.get('checkout_approval_ref', ''),
+            'status':                   day_calc.get('status', ''),
+            'status_display':           day_calc.get('status_display', '—'),
+            'check_in_time_str':        day_calc.get('check_in_time_str', '—'),
+            'check_out_time_str':       day_calc.get('check_out_time_str') or '—',
+            'effective_total_hours':    effective_total_hours,
+            'overtime_str':             overtime_str,
+            'ci_loc':                   ci_loc,
+            'co_loc':                   co_loc,
+            'field_visits':             fv_list,
+            'field_visit_times':        day_calc.get('field_visit_times', []),
+            'field_visit_time_str':     day_calc.get('field_visit_time_str', '—'),
         })
 
 
@@ -2460,11 +2495,21 @@ class ExportReportCSVView(AdminRequiredMixin, View):
 
             loc_str = r['location'].address if r['location'] and hasattr(r['location'], 'address') else ''
             notes = r['notes'] or ''
+            fv_time_str = r.get('field_visit_time_str', '—')
+            if fvs and fv_time_str and fv_time_str != '—':
+                fv_note = f"Field Visit: {fv_time_str}"
+                notes = f"{fv_note} | {notes}" if notes else fv_note
 
-            in_val = r['check_in_time_str'] if r['check_in_time_str'] not in ('—', 'Absent', 'Holiday', 'On Leave') else ''
-            out_val = '' if r.get('is_open_session') else (
-                r['check_out_time_str'] if r.get('check_out_time_str') not in ('', '—', 'Absent', 'Holiday', 'On Leave') else ''
+            in_val = r['check_in_time_str'] if (r.get('check_in_time') and r.get('check_in_time_str')) else '—'
+            out_val = '—' if (r.get('is_open_session') or not r.get('check_out_time')) else (
+                r['check_out_time_str'] or '—'
             )
+            hrs = float(r.get('total_hours') or 0.0)
+            is_incomplete = bool(r.get('is_incomplete_total') or r.get('is_open_session') or r.get('needs_review') or r.get('history_unavailable'))
+            if is_incomplete:
+                hrs_val = f"{hrs:.2f} (Incomplete)"
+            else:
+                hrs_val = f"{hrs:.2f}" if hrs > 0 else '0.00'
 
             writer.writerow([
                 idx,
@@ -2473,7 +2518,7 @@ class ExportReportCSVView(AdminRequiredMixin, View):
                 r['date'],
                 in_val,
                 out_val,
-                f"{r['total_hours']:.2f}" if r['total_hours'] > 0 else '',
+                hrs_val,
                 type_display,
                 r['status_display'],
                 loc_str,
@@ -2489,6 +2534,13 @@ class ExportReportPDFView(AdminRequiredMixin, View):
         eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
         if not (request.user.is_superuser or request.user.role in ('admin', 'system_owner', 'super_admin') or eval_export.allowed):
             raise PermissionDenied("You do not have permission to export reports.")
+
+        with _bounded_heavy_export() as admitted:
+            if not admitted:
+                return _export_busy_response()
+            return self._get_impl(request)
+
+    def _get_impl(self, request):
 
         # ── Filter (same logic as CSV export) ──────────────────────────
         date_single = request.GET.get('date')
@@ -2550,6 +2602,13 @@ class ExportReportExcelView(AdminRequiredMixin, View):
         eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
         if not (request.user.is_superuser or request.user.role in ('admin', 'system_owner', 'super_admin') or eval_export.allowed):
             raise PermissionDenied("You do not have permission to export reports.")
+
+        with _bounded_heavy_export() as admitted:
+            if not admitted:
+                return _export_busy_response()
+            return self._get_impl(request)
+
+    def _get_impl(self, request):
 
         date_single = request.GET.get('date')
         date_from = request.GET.get('date_from') or date_single
@@ -2637,17 +2696,12 @@ class ExportReportExcelView(AdminRequiredMixin, View):
             ci = r['check_in']
             cis = r['check_in_sessions'] or []
             fvs = r['field_visits'] or []
-            all_s = cis + fvs
 
-            ci_times = [s.check_in_time for s in all_s if s and s.check_in_time]
-            earliest_ci = min(ci_times) if ci_times else None
-            if 'is_open_session' in r:
-                has_open_session = bool(r.get('is_open_session'))
-                latest_co = None if has_open_session else r.get('check_out_time')
-            else:
-                co_times = [s.check_out_time for s in cis if s and s.check_out_time]
-                has_open_session = any(s and s.check_in_time and not s.check_out_time for s in cis)
-                latest_co = None if has_open_session else (max(co_times) if co_times else None)
+            # Authoritative office In/Out only (never mix field-visit timestamps or recompute raw checkouts)
+            earliest_ci = r.get('check_in_time') or r.get('first_arrival')
+            has_open_session = bool(r.get('is_open_session'))
+            latest_co = None if has_open_session else r.get('check_out_time')
+            is_incomplete = bool(r.get('is_incomplete_total') or has_open_session or r.get('needs_review') or r.get('history_unavailable'))
 
             if cis and fvs:
                 type_display = 'Check In / Field Visit'
@@ -2664,33 +2718,30 @@ class ExportReportExcelView(AdminRequiredMixin, View):
             else:
                 type_display = '—'
 
-            # In time string (with seconds)
-            if earliest_ci:
-                in_str = format_time_with_seconds(earliest_ci)
-            elif r['status'] == 'on_leave':
-                in_str = 'Leave'
-            elif r['status'] == 'holiday':
-                in_str = 'Holiday'
-            elif r.get('is_absent'):
-                in_str = 'Absent'
-            else:
-                in_str = '—'
-
-            # Out time string: empty ('—') while any office session remains open or for field-only days
-            if latest_co and not has_open_session:
-                out_str = format_time_with_seconds(latest_co)
-            else:
-                out_str = '—'
+            # In/Out: verified office timestamps or '—' only
+            in_str = format_time_with_seconds(earliest_ci) if earliest_ci else '—'
+            out_str = format_time_with_seconds(latest_co) if (latest_co and not has_open_session) else '—'
 
             hrs = float(r.get('total_hours') or 0.0)
-            hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
+            if is_incomplete:
+                hrs_str = f"{hrs:.2f}h (Incomplete)"
+            else:
+                hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
 
             dept_name = get_employee_department_name(emp)
             emp_display = f"{emp.full_name} ({dept_name})" if dept_name else emp.full_name
 
             raw_notes = (r.get('notes') or '').strip()
+            fv_times = [
+                format_time_with_seconds(fv.check_in_time)
+                for fv in fvs
+                if fv and getattr(fv, 'check_in_time', None)
+            ]
+            fv_label = f"Field Visit: {', '.join(fv_times)}" if fv_times else ''
             loc_str = r['location'].address.strip() if r.get('location') and hasattr(r['location'], 'address') and r['location'].address else ''
             full_remarks = raw_notes
+            if fv_label:
+                full_remarks = f"{fv_label} | {full_remarks}" if full_remarks else fv_label
             if loc_str and loc_str not in full_remarks:
                 full_remarks = f"{full_remarks} ({loc_str})" if full_remarks else loc_str
 
@@ -3017,6 +3068,7 @@ def export_individual_xlsx(request, emp_id, year, month):
         raise PermissionDenied("You do not have permission to export reports.")
 
     employee = get_scoped_employee_or_404(request.user, pk=emp_id, permission_code='reports.export', action='export')
+    from datetime import date
     from apps.attendance import reporting_service
     from apps.attendance.pdf_export import format_time_with_seconds, get_employee_department_name, BD_TZ
 
@@ -3084,36 +3136,21 @@ def export_individual_xlsx(request, emp_id, year, month):
         ci = dc.get('check_in')
         cis = dc.get('check_in_sessions') or []
         fvs = dc.get('field_visits') or []
-        all_s = cis + fvs
 
-        ci_times = [s.check_in_time for s in all_s if s and s.check_in_time]
-        earliest_ci = min(ci_times) if ci_times else None
-        if 'is_open_session' in dc:
-            has_open = bool(dc.get('is_open_session'))
-            latest_co = None if has_open else dc.get('check_out_time')
-        else:
-            co_times = [s.check_out_time for s in cis if s and s.check_out_time]
-            has_open = any(s and s.check_in_time and not s.check_out_time for s in cis)
-            latest_co = None if has_open else (max(co_times) if co_times else None)
+        # Authoritative office In/Out only (never mix field-visit timestamps or recompute raw checkouts)
+        earliest_ci = dc.get('check_in_time') or dc.get('first_arrival')
+        has_open = bool(dc.get('is_open_session'))
+        latest_co = None if has_open else dc.get('check_out_time')
+        is_incomplete = bool(dc.get('is_incomplete_total') or has_open or dc.get('needs_review') or dc.get('history_unavailable'))
 
-        if earliest_ci:
-            in_str = format_time_with_seconds(earliest_ci)
-        elif dc.get('is_on_leave'):
-            in_str = 'Leave'
-        elif dc.get('is_holiday'):
-            in_str = 'Holiday'
-        elif dc.get('is_absent'):
-            in_str = 'Absent'
-        else:
-            in_str = '—'
-
-        if latest_co and not has_open:
-            out_str = format_time_with_seconds(latest_co)
-        else:
-            out_str = '—'
+        in_str = format_time_with_seconds(earliest_ci) if earliest_ci else '—'
+        out_str = format_time_with_seconds(latest_co) if (latest_co and not has_open) else '—'
 
         hrs = float(dc.get('total_hours') or 0.0)
-        hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
+        if is_incomplete:
+            hrs_str = f"{hrs:.2f}h (Incomplete)"
+        else:
+            hrs_str = f"{hrs:.2f}h" if hrs > 0 else "0.00h"
 
         if len(cis) > 0 and len(fvs) > 0:
             type_str = f"Office / Field ({len(cis)}+{len(fvs)})"
@@ -3131,6 +3168,14 @@ def export_individual_xlsx(request, emp_id, year, month):
             type_str = '—'
 
         raw_notes = (ci.note if ci and ci.note else (fvs[0].note if fvs and fvs[0].note else '')).strip()
+        fv_times = [
+            format_time_with_seconds(fv.check_in_time)
+            for fv in fvs
+            if fv and getattr(fv, 'check_in_time', None)
+        ]
+        if fv_times:
+            fv_label = f"Field Visit: {', '.join(fv_times)}"
+            raw_notes = f"{fv_label} | {raw_notes}" if raw_notes else fv_label
         is_wknd = dc.get('is_holiday', False)
 
         row_vals = [
@@ -3220,20 +3265,54 @@ def get_monthly_grid_data(request):
     if branch_id:
         scoped_employees = scoped_employees.filter(branch_id=branch_id)
 
-    authorized_emp_ids = set(scoped_employees.values_list('id', flat=True))
-
     return reporting_service.get_monthly_report_data(
         year=year,
         month=month,
         employee_id=employee_id or None,
         branch_id=branch_id or None,
-        allowed_employee_ids=authorized_emp_ids,
+        employee_queryset=scoped_employees,
         status=status_param or None,
         attendance_type=type_param or None,
     )
 
+import threading
+from contextlib import contextmanager
+
+_HEAVY_EXPORT_SEMAPHORE = threading.BoundedSemaphore(1)
+_HEAVY_EXPORT_RETRY_AFTER_SECONDS = 5
+
+
+def _export_busy_response():
+    """Return a truthful 503 retry response when this worker's heavy-export slot is occupied."""
+    response = HttpResponse(
+        'Export service is currently busy processing another report. Please retry shortly.',
+        status=503,
+    )
+    response['Retry-After'] = str(_HEAVY_EXPORT_RETRY_AFTER_SECONDS)
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@contextmanager
+def _bounded_heavy_export():
+    """Try non-blocking admission to the per-worker heavy export slot; never block request threads."""
+    acquired = _HEAVY_EXPORT_SEMAPHORE.acquire(blocking=False)
+    try:
+        yield acquired
+    finally:
+        if acquired:
+            _HEAVY_EXPORT_SEMAPHORE.release()
+
+
 @admin_required
 def export_monthly_xlsx(request):
+    with _bounded_heavy_export() as admitted:
+        if not admitted:
+            return _export_busy_response()
+        return _export_monthly_xlsx_impl(request)
+
+
+def _export_monthly_xlsx_impl(request):
     from datetime import date
     from apps.attendance.reporting_service import format_bd_time_12h
     data = get_monthly_grid_data(request)
@@ -3247,6 +3326,8 @@ def export_monthly_xlsx(request):
     ws = wb.active
     month_name = date(year, month, 1).strftime('%B-%y')
     ws.title = month_name
+
+    from openpyxl.styles import NamedStyle
 
     company_font = Font(name='Calibri', bold=True, size=14)
     header_font = Font(name='Calibri', bold=True, size=10, color='FFFFFF')
@@ -3272,13 +3353,28 @@ def export_monthly_xlsx(request):
     thin = Side(style='thin', color='D9D9D9')
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
+    for ns in (
+        NamedStyle(name='ft_hdr_c', font=header_font, fill=header_fill, alignment=center, border=border),
+        NamedStyle(name='ft_hdr_l', font=header_font, fill=header_fill, alignment=left, border=border),
+        NamedStyle(name='ft_sub_c', font=subheader_font, fill=subheader_fill, alignment=center, border=border),
+        NamedStyle(name='ft_norm_c', font=normal_font, alignment=center, border=border),
+        NamedStyle(name='ft_norm_l', font=normal_font, alignment=left, border=border),
+        NamedStyle(name='ft_late_c', font=late_font, fill=late_fill, alignment=center, border=border),
+        NamedStyle(name='ft_hol_c', font=muted_font, fill=holiday_fill, alignment=center, border=border),
+        NamedStyle(name='ft_leave_c', font=leave_font, fill=leave_fill, alignment=center, border=border),
+        NamedStyle(name='ft_abs_c', font=absent_font, fill=absent_fill, alignment=center, border=border),
+        NamedStyle(name='ft_foot_c', font=bold_font, fill=footer_fill, alignment=center, border=border),
+        NamedStyle(name='ft_foot_l', font=bold_font, fill=footer_fill, alignment=left, border=border),
+    ):
+        wb.add_named_style(ns)
+
     start_sum_col = 3 + (num_days * 2)
     total_cols = start_sum_col + 7
 
     # Row 1: Title
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=total_cols)
     title_cell = ws.cell(row=1, column=1)
-    title_cell.value = f"Monthly Attendance Matrix — {date(year, month, 1).strftime('%B %Y')}"
+    title_cell.value = f"Monthly Attendance Matrix — {date(year, month, 1).strftime('%B %Y')} (In/Out: Verified Timestamps or '—' | See 'Daily Status' sheet)"
     title_cell.font = company_font
     title_cell.alignment = left
     ws.row_dimensions[1].height = 28
@@ -3367,14 +3463,10 @@ def export_monthly_xlsx(request):
         emp_display = f"{emp.full_name} ({dept})" if dept else emp.full_name
 
         c_idx_cell = ws.cell(row=curr_row, column=1, value=idx)
-        c_idx_cell.alignment = center
-        c_idx_cell.border = border
-        c_idx_cell.font = normal_font
+        c_idx_cell.style = 'ft_norm_c'
 
         c_name_cell = ws.cell(row=curr_row, column=2, value=emp_display)
-        c_name_cell.alignment = left
-        c_name_cell.border = border
-        c_name_cell.font = normal_font
+        c_name_cell.style = 'ft_norm_l'
 
         day_calcs = row.get('day_calcs', {})
 
@@ -3386,59 +3478,36 @@ def export_monthly_xlsx(request):
             monthly_status = calc.get('monthly_status', '—')
             is_late = calc.get('is_late', False)
 
+            in_time_str = calc.get('check_in_time_str') if calc.get('check_in_time') else '—'
+            out_time_str = '—' if (calc.get('is_open_session') or not calc.get('check_out_time')) else (calc.get('check_out_time_str') or '—')
+
+            c_in = ws.cell(row=curr_row, column=col_in, value=in_time_str)
+            c_out = ws.cell(row=curr_row, column=col_out, value=out_time_str)
+
             if is_present:
-                in_time_str = calc.get('check_in_time_str')
-                out_time_str = '' if calc.get('is_open_session') else calc.get('check_out_time_str')
-
-                if not in_time_str and calc.get('check_in'):
-                    in_time_str = format_bd_time_12h(calc['check_in'].check_in_time)
-                if not out_time_str and not calc.get('is_open_session') and calc.get('check_in_sessions') and calc.get('check_out_time'):
-                    out_time_str = format_bd_time_12h(calc['check_out_time'])
-
-                if not in_time_str:
-                    in_time_str = 'Field' if calc.get('field_visits') else 'Present'
-                if not out_time_str:
-                    out_time_str = '—'
-
-                c_in = ws.cell(row=curr_row, column=col_in, value=in_time_str)
-                c_in.alignment = center
-                c_in.border = border
-                if is_late:
-                    c_in.font = late_font
-                    c_in.fill = late_fill
-                else:
-                    c_in.font = normal_font
-
-                c_out = ws.cell(row=curr_row, column=col_out, value=out_time_str)
-                c_out.alignment = center
-                c_out.border = border
-                c_out.font = normal_font
+                c_in.style = 'ft_late_c' if is_late else 'ft_norm_c'
+                c_out.style = 'ft_norm_c'
+            elif monthly_status in ('Holiday', 'Weekend'):
+                c_in.style = 'ft_hol_c'
+                c_out.style = 'ft_hol_c'
+            elif monthly_status == 'On Leave':
+                c_in.style = 'ft_leave_c'
+                c_out.style = 'ft_leave_c'
+            elif monthly_status == 'Absent':
+                c_in.style = 'ft_abs_c'
+                c_out.style = 'ft_abs_c'
             else:
-                ws.merge_cells(start_row=curr_row, start_column=col_in, end_row=curr_row, end_column=col_out)
-                c_in = ws.cell(row=curr_row, column=col_in, value=monthly_status)
-                c_in.alignment = center
-                c_in.border = border
-                c_out = ws.cell(row=curr_row, column=col_out)
-                c_out.border = border
+                c_in.style = 'ft_norm_c'
+                c_out.style = 'ft_norm_c'
 
-                if monthly_status in ('Holiday', 'Weekend'):
-                    c_in.fill = holiday_fill
-                    c_in.font = muted_font
-                    c_out.fill = holiday_fill
-                elif monthly_status == 'On Leave':
-                    c_in.fill = leave_fill
-                    c_in.font = leave_font
-                    c_out.fill = leave_fill
-                elif monthly_status == 'Absent':
-                    c_in.fill = absent_fill
-                    c_in.font = absent_font
-                    c_out.fill = absent_fill
-                else:
-                    c_in.font = normal_font
-
-        # Summary values
+        # Summary values (preserve numeric Total Hours; flag incomplete via number_format)
         ot_mins = row.get('total_ot_minutes', 0)
         ot_val = f"{ot_mins // 60}h {ot_mins % 60}m" if ot_mins > 0 else "—"
+        has_incomplete_days = any(
+            c.get('is_incomplete_total') or c.get('is_open_session') or c.get('needs_review') or c.get('history_unavailable')
+            for c in day_calcs.values()
+        )
+        num_hours = round(float(row['total_hours'] or 0.0), 2)
 
         summary_values = [
             row['present'],
@@ -3446,15 +3515,15 @@ def export_monthly_xlsx(request):
             row['on_leave'],
             row['late'],
             row['field_visits'],
-            f"{row['total_hours']}h",
+            num_hours,
             ot_val,
             row.get('att_pct_display') if row.get('att_pct') is None else f"{row['att_pct']}%"
         ]
         for s_idx, val in enumerate(summary_values):
             cell = ws.cell(row=curr_row, column=start_sum_col + s_idx, value=val)
-            cell.alignment = center
-            cell.border = border
-            cell.font = normal_font
+            cell.style = 'ft_norm_c'
+            if s_idx == 5:
+                cell.number_format = '0.00"h (Incomplete)"' if has_incomplete_days else '0.00"h"'
 
         curr_row += 1
 
@@ -3477,6 +3546,14 @@ def export_monthly_xlsx(request):
 
     total_ot_all = sum(r.get('total_ot_minutes', 0) for r in rows)
     total_ot_val = f"{total_ot_all // 60}h {total_ot_all % 60}m" if total_ot_all > 0 else "0h"
+    any_incomplete_rows = any(
+        any(
+            c.get('is_incomplete_total') or c.get('is_open_session') or c.get('needs_review') or c.get('history_unavailable')
+            for c in (r.get('day_calcs') or {}).values()
+        )
+        for r in rows
+    )
+    total_hours_all = round(sum(float(r['total_hours'] or 0.0) for r in rows), 2)
 
     footer_values = [
         data['total_present'],
@@ -3484,7 +3561,7 @@ def export_monthly_xlsx(request):
         data['total_on_leave'],
         data['total_late'],
         data['total_field'],
-        f"{round(sum(r['total_hours'] for r in rows), 1)}h",
+        total_hours_all,
         total_ot_val,
         data.get('avg_att_pct_display') if data.get('avg_att_pct') is None else f"{data['avg_att_pct']}%"
     ]
@@ -3494,6 +3571,8 @@ def export_monthly_xlsx(request):
         cell.alignment = center
         cell.border = border
         cell.fill = footer_fill
+        if s_idx == 5:
+            cell.number_format = '0.00"h (Incomplete)"' if any_incomplete_rows else '0.00"h"'
 
     # Column Widths
     ws.column_dimensions['A'].width = 6
@@ -3501,15 +3580,105 @@ def export_monthly_xlsx(request):
     for d_idx in range(num_days):
         col_in_letter = get_column_letter(3 + (d_idx * 2))
         col_out_letter = get_column_letter(4 + (d_idx * 2))
-        ws.column_dimensions[col_in_letter].width = 8.5
-        ws.column_dimensions[col_out_letter].width = 8.5
+        ws.column_dimensions[col_in_letter].width = 13
+        ws.column_dimensions[col_out_letter].width = 13
 
     for s_idx in range(8):
         col_letter = get_column_letter(start_sum_col + s_idx)
-        ws.column_dimensions[col_letter].width = 12
+        ws.column_dimensions[col_letter].width = 20 if s_idx in (5, 7) else 12
 
     # Freeze Panes at C4 (Row 1-3 and Cols A-B locked)
     ws.freeze_panes = 'C4'
+
+    # Linked "Daily Status" sheet for per-day statuses (Holiday/Leave/Absent/Provenance)
+    ws_status = wb.create_sheet(title="Daily Status")
+    st_total_cols = 3 + num_days + len(summary_headers)
+    ws_status.merge_cells(start_row=1, start_column=1, end_row=1, end_column=st_total_cols)
+    st_title = ws_status.cell(
+        row=1,
+        column=1,
+        value=f"Daily Status Matrix — {date(year, month, 1).strftime('%B %Y')} (Linked by SN & Employee ID to '{ws.title}')",
+    )
+    st_title.font = company_font
+    st_title.alignment = left
+    ws_status.row_dimensions[1].height = 26
+
+    st_headers = ['SN', 'Employee Name + Department', 'Employee ID'] + [d.day for d in all_days] + summary_headers
+    ws_status.row_dimensions[2].height = 22
+    for col_i, h_val in enumerate(st_headers, 1):
+        hc = ws_status.cell(row=2, column=col_i, value=h_val)
+        hc.font = header_font
+        hc.fill = header_fill
+        hc.alignment = left if col_i == 2 else center
+        hc.border = border
+
+    st_row = 3
+    for idx, row in enumerate(rows, 1):
+        emp = row['employee']
+        dept = emp.canonical_department if hasattr(emp, 'canonical_department') else (getattr(emp, 'department', '') or '')
+        if callable(dept):
+            dept = dept()
+        emp_display = f"{emp.full_name} ({dept})" if dept else emp.full_name
+        ws_status.row_dimensions[st_row].height = 20
+
+        for col_i, st_name in enumerate([
+            (idx, 'ft_norm_c'),
+            (emp_display, 'ft_norm_l'),
+            (emp.employee_id or '—', 'ft_norm_c'),
+        ], 1):
+            c = ws_status.cell(row=st_row, column=col_i, value=st_name[0])
+            c.style = st_name[1]
+
+        day_calcs = row.get('day_calcs', {})
+        for d_idx, d in enumerate(all_days):
+            calc = day_calcs.get(d, {})
+            st_val = calc.get('status_display') or calc.get('monthly_status') or '—'
+            sc = ws_status.cell(row=st_row, column=4 + d_idx, value=st_val)
+            st_lower = (calc.get('status') or '').lower()
+            if st_lower == 'holiday':
+                sc.style = 'ft_hol_c'
+            elif st_lower == 'on_leave':
+                sc.style = 'ft_leave_c'
+            elif st_lower == 'absent':
+                sc.style = 'ft_abs_c'
+            elif calc.get('is_late') or calc.get('needs_review') or calc.get('is_missing_checkout'):
+                sc.style = 'ft_late_c'
+            else:
+                sc.style = 'ft_norm_c'
+
+        ot_mins = row.get('total_ot_minutes', 0)
+        ot_val = f"{ot_mins // 60}h {ot_mins % 60}m" if ot_mins > 0 else "—"
+        has_incomplete_days = any(
+            c.get('is_incomplete_total') or c.get('is_open_session') or c.get('needs_review') or c.get('history_unavailable')
+            for c in day_calcs.values()
+        )
+        num_hours = round(float(row['total_hours'] or 0.0), 2)
+        st_summary = [
+            row['present'],
+            row['absent'],
+            row['on_leave'],
+            row['late'],
+            row['field_visits'],
+            num_hours,
+            ot_val,
+            row.get('att_pct_display') if row.get('att_pct') is None else f"{row['att_pct']}%",
+        ]
+        for s_idx, val in enumerate(st_summary):
+            sc = ws_status.cell(row=st_row, column=4 + num_days + s_idx, value=val)
+            sc.style = 'ft_norm_c'
+            if s_idx == 5:
+                sc.number_format = '0.00"h (Incomplete)"' if has_incomplete_days else '0.00"h"'
+
+        st_row += 1
+
+    ws_status.column_dimensions['A'].width = 6
+    ws_status.column_dimensions['B'].width = 28
+    ws_status.column_dimensions['C'].width = 14
+    for d_idx in range(num_days):
+        ws_status.column_dimensions[get_column_letter(4 + d_idx)].width = 18
+    for s_idx in range(len(summary_headers)):
+        ws_status.column_dimensions[get_column_letter(4 + num_days + s_idx)].width = 20 if s_idx in (5, 7) else 12
+    ws_status.freeze_panes = 'D3'
 
     filename = f"attendance_{month_name}.xlsx"
     response = HttpResponse(
@@ -3521,6 +3690,13 @@ def export_monthly_xlsx(request):
 
 @admin_required
 def export_monthly_csv(request):
+    with _bounded_heavy_export() as admitted:
+        if not admitted:
+            return _export_busy_response()
+        return _export_monthly_csv_impl(request)
+
+
+def _export_monthly_csv_impl(request):
     from datetime import date
     from apps.attendance.reporting_service import format_bd_time_12h
     data = get_monthly_grid_data(request)
@@ -3540,7 +3716,7 @@ def export_monthly_csv(request):
 
     headers = ['SN', 'Employee Name + Department']
     for d in all_days:
-        headers.extend([f"Day {d.day} In", f"Day {d.day} Out"])
+        headers.extend([f"Day {d.day} In", f"Day {d.day} Out", f"Day {d.day} Status"])
     headers.extend([
         'Present', 'Absent', 'On Leave', 'Late', 'Field Visits', 'Total Hours', 'Overtime', 'Attendance %'
     ])
@@ -3558,18 +3734,14 @@ def export_monthly_csv(request):
         for d in all_days:
             calc = day_calcs.get(d, {})
             is_present = calc.get('is_present', False)
-            monthly_status = calc.get('monthly_status', '—')
+            status_val = calc.get('status_display') or calc.get('monthly_status', '—')
 
             if is_present:
-                in_t = calc.get('check_in_time_str')
-                out_t = '' if calc.get('is_open_session') else calc.get('check_out_time_str')
-                if not in_t and calc.get('check_in'):
-                    in_t = format_bd_time_12h(calc['check_in'].check_in_time)
-                if not out_t and not calc.get('is_open_session') and calc.get('check_in_sessions') and calc.get('check_out_time'):
-                    out_t = format_bd_time_12h(calc['check_out_time'])
-                daily_vals.extend([in_t or 'Present', out_t or '—'])
+                in_t = calc.get('check_in_time_str') if calc.get('check_in_time') else '—'
+                out_t = '—' if (calc.get('is_open_session') or not calc.get('check_out_time')) else (calc.get('check_out_time_str') or '—')
+                daily_vals.extend([in_t or '—', out_t or '—', status_val])
             else:
-                daily_vals.extend([monthly_status, monthly_status])
+                daily_vals.extend(['—', '—', status_val])
 
         ot_mins = row.get('total_ot_minutes', 0)
         ot_val = f"{ot_mins // 60}h {ot_mins % 60}m" if ot_mins > 0 else "0h"
@@ -3595,7 +3767,7 @@ def export_monthly_csv(request):
     footer_row = [
         '',
         'Monthly Totals',
-        *['' for _ in range(len(all_days) * 2)],
+        *['' for _ in range(len(all_days) * 3)],
         data['total_present'],
         data['total_absent'],
         data['total_on_leave'],
@@ -3612,6 +3784,13 @@ def export_monthly_csv(request):
 
 @admin_required
 def export_monthly_pdf(request):
+    with _bounded_heavy_export() as admitted:
+        if not admitted:
+            return _export_busy_response()
+        return _export_monthly_pdf_impl(request)
+
+
+def _export_monthly_pdf_impl(request):
     validated, err_resp = _validate_export_params(request)
     if err_resp is not None:
         return err_resp

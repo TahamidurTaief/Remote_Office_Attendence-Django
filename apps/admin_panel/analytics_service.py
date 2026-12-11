@@ -7,6 +7,7 @@ from django.utils import timezone
 from apps.attendance.models import Attendance, AttendancePolicy
 from apps.attendance.reporting_service import (
     OptimizedSchedule,
+    _build_coverage_map,
     build_checkout_provenance_map,
     build_employment_eligibility_map,
     calculate_employee_day,
@@ -237,6 +238,7 @@ def _compute_period_metrics(
     include_breakdowns=True,
     eligibility_map=None,
     checkout_provenance_map=None,
+    coverage_map=None,
 ):
     """
     Computes authoritative employee-day metrics over [start_date, end_date].
@@ -350,6 +352,7 @@ def _compute_period_metrics(
                 today=today,
                 eligibility=eligibility_map.get(eid) if eligibility_map else None,
                 checkout_provenance_map=checkout_provenance_map,
+                coverage=coverage_map.get((eid, d)) if coverage_map else None,
             )
 
             status = day_calc["status"]
@@ -809,6 +812,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
 
     checkout_provenance_map = build_checkout_provenance_map(auto_closed_lites) if auto_closed_lites else {}
     eligibility_map = build_employment_eligibility_map(employees)
+    coverage_map = _build_coverage_map(emp_ids, dr["prev_start_date"], dr["end_date"])
     holiday_cache = {}
     curr_metrics = _compute_period_metrics(
         employees,
@@ -825,6 +829,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         include_breakdowns=True,
         eligibility_map=eligibility_map,
         checkout_provenance_map=checkout_provenance_map,
+        coverage_map=coverage_map,
     )
 
     prev_metrics = _compute_period_metrics(
@@ -842,6 +847,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         include_breakdowns=False,
         eligibility_map=eligibility_map,
         checkout_provenance_map=checkout_provenance_map,
+        coverage_map=coverage_map,
     )
 
     # Previous period comparison (never fabricate when either denominator is 0)

@@ -35,37 +35,92 @@
 
             <!-- Address -->
             <div>
-                <label for="{{ form.address.id_for_label }}" class="ft-label">Address</label>
+                <label for="{{ form.address.id_for_label }}" class="ft-label">Street Address</label>
                 {{ form.address }}
+                <p class="ft-help-text mt-1">Street address text is kept separate from GPS coordinates and does not automatically update latitude/longitude.</p>
                 {% if form.address.errors %}<p class="ft-error-text">{{ form.address.errors.0 }}</p>{% endif %}
             </div>
 
-            <!-- Lat / Long -->
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label for="{{ form.latitude.id_for_label }}" class="ft-label">Latitude</label>
-                    {{ form.latitude }}
-                    {% if form.latitude.errors %}<p class="ft-error-text">{{ form.latitude.errors.0 }}</p>{% endif %}
+            <!-- Office Location & Attendance Radius -->
+            <div class="rounded-xl p-4 border space-y-3" style="border-color:var(--border); background:var(--surface-muted, rgba(148,163,184,0.06))">
+                <div class="flex flex-wrap items-start justify-between gap-2">
+                    <div>
+                        <h2 class="text-[13px] font-semibold" style="color:var(--text)">Office Location &amp; Attendance Radius</h2>
+                        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">
+                            Coordinates identify the physical office for attendance proximity. Radius is measured in meters and controls existing geofence enforcement.
+                        </p>
+                    </div>
+                    {% if saved_maps_url %}
+                    <a id="saved-maps-link" href="{{ saved_maps_url }}" target="_blank" rel="noopener noreferrer"
+                       class="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline">
+                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        Open location in Maps
+                    </a>
+                    {% else %}
+                    <a id="saved-maps-link" href="#" target="_blank" rel="noopener noreferrer"
+                       class="hidden inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-600 hover:underline">
+                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                        Open location in Maps
+                    </a>
+                    {% endif %}
                 </div>
-                <div>
-                    <label for="{{ form.longitude.id_for_label }}" class="ft-label">Longitude</label>
-                    {{ form.longitude }}
-                    {% if form.longitude.errors %}<p class="ft-error-text">{{ form.longitude.errors.0 }}</p>{% endif %}
-                </div>
-            </div>
 
-            <!-- Radius / WiFi IP -->
-            <div class="grid grid-cols-2 gap-4">
-                <div>
-                    <label for="{{ form.radius_meters.id_for_label }}" class="ft-label">Radius (meters)</label>
-                    {{ form.radius_meters }}
-                    {% if form.radius_meters.errors %}<p class="ft-error-text">{{ form.radius_meters.errors.0 }}</p>{% endif %}
+                {% if object %}
+                <div class="text-[11px] px-2.5 py-1.5 rounded-lg border" style="border-color:var(--border); color:var(--text-secondary)">
+                    Saved coordinates:
+                    {% if is_location_configured %}
+                        <span class="font-mono font-semibold">{{ object.latitude }}, {{ object.longitude }}</span> ({{ object.radius_meters }} m)
+                    {% else %}
+                        <span class="font-semibold text-amber-600">Unconfigured or invalid — please enter valid office coordinates and save.</span>
+                    {% endif %}
                 </div>
-                <div>
-                    <label for="{{ form.wifi_ip.id_for_label }}" class="ft-label">WiFi IP (Optional)</label>
-                    {{ form.wifi_ip }}
-                    {% if form.wifi_ip.errors %}<p class="ft-error-text">{{ form.wifi_ip.errors.0 }}</p>{% endif %}
+                {% endif %}
+
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <button type="button" id="btn-use-current-location"
+                            class="ft-btn ft-btn-secondary ft-btn-sm inline-flex items-center gap-1.5 text-xs">
+                        <i data-lucide="crosshair" class="w-3.5 h-3.5"></i>
+                        Use my current location
+                    </button>
+                    <span class="text-[11px]" style="color:var(--text-muted)">
+                        Use only when physically at this office. Acquired coordinates require your review and Save Branch.
+                    </span>
                 </div>
+
+                <div id="admin-gps-feedback" class="hidden text-[11px] rounded-lg px-3 py-2 border" role="status" aria-live="polite"></div>
+
+                <!-- Lat / Long -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="{{ form.latitude.id_for_label }}" class="ft-label">Latitude (degrees, -90 to 90)</label>
+                        {{ form.latitude }}
+                        <p class="ft-help-text mt-1">Example: 23.750510</p>
+                        {% if form.latitude.errors %}<p class="ft-error-text">{{ form.latitude.errors.0 }}</p>{% endif %}
+                    </div>
+                    <div>
+                        <label for="{{ form.longitude.id_for_label }}" class="ft-label">Longitude (degrees, -180 to 180)</label>
+                        {{ form.longitude }}
+                        <p class="ft-help-text mt-1">Example: 90.387060</p>
+                        {% if form.longitude.errors %}<p class="ft-error-text">{{ form.longitude.errors.0 }}</p>{% endif %}
+                    </div>
+                </div>
+
+                <!-- Radius / WiFi IP -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                        <label for="{{ form.radius_meters.id_for_label }}" class="ft-label">Attendance Radius (meters)</label>
+                        {{ form.radius_meters }}
+                        <p class="ft-help-text mt-1">Positive whole number in meters (e.g. 100 or 200).</p>
+                        {% if form.radius_meters.errors %}<p class="ft-error-text">{{ form.radius_meters.errors.0 }}</p>{% endif %}
+                    </div>
+                    <div>
+                        <label for="{{ form.wifi_ip.id_for_label }}" class="ft-label">WiFi IP (Optional)</label>
+                        {{ form.wifi_ip }}
+                        {% if form.wifi_ip.errors %}<p class="ft-error-text">{{ form.wifi_ip.errors.0 }}</p>{% endif %}
+                    </div>
+                </div>
+
+                <div id="coord-suspicious-warning" class="hidden text-[11px] rounded-lg px-3 py-2 border border-amber-300 bg-amber-50 text-amber-800" role="alert"></div>
             </div>
 
             <!-- Is Active -->
@@ -85,4 +140,127 @@
     </c-card>
 
 </div>
+
+<script>
+(function () {
+  const latInput = document.getElementById('{{ form.latitude.id_for_label }}');
+  const lngInput = document.getElementById('{{ form.longitude.id_for_label }}');
+  const radiusInput = document.getElementById('{{ form.radius_meters.id_for_label }}');
+  const btn = document.getElementById('btn-use-current-location');
+  const feedbackEl = document.getElementById('admin-gps-feedback');
+  const mapsLink = document.getElementById('saved-maps-link');
+  const warnEl = document.getElementById('coord-suspicious-warning');
+  let acquiring = false;
+
+  function showFeedback(message, tone) {
+    if (!feedbackEl) return;
+    feedbackEl.classList.remove('hidden', 'border-red-300', 'bg-red-50', 'text-red-700', 'border-amber-300', 'bg-amber-50', 'text-amber-800', 'border-emerald-300', 'bg-emerald-50', 'text-emerald-800');
+    if (tone === 'error') {
+      feedbackEl.classList.add('border-red-300', 'bg-red-50', 'text-red-700');
+    } else if (tone === 'warn') {
+      feedbackEl.classList.add('border-amber-300', 'bg-amber-50', 'text-amber-800');
+    } else {
+      feedbackEl.classList.add('border-emerald-300', 'bg-emerald-50', 'text-emerald-800');
+    }
+    feedbackEl.textContent = message;
+  }
+
+  function refreshPreviewAndWarnings() {
+    if (!latInput || !lngInput) return;
+    const rawLat = latInput.value.trim();
+    const rawLng = lngInput.value.trim();
+    const lat = Number(rawLat);
+    const lng = Number(rawLng);
+    const valid = rawLat !== '' && rawLng !== '' && Number.isFinite(lat) && Number.isFinite(lng) &&
+                  lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180 && !(lat === 0 && lng === 0);
+
+    if (mapsLink) {
+      if (valid) {
+        mapsLink.href = `https://www.google.com/maps?q=${lat.toFixed(6)},${lng.toFixed(6)}`;
+        mapsLink.classList.remove('hidden');
+      } else {
+        mapsLink.href = '#';
+        mapsLink.classList.add('hidden');
+      }
+    }
+
+    if (warnEl) {
+      const warnings = [];
+      if (valid && (lat < 20.0 || lat > 27.0 || lng < 88.0 || lng > 93.0)) {
+        warnings.push('Coordinates are outside Bangladesh—please verify on Maps before saving if this office is in Bangladesh.');
+      }
+      const r = radiusInput ? Number(radiusInput.value) : NaN;
+      if (Number.isFinite(r) && r > 5000) {
+        warnings.push(`Radius (${r} m) is unusually large (> 5000 m). Verify before saving.`);
+      }
+      if (warnings.length > 0) {
+        warnEl.textContent = warnings.join(' ');
+        warnEl.classList.remove('hidden');
+      } else {
+        warnEl.classList.add('hidden');
+      }
+    }
+  }
+
+  if (latInput) latInput.addEventListener('input', refreshPreviewAndWarnings);
+  if (lngInput) lngInput.addEventListener('input', refreshPreviewAndWarnings);
+  if (radiusInput) radiusInput.addEventListener('input', refreshPreviewAndWarnings);
+  refreshPreviewAndWarnings();
+
+  if (btn) {
+    btn.addEventListener('click', function () {
+      if (acquiring) return;
+      if (!window.isSecureContext) {
+        showFeedback('Location acquisition requires HTTPS (secure context). Enter coordinates manually.', 'error');
+        return;
+      }
+      if (!navigator.geolocation) {
+        showFeedback('Geolocation is not supported by this browser. Enter coordinates manually.', 'error');
+        return;
+      }
+      acquiring = true;
+      btn.disabled = true;
+      showFeedback('Requesting current GPS coordinates…', 'warn');
+
+      navigator.geolocation.getCurrentPosition(
+        function (pos) {
+          acquiring = false;
+          btn.disabled = false;
+          if (!pos || !pos.coords || !Number.isFinite(pos.coords.latitude) || !Number.isFinite(pos.coords.longitude)) {
+            showFeedback('GPS returned invalid coordinates. Please enter coordinates manually.', 'error');
+            return;
+          }
+          const lat = pos.coords.latitude;
+          const lng = pos.coords.longitude;
+          const acc = Number.isFinite(pos.coords.accuracy) ? Math.round(pos.coords.accuracy) : null;
+          if (latInput) latInput.value = lat.toFixed(6);
+          if (lngInput) lngInput.value = lng.toFixed(6);
+          refreshPreviewAndWarnings();
+          if (acc !== null && acc > 100) {
+            showFeedback(`Candidate coordinates populated (low GPS accuracy: ±${acc} m). Review on Maps before clicking Save Branch.`, 'warn');
+          } else if (acc !== null) {
+            showFeedback(`Candidate coordinates populated (accuracy: ±${acc} m). Review and click Save Branch to apply.`, 'success');
+          } else {
+            showFeedback('Candidate coordinates populated (accuracy unavailable). Review and click Save Branch to apply.', 'warn');
+          }
+        },
+        function (err) {
+          acquiring = false;
+          btn.disabled = false;
+          if (err && err.code === 1) {
+            showFeedback('Location permission denied. Allow browser location access or enter coordinates manually.', 'error');
+          } else if (err && err.code === 2) {
+            showFeedback('GPS position unavailable. Check device location services or enter coordinates manually.', 'error');
+          } else if (err && err.code === 3) {
+            showFeedback('Location request timed out. Retry or enter coordinates manually.', 'error');
+          } else {
+            showFeedback('Unable to acquire location. Enter coordinates manually.', 'error');
+          }
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+  }
+})();
+</script>
 </c-app-shell>

@@ -754,19 +754,19 @@ class SyncApiView(View):
                         if action == 'check_in':
                             AttendanceTransactionService.check_in(
                                 request.user, data, photo=photo_file, validate_photo=True,
-                                allow_missing_accuracy=is_legacy_queued,
+                                allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                             )
 
                         elif action == 'check_out':
                             AttendanceTransactionService.check_out(
                                 request.user, data, photo=photo_file, validate_photo=True,
-                                allow_missing_accuracy=is_legacy_queued,
+                                allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                             )
 
                         elif action == 'field_visit':
                             AttendanceTransactionService.field_visit(
                                 request.user, data, photo=photo_file, validate_photo=True,
-                                allow_missing_accuracy=is_legacy_queued,
+                                allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                             )
                             
                         else:

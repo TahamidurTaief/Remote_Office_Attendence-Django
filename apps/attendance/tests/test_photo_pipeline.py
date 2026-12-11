@@ -173,3 +173,117 @@ class PhotoPipelineServerValidationTests(TestCase):
 
         att = Attendance.objects.get(sync_uuid=sync_uuid)
         self.assertTrue(att.photo)
+
+    def _count_saved_photos(self):
+        import os
+        total = 0
+        for _, _, files in os.walk(self._temp_media.name):
+            total += len(files)
+        return total
+
+    def test_stale_office_config_409_no_leak_and_retry_succeeds(self):
+        """409 stale office config must not leak a pre-transcoded photo; retry with refreshed config persists evidence once."""
+        before_count = self._count_saved_photos()
+        photo = make_test_image(1280, 960, 'JPEG', color='purple')
+        sync_uuid = str(uuid.uuid4())
+        stale_data = {
+            'latitude': 23.8103,
+            'longitude': 90.4125,
+            'accuracy': 10,
+            'sync_uuid': sync_uuid,
+            'expected_branch_id': self.branch.id + 999,
+        }
+        with self.assertRaises(AttendanceTransactionError) as ctx:
+            AttendanceTransactionService.check_in(self.user, stale_data, photo=photo, validate_photo=True)
+        self.assertEqual(ctx.exception.status_code, 409)
+        self.assertEqual(self._count_saved_photos(), before_count)
+
+        # Retry with refreshed office config returned by 409 payload and same sync_uuid
+        office_cfg = ctx.exception.payload['office_config']
+        photo.seek(0)
+        fresh_data = {
+            'latitude': 23.8103,
+            'longitude': 90.4125,
+            'accuracy': 10,
+            'sync_uuid': sync_uuid,
+            'expected_branch_id': office_cfg['branch_id'],
+            'expected_office_lat': office_cfg['latitude'],
+            'expected_office_lng': office_cfg['longitude'],
+            'expected_office_radius': office_cfg['radius_meters'],
+        }
+        res = AttendanceTransactionService.check_in(self.user, fresh_data, photo=photo, validate_photo=True)
+        self.assertTrue(res['success'])
+        self.assertEqual(self._count_saved_photos(), before_count + 1)
+        att = Attendance.objects.get(sync_uuid=sync_uuid)
+        with Image.open(att.photo.path) as saved_img:
+            self.assertEqual(saved_img.format, 'WEBP')
+
+    def test_rollback_after_photo_save_cleans_up_file(self):
+        """If DB persistence fails after photo_storage.save(), the saved WebP file must be deleted."""
+        from unittest.mock import patch
+        from apps.attendance.models import AttendanceLocation
+
+        before_count = self._count_saved_photos()
+        photo = make_test_image(800, 600, 'JPEG', color='orange')
+        sync_uuid = str(uuid.uuid4())
+        data = {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': sync_uuid}
+
+        orig_create = AttendanceLocation.objects.create
+        def fail_on_loc(*args, **kwargs):
+            raise RuntimeError("simulated DB failure")
+
+        with patch.object(AttendanceLocation.objects, 'create', side_effect=fail_on_loc):
+            with self.assertRaises(RuntimeError):
+                AttendanceTransactionService.check_in(self.user, data, photo=photo, validate_photo=True)
+
+        self.assertEqual(self._count_saved_photos(), before_count)
+        self.assertFalse(Attendance.objects.filter(sync_uuid=sync_uuid).exists())
+
+    def test_duplicate_sync_uuid_retry_does_not_write_extra_photo(self):
+        """Retrying check-in with an already-committed sync_uuid is idempotent and writes no extra file."""
+        before_count = self._count_saved_photos()
+        photo1 = make_test_image(640, 480, 'JPEG', color='teal')
+        photo2 = make_test_image(640, 480, 'JPEG', color='yellow')
+        sync_uuid = str(uuid.uuid4())
+        data = {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': sync_uuid}
+
+        res1 = AttendanceTransactionService.check_in(self.user, data, photo=photo1, validate_photo=True)
+        res2 = AttendanceTransactionService.check_in(self.user, data, photo=photo2, validate_photo=True)
+        self.assertEqual(res1['session_id'], res2['session_id'])
+        self.assertEqual(self._count_saved_photos(), before_count + 1)
+
+    def test_validation_failure_does_not_write_photo(self):
+        """Corrupt or invalid-MIME uploads fail validation with 0 files written."""
+        before_count = self._count_saved_photos()
+        bad = SimpleUploadedFile('bad.jpg', b'not-an-image', content_type='image/jpeg')
+        with self.assertRaises(AttendanceTransactionError) as ctx:
+            AttendanceTransactionService.check_in(
+                self.user,
+                {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': str(uuid.uuid4())},
+                photo=bad,
+                validate_photo=True,
+            )
+        self.assertEqual(ctx.exception.status_code, 400)
+        self.assertEqual(self._count_saved_photos(), before_count)
+
+    def test_exif_orientation_preserved_and_downscaled(self):
+        """EXIF Orientation=6 (90 deg CW) on 1600x900 JPEG produces portrait 720x1280 WEBP."""
+        img = Image.new('RGB', (1600, 900), color='navy')
+        exif = img.getexif()
+        exif[274] = 6  # Orientation: Rotate 90 CW
+        buf = io.BytesIO()
+        img.save(buf, format='JPEG', exif=exif.tobytes())
+        photo = SimpleUploadedFile('exif_rot.jpg', buf.getvalue(), content_type='image/jpeg')
+
+        sync_uuid = str(uuid.uuid4())
+        res = AttendanceTransactionService.check_in(
+            self.user,
+            {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': sync_uuid},
+            photo=photo,
+            validate_photo=True,
+        )
+        self.assertTrue(res['success'])
+        att = Attendance.objects.get(sync_uuid=sync_uuid)
+        with Image.open(att.photo.path) as saved_img:
+            self.assertEqual(saved_img.format, 'WEBP')
+            self.assertEqual(saved_img.size, (720, 1280))

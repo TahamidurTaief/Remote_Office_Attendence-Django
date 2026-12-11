@@ -1,16 +1,30 @@
 import datetime
+from django.conf import settings
 from django.utils import timezone
+
+DEFAULT_MAX_FUTURE_SKEW_SECONDS = 300
+
 
 class ClientTimeValidationError(ValueError):
     """Raised when a supplied client_event_time is malformed, in the future, or outside the offline window."""
 
 
-def validate_client_time(client_time_str, max_age_seconds=259200):
+def get_max_future_skew_seconds():
+    """Return configured forward clock-skew tolerance in seconds (non-negative)."""
+    raw = getattr(settings, 'ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', DEFAULT_MAX_FUTURE_SKEW_SECONDS)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return DEFAULT_MAX_FUTURE_SKEW_SECONDS
+
+
+def validate_client_time(client_time_str, max_age_seconds=259200, max_future_skew_seconds=None):
     """
-    Validates an optional ISO8601 client_event_time string:
-    - Absent / blank (None or empty string) -> returns None (live server-time fallback).
-    - Supplied but malformed, in the future (dt > now), or older than max_age_seconds (default 72h)
-      -> raises ClientTimeValidationError.
+    Validates an optional ISO8601 client_event_time string and normalizes it to aware UTC:
+    - Absent / blank (None or empty string) -> returns None.
+    - Supplied but malformed, ahead of server UTC by more than max_future_skew_seconds (default 300s),
+      or older than max_age_seconds (default 72h) -> raises ClientTimeValidationError.
+    - Returns the raw validated aware-UTC datetime so original client evidence is preserved.
     """
     if client_time_str is None:
         return None
@@ -30,9 +44,15 @@ def validate_client_time(client_time_str, max_age_seconds=259200):
 
     if timezone.is_naive(dt):
         dt = timezone.make_aware(dt, timezone.get_current_timezone())
+    dt = dt.astimezone(datetime.timezone.utc)
 
     now = timezone.now()
-    if dt > now:
+    if max_future_skew_seconds is None:
+        skew_seconds = get_max_future_skew_seconds()
+    else:
+        skew_seconds = max(0, int(max_future_skew_seconds))
+
+    if dt > now + datetime.timedelta(seconds=skew_seconds):
         raise ClientTimeValidationError('client_event_time cannot be in the future.')
 
     if (now - dt).total_seconds() > max_age_seconds:

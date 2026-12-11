@@ -226,36 +226,36 @@ class AttendancePDFExportTests(TestCase):
         self.assertEqual(xlsx_headers, expected_headers)
 
         # 2. Verify Emp 1: Normal session
-        # In: 09:14:22, Out: 18:05:40, Hours: 8.85h
-        self.assertIn("09:14:22", pdf_text)
-        self.assertIn("18:05:40", pdf_text)
+        # In: 09:14:22 AM, Out: 06:05:40 PM, Hours: 8.85h
+        self.assertIn("09:14:22 AM", pdf_text)
+        self.assertIn("06:05:40 PM", pdf_text)
         self.assertIn("8.85h", pdf_text)
 
         # Find Emp1 in XLSX
         emp1_row = next(r for r in range(5, ws.max_row + 1) if ws.cell(row=r, column=3).value == 'EMP-101')
-        self.assertEqual(ws.cell(row=emp1_row, column=5).value, "09:14:22")
-        self.assertEqual(ws.cell(row=emp1_row, column=6).value, "18:05:40")
+        self.assertEqual(ws.cell(row=emp1_row, column=5).value, "09:14:22 AM")
+        self.assertEqual(ws.cell(row=emp1_row, column=6).value, "06:05:40 PM")
         self.assertEqual(ws.cell(row=emp1_row, column=7).value, "8.85h")
 
         # 3. Verify Emp 2: Multi-session earliest arrival and latest departure
-        # Session 1 in: 08:55:10, Session 2 out: 19:15:30, Total hours: 4.08 + 5.25 = 9.33h
-        self.assertIn("08:55:10", pdf_text)
-        self.assertIn("19:15:30", pdf_text)
+        # Session 1 in: 08:55:10 AM, Session 2 out: 07:15:30 PM, Total hours: 4.08 + 5.25 = 9.33h
+        self.assertIn("08:55:10 AM", pdf_text)
+        self.assertIn("07:15:30 PM", pdf_text)
         self.assertIn("9.33h", pdf_text)
 
         emp2_row = next(r for r in range(5, ws.max_row + 1) if ws.cell(row=r, column=3).value == 'EMP-102')
-        self.assertEqual(ws.cell(row=emp2_row, column=5).value, "08:55:10")
-        self.assertEqual(ws.cell(row=emp2_row, column=6).value, "19:15:30")
+        self.assertEqual(ws.cell(row=emp2_row, column=5).value, "08:55:10 AM")
+        self.assertEqual(ws.cell(row=emp2_row, column=6).value, "07:15:30 PM")
         self.assertEqual(ws.cell(row=emp2_row, column=7).value, "9.33h")
         self.assertIn("2 Sessions", ws.cell(row=emp2_row, column=8).value)
 
         # 4. Verify Emp 3: Missing Checkout (final office checkout stays empty '—')
-        # In: 09:25:15, Out: —, Status: Late (Missing Checkout)
-        self.assertIn("09:25:15", pdf_text)
+        # In: 09:25:15 AM, Out: —, Status: Late (Missing Checkout)
+        self.assertIn("09:25:15 AM", pdf_text)
         self.assertIn("Missing Checkout", " ".join(pdf_text.split()))
 
         emp3_row = next(r for r in range(5, ws.max_row + 1) if ws.cell(row=r, column=3).value == 'EMP-103')
-        self.assertEqual(ws.cell(row=emp3_row, column=5).value, "09:25:15")
+        self.assertEqual(ws.cell(row=emp3_row, column=5).value, "09:25:15 AM")
         self.assertEqual(ws.cell(row=emp3_row, column=6).value, "—")
         self.assertIn("Missing Checkout", ws.cell(row=emp3_row, column=9).value)
 

@@ -256,6 +256,11 @@ SHORT_DATE_FORMAT = 'd/m/Y'
 DATETIME_FORMAT = 'd/m/Y g:i A'
 SHORT_DATETIME_FORMAT = 'd/m/Y g:i A'
 
+# Maximum tolerated forward client clock skew for attendance timestamps (seconds).
+ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS = int(
+    os.environ.get('ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', '300')
+)
+
 APPEND_SLASH = True
 
 

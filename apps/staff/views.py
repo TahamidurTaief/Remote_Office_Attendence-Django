@@ -228,9 +228,11 @@ def check_in_page(request):
     from apps.notifications.models import Notification
     unread_notifications = Notification.objects.filter(recipient=request.user, is_read=False).count()
 
+    from apps.branches.utils import resolve_employee_office, serialize_office_config
+    office = resolve_employee_office(employee)
+    branch = office.get('branch')
     shift_info = "09:00 AM – 06:00 PM"
     grace_period = 15
-    branch = getattr(employee, 'branch', None)
     if branch and hasattr(branch, 'schedule'):
         sched = branch.schedule
         shift_info = f"{sched.office_start_time.strftime('%I:%M %p')} – {sched.office_end_time.strftime('%I:%M %p')}"
@@ -248,6 +250,7 @@ def check_in_page(request):
         'today': today,
         'now': timezone.localtime(),
         'branch': branch,
+        'office_config': serialize_office_config(office),
     })
 
 

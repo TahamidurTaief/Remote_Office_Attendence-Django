@@ -81,7 +81,9 @@ def check_role(user):
 
 def get_attendance_policy(employee):
     from apps.attendance.models import AttendancePolicy
-    branch = getattr(employee, 'branch', None)
+    from apps.branches.utils import resolve_employee_office
+    office = resolve_employee_office(employee)
+    branch = office.get('branch')
     if branch:
         policy = AttendancePolicy.objects.filter(branch=branch).first()
         if policy:
@@ -140,10 +142,13 @@ def check_in(request):
         photo = request.FILES.get('photo')
 
         from apps.attendance.transaction_service import AttendanceTransactionService, AttendanceTransactionError
-        result = AttendanceTransactionService.check_in(request.user, data, photo)
+        result = AttendanceTransactionService.check_in(request.user, data, photo, offline_queued=False)
         return JsonResponse(result)
     except AttendanceTransactionError as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=e.status_code)
+        resp = {'success': False, 'error': str(e)}
+        if getattr(e, 'payload', None):
+            resp.update(e.payload)
+        return JsonResponse(resp, status=e.status_code)
     except Exception:
         logger.exception("Unexpected error during check_in for user %s", getattr(request.user, 'id', None))
         return JsonResponse({'success': False, 'error': 'An internal error occurred.'}, status=500)
@@ -168,10 +173,13 @@ def check_out(request):
         photo = request.FILES.get('photo')
 
         from apps.attendance.transaction_service import AttendanceTransactionService, AttendanceTransactionError
-        result = AttendanceTransactionService.check_out(request.user, data, photo)
+        result = AttendanceTransactionService.check_out(request.user, data, photo, offline_queued=False)
         return JsonResponse(result)
     except AttendanceTransactionError as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=e.status_code)
+        resp = {'success': False, 'error': str(e)}
+        if getattr(e, 'payload', None):
+            resp.update(e.payload)
+        return JsonResponse(resp, status=e.status_code)
     except Exception:
         logger.exception("Unexpected error during check_out for user %s", getattr(request.user, 'id', None))
         return JsonResponse({'success': False, 'error': 'An internal error occurred.'}, status=500)
@@ -249,7 +257,9 @@ def attendance_status(request):
             })
 
         tracking_interval = getattr(employee, 'tracking_interval', 0) if employee else 0
-        branch = getattr(employee, 'branch', None) if employee else None
+        from apps.branches.utils import resolve_employee_office, serialize_office_config
+        office = resolve_employee_office(employee) if employee else resolve_employee_office(None)
+        branch = office.get('branch')
 
         if is_html_request:
             from django.shortcuts import render
@@ -576,10 +586,15 @@ def field_visit_submit(request):
 
         photo = request.FILES.get('photo')
         from apps.attendance.transaction_service import AttendanceTransactionService, AttendanceTransactionError
-        res = AttendanceTransactionService.field_visit(request.user, data, photo=photo, validate_photo=True)
+        res = AttendanceTransactionService.field_visit(
+            request.user, data, photo=photo, validate_photo=True, offline_queued=False,
+        )
         return JsonResponse(res)
     except AttendanceTransactionError as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=e.status_code)
+        resp = {'success': False, 'error': str(e)}
+        if getattr(e, 'payload', None):
+            resp.update(e.payload)
+        return JsonResponse(resp, status=e.status_code)
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=500)
 
@@ -1168,7 +1183,7 @@ def bulk_sync(request):
                 if action_type == 'check_in':
                     res = AttendanceTransactionService.check_in(
                         request.user, payload, photo=photo_file, validate_photo=True,
-                        allow_missing_accuracy=is_legacy_queued,
+                        allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                     )
                     synced_count += 1
                     if item_uuid:
@@ -1180,7 +1195,7 @@ def bulk_sync(request):
                 elif action_type == 'check_out':
                     res = AttendanceTransactionService.check_out(
                         request.user, payload, photo=photo_file, validate_photo=True,
-                        allow_missing_accuracy=is_legacy_queued,
+                        allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                     )
                     synced_count += 1
                     if item_uuid:
@@ -1192,7 +1207,7 @@ def bulk_sync(request):
                 elif action_type == 'field_visit':
                     res = AttendanceTransactionService.field_visit(
                         request.user, payload, photo=photo_file, validate_photo=True,
-                        allow_missing_accuracy=is_legacy_queued,
+                        allow_missing_accuracy=is_legacy_queued, offline_queued=True,
                     )
                     synced_count += 1
                     if item_uuid:

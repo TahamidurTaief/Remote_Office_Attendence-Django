@@ -195,7 +195,7 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             csv_resp = ExportReportCSVView.as_view()(req)
             self.assertEqual(csv_resp.status_code, 200)
             rows = list(csv.reader(io.StringIO(csv_resp.content.decode("utf-8-sig"))))
-            self.assertEqual(rows[1][5], "")  # Check-out column empty
+            self.assertEqual(rows[1][5], "—")  # Check-out column empty ('—')
 
             # Excel & PDF export consistency
             req_xl = self.factory.get(f"/admin-panel/reports/export/excel/?date={yesterday.isoformat()}&employee={self.staff_emp.id}")
@@ -700,17 +700,17 @@ class OfflineTimestampValidationTests(TestCase):
             self.assertIsNone(att.client_event_time)
 
     def test_2_72h_stale_and_future_boundaries(self):
-        """Exactly 72h old succeeds; 72h+1s old or 1s in future fails with zero writes."""
+        """Exactly 72h old succeeds; 72h+1s old or >300s in future fails with zero writes."""
         from apps.attendance.models import AttendanceLocation
 
         frozen_now = datetime(2026, 11, 27, 16, 50, 0, tzinfo=ZoneInfo("UTC"))
         exact_72h = frozen_now - timedelta(hours=72)
         stale_72h_1s = frozen_now - timedelta(hours=72, seconds=1)
-        future_1s = frozen_now + timedelta(seconds=1)
+        future_excessive = frozen_now + timedelta(seconds=301)
 
         with patch("django.utils.timezone.now", return_value=frozen_now), \
              patch("apps.attendance.transaction_service.notify_admins"):
-            for bad_dt in (stale_72h_1s, future_1s):
+            for bad_dt in (stale_72h_1s, future_excessive):
                 with self.assertRaises(AttendanceTransactionError) as cm:
                     AttendanceTransactionService.check_in(
                         self.user,

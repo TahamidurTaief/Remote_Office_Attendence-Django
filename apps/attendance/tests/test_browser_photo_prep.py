@@ -231,6 +231,8 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
 
                 // 3. Set GPS ready
                 isGpsReady = true;
+                locationCapturedAt = new Date().toISOString();
+                if (typeof checkEligibility === 'function') checkEligibility();
                 document.getElementById('id_latitude').value = '23.8103';
                 document.getElementById('id_longitude').value = '90.4125';
                 document.getElementById('id_accuracy').value = '12';
@@ -305,6 +307,8 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
                 await handlePhotoSelect({ files: [file] });
 
                 isGpsReady = true;
+                locationCapturedAt = new Date().toISOString();
+                if (typeof checkEligibility === 'function') checkEligibility();
                 document.getElementById('id_latitude').value = '23.8103';
                 document.getElementById('id_longitude').value = '90.4125';
                 document.getElementById('id_accuracy').value = '15';
@@ -444,6 +448,8 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
                 await handlePhotoSelect({ files: [file] });
 
                 isGpsReady = true;
+                locationCapturedAt = new Date().toISOString();
+                if (typeof checkEligibility === 'function') checkEligibility();
                 document.getElementById('id_latitude').value = '23.8103';
                 document.getElementById('id_longitude').value = '90.4125';
                 document.getElementById('id_accuracy').value = '10';
@@ -508,6 +514,8 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
                 await handlePhotoSelect({ files: [file] });
 
                 isGpsReady = true;
+                locationCapturedAt = new Date().toISOString();
+                if (typeof checkEligibility === 'function') checkEligibility();
                 document.getElementById('id_latitude').value = '23.8103';
                 document.getElementById('id_longitude').value = '90.4125';
                 document.getElementById('id_accuracy').value = '8';

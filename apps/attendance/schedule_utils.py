@@ -85,6 +85,35 @@ def parse_shift_times(shift_str):
         
     return None, None
 
+def _get_canonical_branch(employee):
+    """Return the employee's canonical branch (preferring master_employee.branch)."""
+    if not employee:
+        return None
+    canonical = getattr(employee, 'canonical_branch', None)
+    if canonical is not None:
+        return canonical
+    master = getattr(employee, 'master_employee', None)
+    if master and getattr(master, 'branch_id', None):
+        master_branch = getattr(master, 'branch', None)
+        if master_branch is not None:
+            return master_branch
+    return getattr(employee, 'branch', None)
+
+
+def _get_canonical_branch_id(employee):
+    """Return the employee's canonical branch ID (supporting lightweight _MasterLite objects)."""
+    if not employee:
+        return None
+    master = getattr(employee, 'master_employee', None)
+    master_branch_id = getattr(master, 'branch_id', None) if master else None
+    if master_branch_id is not None:
+        return master_branch_id
+    branch = _get_canonical_branch(employee)
+    if branch is not None:
+        return getattr(branch, 'id', None)
+    return getattr(employee, 'branch_id', None)
+
+
 class DynamicSchedule:
     def __init__(self, employee):
         self.employee = employee
@@ -97,10 +126,11 @@ class DynamicSchedule:
         self.working_days = ['saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday']
         self.has_branch_working_days = False
         
+        canonical_branch = _get_canonical_branch(employee)
         branch_schedule = None
-        if employee and employee.branch:
+        if canonical_branch:
             try:
-                branch_schedule = employee.branch.schedule
+                branch_schedule = canonical_branch.schedule
             except:
                 pass
                 
@@ -129,7 +159,7 @@ class DynamicSchedule:
         # Override late grace minutes with policy settings
         try:
             from apps.attendance.models import AttendancePolicy
-            branch = getattr(employee, 'branch', None)
+            branch = canonical_branch
             policy = None
             if branch:
                 policy = AttendancePolicy.objects.filter(branch=branch).first()
@@ -207,10 +237,7 @@ def resolve_employee_holiday(
         except Exception:
             pass
 
-    branch_id = getattr(employee, 'branch_id', None)
-    if branch_id is None:
-        branch = getattr(employee, 'branch', None)
-        branch_id = getattr(branch, 'id', None)
+    branch_id = _get_canonical_branch_id(employee)
 
     if branch_id:
         if branch_holidays is not None:
@@ -350,7 +377,7 @@ def resolve_shift_schedule_times(employee, snapshot=None):
         if str(raw_shift).strip().lower() != 'day shift':
             return None, None, 'unresolved', f'Unparseable employee shift: {raw_shift}'
 
-    branch = getattr(employee, 'branch', None)
+    branch = _get_canonical_branch(employee)
     branch_schedule = None
     if branch:
         try:

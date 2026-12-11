@@ -25,17 +25,17 @@
                 <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                     <div>
                         <span class="text-slate-500 dark:text-slate-400 text-xs block">Time</span>
-                        <span class="font-bold text-slate-900 dark:text-slate-100">{{ check_in.check_in_time|time:"H:i" }}</span>
+                        <span class="font-bold text-slate-900 dark:text-slate-100">{{ check_in_time_str|default:"—" }}</span>
                     </div>
                     <div>
                         <span class="text-slate-500 dark:text-slate-400 text-xs block">Status</span>
                         <div class="mt-0.5">
-                            {% if check_in.status == 'on_time' %}
-                            <c-status-pill status="active" label="On Time" ></c-status-pill>
-                            {% elif check_in.status == 'late' %}
-                            <c-status-pill status="late" label="Late" ></c-status-pill>
+                            {% if needs_review or is_missing_checkout or is_open_session or status == 'late' %}
+                            <c-status-pill status="late" :label="status_display" ></c-status-pill>
+                            {% elif status == 'on_time' or status == 'present' %}
+                            <c-status-pill status="active" :label="status_display" ></c-status-pill>
                             {% else %}
-                            <c-status-pill status="inactive" label="Absent" ></c-status-pill>
+                            <c-status-pill status="inactive" :label="status_display" ></c-status-pill>
                             {% endif %}
                         </div>
                     </div>
@@ -45,10 +45,12 @@
                             <c-status-pill :status="check_in.attendance_type" :label="check_in.get_type_display" ></c-status-pill>
                         </div>
                     </div>
-                    {% if effective_total_hours %}
+                    {% if effective_total_hours or is_incomplete_total %}
                     <div>
                         <span class="text-slate-500 dark:text-slate-400 text-xs block">Total Hours</span>
-                        <span class="font-bold text-slate-900 dark:text-slate-100 font-mono">{{ effective_total_hours }}h</span>
+                        <span class="font-bold text-slate-900 dark:text-slate-100 font-mono">
+                            {{ effective_total_hours|floatformat:2 }}h{% if is_incomplete_total %} <span class="text-amber-600 dark:text-amber-400 text-xs">(Incomplete)</span>{% endif %}
+                        </span>
                     </div>
                     {% endif %}
                 </div>
@@ -65,10 +67,22 @@
     <!-- Check-out / Active Session Section -->
     {% if is_open_session %}
     <c-card padding="md" extra_class="mb-4 bg-amber-50/50 dark:bg-amber-950/30 !border-amber-200 dark:!border-amber-800/50">
-        <p class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider mb-2">Open / Missing Checkout</p>
+        <p class="text-xs font-bold text-amber-700 dark:text-amber-400 uppercase tracking-wider mb-2">
+            {% if checkout_provenance == 'ambiguous' %}Ambiguous Checkout Evidence{% elif checkout_provenance == 'system_closed' %}System Closed (Unverified Checkout){% elif is_missing_checkout %}Missing Checkout{% else %}Open Session{% endif %}
+        </p>
         <div class="flex items-center gap-2 text-sm text-amber-800 dark:text-amber-300">
-            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">{% if needs_review %}Needs Review{% else %}Open{% endif %}</span>
-            <span>{% if needs_review %}Checkout provenance is ambiguous and requires review{% else %}Office checkout pending (no fabricated checkout assigned){% endif %}</span>
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                {% if needs_review %}Needs Review{% elif has_auto_closed_checkout %}System Closed{% elif is_missing_checkout %}Missing Checkout{% else %}Open{% endif %}
+            </span>
+            <span>
+                {% if needs_review %}
+                    Checkout provenance is ambiguous and requires review (no fabricated checkout assigned).
+                {% elif has_auto_closed_checkout %}
+                    Session was auto-closed by system without an approved correction (no fabricated checkout assigned).
+                {% else %}
+                    Office checkout pending / missing (no fabricated checkout assigned).
+                {% endif %}
+            </span>
         </div>
     </c-card>
     {% endif %}
@@ -80,12 +94,17 @@
             {% for s in check_in_sessions %}
             <div class="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
                 <div>
-                    <span class="font-medium text-slate-700 dark:text-slate-300">In: {{ s.check_in_time|time:"H:i:s" }}</span>
+                    <span class="font-medium text-slate-700 dark:text-slate-300">In: {{ s.formatted_in }}</span>
                     <span class="mx-1 text-slate-300">|</span>
                     {% if s.effective_check_out_time %}
-                    <span class="font-medium text-slate-700 dark:text-slate-300">Out: {{ s.effective_check_out_time|time:"H:i:s" }}</span>
+                    <span class="font-medium text-slate-700 dark:text-slate-300">Out: {{ s.formatted_out }}</span>
+                    {% if s.checkout_provenance == 'corrected' %}
+                    <span class="ml-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">(Corrected)</span>
+                    {% endif %}
                     {% else %}
-                    <span class="font-semibold text-amber-600 dark:text-amber-400">Open</span>
+                    <span class="font-semibold text-amber-600 dark:text-amber-400">
+                        {% if s.checkout_provenance == 'ambiguous' %}Ambiguous{% elif s.checkout_provenance == 'auto_closed_only' %}System Closed{% else %}Open{% endif %}
+                    </span>
                     {% endif %}
                 </div>
                 <div>
@@ -99,13 +118,15 @@
     </c-card>
     {% endif %}
 
-    {% if check_in.check_out_time and not is_open_session %}
+    {% if check_out_time_str and check_out_time_str != '—' and not is_open_session %}
     <c-card padding="md" extra_class="mb-4 bg-blue-50/50 dark:bg-blue-950/30 !border-blue-200 dark:!border-blue-800/50">
-        <p class="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider mb-3">Check-out Details</p>
+        <p class="text-xs font-bold text-blue-700 dark:text-blue-400 uppercase tracking-wider mb-3">
+            Check-out Details{% if has_corrected_checkout %} (Approved Correction{% if checkout_approval_ref %}: {{ checkout_approval_ref }}{% endif %}){% endif %}
+        </p>
         <div class="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
             <div>
                 <span class="text-slate-500 dark:text-slate-400 text-xs block">Time</span>
-                <span class="font-bold text-slate-900 dark:text-slate-100">{{ check_in.check_out_time|time:"H:i:s" }}</span>
+                <span class="font-bold text-slate-900 dark:text-slate-100">{{ check_out_time_str }}</span>
             </div>
             {% if check_in.is_early_checkout %}
             <div>
@@ -115,11 +136,11 @@
                 </div>
             </div>
             {% endif %}
-            {% if check_in.overtime_str %}
+            {% if overtime_str %}
             <div>
                 <span class="text-slate-500 dark:text-slate-400 text-xs block font-medium">Overtime</span>
                 <div class="mt-0.5">
-                    <c-status-pill status="wfh" :label="check_in.overtime_str" ></c-status-pill>
+                    <c-status-pill status="wfh" :label="overtime_str" ></c-status-pill>
                 </div>
             </div>
             {% endif %}
@@ -168,7 +189,7 @@
                     {% if fv.site_address %}
                     <div><strong>Site:</strong> {{ fv.site_address }}</div>
                     {% endif %}
-                    <div><strong>Time:</strong> {{ fv.check_in_time|time:"H:i" }}</div>
+                    <div><strong>Time:</strong> {{ fv.formatted_time|default:"—" }}</div>
                 </div>
             </c-card>
             {% endfor %}

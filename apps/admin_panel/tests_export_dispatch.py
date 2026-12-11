@@ -1,3 +1,4 @@
+import sys
 from datetime import date, datetime
 from decimal import Decimal
 from unittest.mock import patch
@@ -18,6 +19,16 @@ FROZEN_NOW = datetime(2026, 11, 25, 14, 0, 0, tzinfo=BD_TZ)
 
 
 class ExportDispatchTests(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from apps.attendance.tests.test_report_parity_checks import _build_googleapiclient_stubs
+        stubs = _build_googleapiclient_stubs()
+        if stubs:
+            patcher = patch.dict(sys.modules, stubs)
+            patcher.start()
+            cls.addClassCleanup(patcher.stop)
+
     @classmethod
     def setUpTestData(cls):
         cls.branch = Branch.objects.create(name="Export HQ", latitude=23.81, longitude=90.41, radius_meters=200)
@@ -116,3 +127,54 @@ class ExportDispatchTests(TestCase):
             resp = self.client.get("/admin-panel/reports/export/?format=pdf&year=2026&month=11&employee=&branch=")
         self.assertEqual(resp.status_code, 200)
         self.assertLessEqual(len(ctx), 25)
+
+    def test_6_busy_heavy_export_returns_truthful_503_retry_and_recovers(self):
+        """When export slot is occupied, concurrent heavy exports return 503 + Retry-After immediately, then succeed once released."""
+        from apps.admin_panel import views as admin_views
+
+        self.client.force_login(self.admin)
+        acquired = admin_views._HEAVY_EXPORT_SEMAPHORE.acquire(blocking=False)
+        self.assertTrue(acquired)
+        try:
+            for fmt in ("pdf", "xlsx", "csv"):
+                resp = self.client.get(f"/admin-panel/reports/export/?format={fmt}&year=2026&month=11&employee=&branch=")
+                self.assertEqual(resp.status_code, 503, f"Expected 503 for busy {fmt} export")
+                self.assertEqual(resp.get("Retry-After"), str(admin_views._HEAVY_EXPORT_RETRY_AFTER_SECONDS))
+                self.assertIn("no-store", resp.get("Cache-Control", ""))
+                self.assertTrue(resp.content.strip())
+        finally:
+            admin_views._HEAVY_EXPORT_SEMAPHORE.release()
+
+        with patch("django.utils.timezone.now", return_value=FROZEN_NOW):
+            retry_resp = self.client.get("/admin-panel/reports/export/?format=csv&year=2026&month=11&employee=&branch=")
+        self.assertEqual(retry_resp.status_code, 200)
+
+    def test_7_authorization_preserved_even_when_export_slot_is_busy(self):
+        """Unauthenticated and non-admin callers receive 302/403 before bounded admission is checked."""
+        from apps.admin_panel import views as admin_views
+
+        acquired = admin_views._HEAVY_EXPORT_SEMAPHORE.acquire(blocking=False)
+        self.assertTrue(acquired)
+        try:
+            anon_resp = self.client.get("/admin-panel/reports/export/?format=pdf&year=2026&month=11")
+            self.assertEqual(anon_resp.status_code, 302)
+
+            self.client.force_login(self.emp.user)
+            staff_resp = self.client.get("/admin-panel/reports/export/?format=pdf&year=2026&month=11")
+            self.assertEqual(staff_resp.status_code, 403)
+
+            direct_xlsx_resp = self.client.get("/admin-panel/reports/export/monthly-xlsx/?year=2026&month=11")
+            self.assertEqual(direct_xlsx_resp.status_code, 403)
+        finally:
+            admin_views._HEAVY_EXPORT_SEMAPHORE.release()
+
+    def test_8_failed_export_releases_admission_slot(self):
+        """An unexpected exception inside an admitted export still releases the semaphore for the next caller."""
+        self.client.force_login(self.admin)
+        with patch("apps.admin_panel.views._export_monthly_xlsx_impl", side_effect=RuntimeError("boom")):
+            with self.assertRaises(RuntimeError):
+                self.client.get("/admin-panel/reports/export/?format=xlsx&year=2026&month=11&employee=&branch=")
+
+        with patch("django.utils.timezone.now", return_value=FROZEN_NOW):
+            next_resp = self.client.get("/admin-panel/reports/export/?format=csv&year=2026&month=11&employee=&branch=")
+        self.assertEqual(next_resp.status_code, 200)
