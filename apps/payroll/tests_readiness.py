@@ -207,6 +207,8 @@ class PayrollReadinessTests(TestCase):
         resp = client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
         self.assertEqual(resp.status_code, 200)
         self.assertIn(emp_unassigned, resp.context["unassigned_employees"])
+        self.assertContains(resp, "Payroll setup required")
+        self.assertContains(resp, emp_unassigned.employee_number)
 
     def test_4_bulk_readiness_queries_bounded_and_wizard_distinguishes_activation(self):
         emps = [self._make_emp(f"RDY-BLK-{i:02d}") for i in range(10)]
@@ -225,3 +227,5 @@ class PayrollReadinessTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn("payroll_readiness", resp.context)
         self.assertEqual(resp.context["payroll_readiness"].status_label, "Payroll setup required")
+        self.assertContains(resp, "Payroll Readiness: Payroll setup required")
+        self.assertContains(resp, "no effective EmployeeSalaryAssignment")

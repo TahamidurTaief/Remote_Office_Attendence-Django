@@ -251,3 +251,54 @@ class PayrollPolicyEffectivenessTests(TestCase):
         )
         with self.assertRaises(ValidationError):
             PayrollService.run_payroll_for_employee(run_bad, emp)
+
+    def test_5_calendar_proration_not_applied_twice_on_adjustment(self):
+        """
+        30,000 monthly salary, 30-day period (Apr 1..30), joining on day 16,
+        1 unpaid eligible day -> 14,000; adding a 500 bonus adjustment -> 14,500
+        (proration applied once, not twice).
+        """
+        from apps.payroll.models import PayrollAdjustment
+
+        emp = self._make_emp("POL-005", joined_date=date(2025, 4, 16), gross=Decimal("30000.00"))
+        bonus = SalaryComponent.objects.create(
+            name="Spot Bonus",
+            code="BONUS_PRORATE",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.FIXED,
+            value=Decimal("0.00"),
+            is_active=True,
+        )
+        run = PayrollRun.objects.create(
+            name="April 30-Day Proration",
+            period_start=date(2025, 4, 1),
+            period_end=date(2025, 4, 30),
+            status=PayrollRunStatus.DRAFT,
+            configuration_snapshot={
+                "working_day_basis": "fixed_30",
+                "overtime_multiplier": "1.50",
+                "proration_method": ProrationMethod.CALENDAR_DAYS,
+                "rounding_rule": RoundingRule.NEAREST_INTEGER,
+            },
+        )
+        calc = PayrollService.run_payroll_for_employee(
+            run,
+            emp,
+            unpaid_absent_days=Decimal("1.00"),
+            absence_divisor=30,
+            ot_multiplier=Decimal("1.50"),
+        )
+        self.assertEqual(calc.net_payable, Decimal("14000"))
+
+        PayrollAdjustment.objects.create(
+            payroll_run=run,
+            employee=emp,
+            component=bonus,
+            amount=Decimal("500.00"),
+            type=SalaryComponentType.EARNING,
+            reason="Bonus",
+            created_by=self.admin,
+        )
+        calc = PayrollService.recalculate_employee_for_adjustment(run, emp, calc)
+        self.assertEqual(calc.net_payable, Decimal("14500"))
+        self.assertEqual(calc.structure_snapshot["policy_snapshot"]["proration_factor"], "0.5")

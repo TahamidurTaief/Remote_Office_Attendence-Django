@@ -818,16 +818,28 @@ class PayrollService:
         p_start = payroll_run.period_start
         p_end = payroll_run.period_end
 
-        # Preflight payroll readiness across all non-trashed employees (including master-only records)
+        # Preflight payroll readiness across all non-trashed employees (including master-only records).
+        # Block sync on hard calculation blockers (missing profile, missing/unresolved dates, missing salary assignment);
+        # missing_payment_destination is surfaced in readiness warnings without breaking non-destination syncs.
         readiness_summary = cls.check_run_readiness(payroll_run)
-        if readiness_summary['incomplete_employees']:
+        blocking_codes = {
+            'missing_profile',
+            'missing_joining_date',
+            'unresolved_exit_date',
+            'missing_salary_assignment',
+        }
+        blocking_incomplete = [
+            r for r in readiness_summary['incomplete_employees']
+            if set(r.missing_prerequisites) & blocking_codes
+        ]
+        if blocking_incomplete:
             sample_msgs = [
                 f"{r.employee.get_full_name()} ({r.employee.employee_number}): {'; '.join(r.reasons)}"
-                for r in readiness_summary['incomplete_employees'][:5]
+                for r in blocking_incomplete[:5]
             ]
             extra = (
-                f" (+{len(readiness_summary['incomplete_employees']) - 5} more)"
-                if len(readiness_summary['incomplete_employees']) > 5
+                f" (+{len(blocking_incomplete) - 5} more)"
+                if len(blocking_incomplete) > 5
                 else ""
             )
             raise ValidationError(

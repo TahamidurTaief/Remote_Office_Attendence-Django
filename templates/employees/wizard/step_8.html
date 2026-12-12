@@ -135,6 +135,21 @@
     </div>
   {% endif %}
 
+  {% if payroll_readiness %}
+    <div class="rounded-xl border p-4 {% if payroll_readiness.is_payroll_ready %}bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200{% else %}bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200{% endif %}">
+      <div class="flex items-center justify-between">
+        <span class="text-sm font-semibold">Payroll Readiness: {{ payroll_readiness.status_label }}</span>
+      </div>
+      {% if payroll_readiness.reasons %}
+        <ul class="mt-2 space-y-1 text-xs list-disc list-inside">
+          {% for reason in payroll_readiness.reasons %}
+            <li>{{ reason }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  {% endif %}
+
   <!-- Approval Action Form Footer -->
   <form 
     id="wizard-step-form"
