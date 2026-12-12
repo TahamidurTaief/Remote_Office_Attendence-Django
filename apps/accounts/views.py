@@ -496,6 +496,85 @@ class ForgotPasswordResetView(View):
         return render(request, 'accounts/partials/forgot_step4.html')
 
 
+class AccountSetupConfirmView(View):
+    """
+    GET/POST /account/setup/<uidb64>/<token>/
+    Allows an imported/invited user with an unusable password to set their own
+    password via a single-use, time-limited signed token.
+    """
+    template_name = 'accounts/account_setup.html'
+
+    @staticmethod
+    def _resolve_user(uidb64, token):
+        from django.contrib.auth.tokens import default_token_generator
+        from django.utils.encoding import force_str
+        from django.utils.http import urlsafe_base64_decode
+
+        try:
+            uid = force_str(urlsafe_base64_decode(uidb64))
+            user = CustomUser.objects.filter(pk=uid, is_active=True).first()
+        except (TypeError, ValueError, OverflowError):
+            user = None
+
+        if not user or not default_token_generator.check_token(user, token):
+            return None
+        return user
+
+    def get(self, request, uidb64, token):
+        user = self._resolve_user(uidb64, token)
+        if not user:
+            return render(request, self.template_name, {
+                'valid_link': False,
+                'error': 'This account setup link is invalid or has expired.',
+            }, status=400)
+        return render(request, self.template_name, {
+            'valid_link': True,
+            'user_email': user.email,
+        })
+
+    def post(self, request, uidb64, token):
+        from django.contrib.auth.password_validation import validate_password
+        from django.core.exceptions import ValidationError as DjangoValidationError
+
+        user = self._resolve_user(uidb64, token)
+        if not user:
+            return render(request, self.template_name, {
+                'valid_link': False,
+                'error': 'This account setup link is invalid or has expired.',
+            }, status=400)
+
+        new_password = request.POST.get('new_password') or ''
+        confirm_password = request.POST.get('confirm_password') or ''
+        if not new_password or not confirm_password:
+            return render(request, self.template_name, {
+                'valid_link': True,
+                'user_email': user.email,
+                'error': 'Password fields cannot be empty.',
+            }, status=400)
+
+        if new_password != confirm_password:
+            return render(request, self.template_name, {
+                'valid_link': True,
+                'user_email': user.email,
+                'error': 'Passwords do not match.',
+            }, status=400)
+
+        try:
+            validate_password(new_password, user=user)
+        except DjangoValidationError as exc:
+            return render(request, self.template_name, {
+                'valid_link': True,
+                'user_email': user.email,
+                'error': ' '.join(exc.messages),
+            }, status=400)
+
+        user.set_password(new_password)
+        user.save(update_fields=['password'])
+        log_audit(user, 'account_setup_completed', summary='Completed initial account password setup')
+        messages.success(request, 'Your password has been set. You can now log in.')
+        return redirect('accounts:login')
+
+
 @method_decorator(require_reauth, name='dispatch')
 class AdminForceLogoutUserView(LoginRequiredMixin, View):
     """

@@ -1,5 +1,5 @@
 import math
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, ROUND_FLOOR
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
 from django.utils import timezone
@@ -11,7 +11,10 @@ from apps.payroll.models import (
     EmployeePayrollCalculation,
     PayrollRunStatus,
     PaymentMode,
-    SalaryStructureComponent
+    SalaryStructureComponent,
+    ProrationMethod,
+    RoundingRule,
+    NegativeNetPayPolicy,
 )
 from apps.employees.models import Employee
 
@@ -31,7 +34,10 @@ class PayrollCalculationEngine:
         payment_mode: str = PaymentMode.BANK,
         bank_limit: Decimal = Decimal('0.00'),
         absence_divisor: int = 30,
-        manual_adjustments: list = None  # List of dicts representing manual adjustments
+        manual_adjustments: list = None,  # List of dicts representing manual adjustments
+        proration_factor: Decimal = Decimal('1'),
+        rounding_rule: str = RoundingRule.NEAREST_INTEGER,
+        negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
     ) -> dict:
         """
         Calculates all payroll values deterministically.
@@ -49,8 +55,29 @@ class PayrollCalculationEngine:
         other_deduction = Decimal(str(other_deduction))
         ot_hours = Decimal(str(ot_hours))
         bank_limit = Decimal(str(bank_limit))
+        proration_factor = Decimal(str(proration_factor))
         if manual_adjustments is None:
             manual_adjustments = []
+
+        if rounding_rule not in (
+            RoundingRule.NEAREST_INTEGER,
+            RoundingRule.ROUND_UP,
+            RoundingRule.ROUND_DOWN,
+            RoundingRule.TWO_DECIMAL,
+        ):
+            raise ValidationError(f"Unsupported rounding_rule '{rounding_rule}'.")
+
+        if negative_net_pay_policy not in (
+            NegativeNetPayPolicy.ZERO_OUT,
+            NegativeNetPayPolicy.PREVENT_FINALIZE,
+            NegativeNetPayPolicy.ALLOW_NEGATIVE,
+        ):
+            raise ValidationError(f"Unsupported negative_net_pay_policy '{negative_net_pay_policy}'.")
+
+        if proration_factor < Decimal('1'):
+            effective_gross = (gross_salary * proration_factor).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+        else:
+            effective_gross = gross_salary
 
         # Find Basic component amount first if it exists
         basic_amount = Decimal('0.00')
@@ -58,9 +85,9 @@ class PayrollCalculationEngine:
             if comp['code'].upper() == 'BASIC':
                 comp_value = Decimal(str(comp['value']))
                 if comp['value_type'] == SalaryComponentValueType.PERCENTAGE:
-                    basic_amount = (comp_value / Decimal('100.00')) * gross_salary
+                    basic_amount = (comp_value / Decimal('100.00')) * effective_gross
                 else:
-                    basic_amount = comp_value
+                    basic_amount = (comp_value * proration_factor) if proration_factor < Decimal('1') else comp_value
                 basic_amount = basic_amount.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
                 break
 
@@ -75,11 +102,11 @@ class PayrollCalculationEngine:
                 if comp['value_type'] == SalaryComponentValueType.PERCENTAGE:
                     amount = (comp_value / Decimal('100.00')) * basic_amount
                 else:
-                    amount = comp_value
+                    amount = (comp_value * proration_factor) if proration_factor < Decimal('1') else comp_value
             elif comp['value_type'] == SalaryComponentValueType.PERCENTAGE:
-                amount = (comp_value / Decimal('100.00')) * gross_salary
+                amount = (comp_value / Decimal('100.00')) * effective_gross
             else:
-                amount = comp_value
+                amount = (comp_value * proration_factor) if proration_factor < Decimal('1') else comp_value
             
             # Keep precision high for intermediate calculations, round to 4 decimal places
             amount = amount.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
@@ -145,8 +172,20 @@ class PayrollCalculationEngine:
         total_deductions += absence_deduction + other_deduction
 
         net_payable_raw = total_earnings - total_deductions
-        # Round final BDT payable to nearest integer using ROUND_HALF_UP
-        net_payable = net_payable_raw.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+        if rounding_rule == RoundingRule.TWO_DECIMAL:
+            net_payable = net_payable_raw.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        elif rounding_rule == RoundingRule.ROUND_UP:
+            net_payable = net_payable_raw.quantize(Decimal('1'), rounding=ROUND_CEILING)
+        elif rounding_rule == RoundingRule.ROUND_DOWN:
+            net_payable = net_payable_raw.quantize(Decimal('1'), rounding=ROUND_FLOOR)
+        else:
+            net_payable = net_payable_raw.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+
+        if net_payable < Decimal('0.00') and negative_net_pay_policy == NegativeNetPayPolicy.ZERO_OUT:
+            raise ValidationError(
+                "Cannot apply 'zero_out' (Zero Out and Carry Forward) negative net pay policy: "
+                "carry-forward balance storage is not available in the current schema."
+            )
 
         # 5. Disbursement payment mode split
         bank_payable = Decimal('0.00')
@@ -198,8 +237,51 @@ class PayrollService:
             effective_from__lte=date_val
         ).filter(
             models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=date_val)
-        ).order_by('-effective_from').first()
+        ).order_by('-effective_from', '-id').first()
         return assignment
+
+    @classmethod
+    @transaction.atomic
+    def save_salary_assignment(
+        cls,
+        employee: Employee,
+        salary_structure,
+        gross_salary,
+        effective_from,
+        effective_to=None,
+        payment_mode: str = PaymentMode.BANK,
+        bank_limit=Decimal('0.00'),
+        instance: EmployeeSalaryAssignment = None,
+    ) -> EmployeeSalaryAssignment:
+        """
+        Validate and persist an EmployeeSalaryAssignment while serializing
+        competing writes for the same employee via SELECT FOR UPDATE on Employee.
+        """
+        locked_employee = Employee.objects.select_for_update().get(pk=employee.pk)
+
+        if instance is None:
+            assign = EmployeeSalaryAssignment(
+                employee=locked_employee,
+                salary_structure=salary_structure,
+                gross_salary=gross_salary,
+                effective_from=effective_from,
+                effective_to=effective_to,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+            )
+        else:
+            assign = EmployeeSalaryAssignment.objects.select_for_update().get(pk=instance.pk)
+            assign.employee = locked_employee
+            assign.salary_structure = salary_structure
+            assign.gross_salary = gross_salary
+            assign.effective_from = effective_from
+            assign.effective_to = effective_to
+            assign.payment_mode = payment_mode
+            assign.bank_limit = bank_limit
+
+        assign.full_clean()
+        assign.save()
+        return assign
 
     @classmethod
     def resolve_policy_from_snapshot(cls, payroll_run: PayrollRun, calc: EmployeePayrollCalculation):
@@ -239,6 +321,236 @@ class PayrollService:
         return absence_divisor, ot_multiplier
 
     @classmethod
+    def resolve_run_policies(cls, payroll_run: PayrollRun) -> dict:
+        """
+        Resolve proration_method, rounding_rule, and negative_net_pay_policy from
+        the run's configuration_snapshot (or attached configuration), preserving
+        documented defaults only when configuration is absent.
+        Fails clearly on unsupported policy values.
+        """
+        run_snap = payroll_run.configuration_snapshot if isinstance(payroll_run.configuration_snapshot, dict) else {}
+        cfg = getattr(payroll_run, 'configuration', None)
+
+        proration_method = run_snap.get('proration_method') or (cfg.proration_method if cfg else None) or ProrationMethod.CALENDAR_DAYS
+        rounding_rule = run_snap.get('rounding_rule') or (cfg.rounding_rule if cfg else None) or RoundingRule.NEAREST_INTEGER
+        negative_net_pay_policy = (
+            run_snap.get('negative_net_pay_policy')
+            or (cfg.negative_net_pay_policy if cfg else None)
+            or NegativeNetPayPolicy.ZERO_OUT
+        )
+
+        if proration_method not in ProrationMethod.values:
+            raise ValidationError(f"Unsupported proration_method '{proration_method}'.")
+        if rounding_rule not in RoundingRule.values:
+            raise ValidationError(f"Unsupported rounding_rule '{rounding_rule}'.")
+        if negative_net_pay_policy not in NegativeNetPayPolicy.values:
+            raise ValidationError(f"Unsupported negative_net_pay_policy '{negative_net_pay_policy}'.")
+
+        return {
+            'proration_method': proration_method,
+            'rounding_rule': rounding_rule,
+            'negative_net_pay_policy': negative_net_pay_policy,
+        }
+
+    @classmethod
+    def compute_proration_factor(
+        cls,
+        payroll_run: PayrollRun,
+        employee: Employee,
+        proration_method: str,
+        emp_rows: list = None,
+        period_dates: list = None,
+        schedule=None,
+        branch_holidays=None,
+        global_holidays=None,
+    ) -> Decimal:
+        """
+        Compute deterministic partial-period proration factor.
+        Joining day and exit day are both INCLUSIVE (active_start <= d <= active_end).
+        - NONE: always Decimal('1')
+        - CALENDAR_DAYS: employed_calendar_days / total_calendar_days
+        - WORKING_DAYS: employed_working_days / total_working_days
+        """
+        if proration_method == ProrationMethod.NONE:
+            return Decimal('1')
+
+        p_start = payroll_run.period_start
+        p_end = payroll_run.period_end
+        if not p_start or not p_end or p_end < p_start:
+            raise ValidationError("Invalid payroll period dates for proration calculation.")
+
+        total_calendar_days = (p_end - p_start).days + 1
+
+        if emp_rows is not None:
+            employed_dates = [r['date'] for r in emp_rows if r.get('status') != 'not_employed']
+            if not employed_dates:
+                return Decimal('0')
+            if len(employed_dates) >= total_calendar_days:
+                return Decimal('1')
+
+            if proration_method == ProrationMethod.CALENDAR_DAYS:
+                return Decimal(len(employed_dates)) / Decimal(total_calendar_days)
+
+            if proration_method == ProrationMethod.WORKING_DAYS:
+                if schedule is None or period_dates is None:
+                    raise ValidationError(
+                        "Working-days proration requires attendance schedule and holiday calendar evidence."
+                    )
+                from apps.admin_panel.analytics_service import is_employee_holiday_optimized
+                profile = getattr(employee, 'legacy_profile', None)
+                if not profile:
+                    raise ValidationError(
+                        f"Working-days proration requires employee profile schedule context for {employee.employee_number}."
+                    )
+                employed_set = set(employed_dates)
+                total_working = 0
+                employed_working = 0
+                for d in period_dates:
+                    if not is_employee_holiday_optimized(profile, d, schedule, branch_holidays or {}, global_holidays or set()):
+                        total_working += 1
+                        if d in employed_set:
+                            employed_working += 1
+                if total_working <= 0:
+                    raise ValidationError("Cannot prorate by working days when the period has zero working days.")
+                return Decimal(employed_working) / Decimal(total_working)
+
+            raise ValidationError(f"Unsupported proration_method '{proration_method}'.")
+
+        # Direct run_payroll_for_employee path: use employee.joined_date and EmploymentHistory exit date (inclusive)
+        active_start = max(p_start, employee.joined_date) if employee.joined_date else p_start
+        active_end = p_end
+        if active_start <= p_start and active_end >= p_end:
+            return Decimal('1')
+        if active_end < active_start:
+            return Decimal('0')
+
+        if proration_method == ProrationMethod.CALENDAR_DAYS:
+            employed_days = (active_end - active_start).days + 1
+            return Decimal(employed_days) / Decimal(total_calendar_days)
+
+        if proration_method == ProrationMethod.WORKING_DAYS:
+            raise ValidationError(
+                "Working-days proration requires full period attendance/holiday calendar sync; "
+                "run sync_payroll_inputs or provide proration_factor explicitly."
+            )
+
+        raise ValidationError(f"Unsupported proration_method '{proration_method}'.")
+
+    @classmethod
+    def resolve_calculation_basis_from_snapshot(
+        cls, payroll_run: PayrollRun, calc: EmployeePayrollCalculation
+    ) -> dict:
+        """
+        Resolve the full historical calculation basis strictly from stored
+        calculation/run snapshots. Never reads live employee settings,
+        salary assignments, salary structures, or bank destinations.
+        Raises ValidationError if any required evidence is missing or ambiguous.
+        """
+        from decimal import InvalidOperation
+
+        absence_divisor, ot_multiplier = cls.resolve_policy_from_snapshot(payroll_run, calc)
+
+        calc_snap = calc.structure_snapshot
+        if not isinstance(calc_snap, dict):
+            raise ValidationError(
+                "Original structure snapshot is unavailable; cannot safely recalculate adjustment."
+            )
+
+        policy_snap = calc_snap.get('policy_snapshot')
+        if not isinstance(policy_snap, dict) or 'ot_policy_name' not in policy_snap:
+            raise ValidationError(
+                "Original overtime policy snapshot is unavailable; cannot safely recalculate adjustment."
+            )
+
+        raw_components = calc_snap.get('components')
+        if not isinstance(raw_components, list):
+            raise ValidationError(
+                "Original salary components snapshot is unavailable; cannot safely recalculate adjustment."
+            )
+
+        structure_list = []
+        for comp in raw_components:
+            if not isinstance(comp, dict):
+                raise ValidationError("Malformed component entry in calculation snapshot.")
+            if comp.get('is_adjustment'):
+                continue
+            for req_key in ('code', 'name', 'type', 'value_type', 'value'):
+                if req_key not in comp:
+                    raise ValidationError(
+                        f"Incomplete component definition ('{req_key}') in calculation snapshot."
+                    )
+            try:
+                comp_val = Decimal(str(comp['value']))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationError("Invalid component value in calculation snapshot.")
+            structure_list.append({
+                'code': comp['code'],
+                'name': comp['name'],
+                'type': comp['type'],
+                'value_type': comp['value_type'],
+                'value': comp_val,
+                'is_pf': bool(comp.get('is_pf', False)),
+            })
+
+        if calc.gross_salary is None:
+            raise ValidationError("Original gross salary is unavailable; cannot safely recalculate adjustment.")
+        gross_salary = Decimal(str(calc.gross_salary))
+        if calc_snap.get('gross_salary') is not None:
+            try:
+                snap_gross = Decimal(str(calc_snap['gross_salary']))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationError("Invalid gross salary in calculation snapshot.")
+            if snap_gross != gross_salary:
+                raise ValidationError("Ambiguous gross salary between calculation record and snapshot.")
+
+        payment_mode = calc.payment_mode
+        if payment_mode not in (PaymentMode.BANK, PaymentMode.CASH, PaymentMode.SPLIT):
+            raise ValidationError("Invalid payment mode on calculation record.")
+        if calc_snap.get('payment_mode') is not None and calc_snap['payment_mode'] != payment_mode:
+            raise ValidationError("Ambiguous payment mode between calculation record and snapshot.")
+
+        if calc.bank_limit is None:
+            raise ValidationError("Original bank limit is unavailable; cannot safely recalculate adjustment.")
+        bank_limit = Decimal(str(calc.bank_limit))
+        if calc_snap.get('bank_limit') is not None:
+            try:
+                snap_bank_limit = Decimal(str(calc_snap['bank_limit']))
+            except (InvalidOperation, TypeError, ValueError):
+                raise ValidationError("Invalid bank limit in calculation snapshot.")
+            if snap_bank_limit != bank_limit:
+                raise ValidationError("Ambiguous bank limit between calculation record and snapshot.")
+
+        payment_snapshot = calc.payment_snapshot
+        if not isinstance(payment_snapshot, dict) or not payment_snapshot:
+            raise ValidationError(
+                "Original payment destination snapshot is unavailable; cannot safely recalculate adjustment."
+            )
+
+        run_policies = cls.resolve_run_policies(payroll_run)
+        proration_method = policy_snap.get('proration_method') or run_policies['proration_method']
+        rounding_rule = policy_snap.get('rounding_rule') or run_policies['rounding_rule']
+        negative_net_pay_policy = policy_snap.get('negative_net_pay_policy') or run_policies['negative_net_pay_policy']
+        try:
+            proration_factor = Decimal(str(policy_snap.get('proration_factor', '1')))
+        except (InvalidOperation, TypeError, ValueError):
+            raise ValidationError("Invalid proration_factor in calculation snapshot.")
+
+        return {
+            'absence_divisor': absence_divisor,
+            'ot_multiplier': ot_multiplier,
+            'ot_policy_name': policy_snap.get('ot_policy_name') or '',
+            'gross_salary': gross_salary,
+            'structure_list': structure_list,
+            'payment_mode': payment_mode,
+            'bank_limit': bank_limit,
+            'payment_snapshot': dict(payment_snapshot),
+            'proration_method': proration_method,
+            'proration_factor': proration_factor,
+            'rounding_rule': rounding_rule,
+            'negative_net_pay_policy': negative_net_pay_policy,
+        }
+
+    @classmethod
     @transaction.atomic
     def recalculate_employee_for_adjustment(
         cls,
@@ -248,21 +560,31 @@ class PayrollService:
     ) -> EmployeePayrollCalculation:
         """
         Recalculate a single employee's payroll snapshot after an adjustment change,
-        preserving the original policy snapshot and synced inputs.
+        preserving the original gross, components, payment split, destination snapshot,
+        overtime policy, proration, rounding, negative-net-pay policy, and synced inputs.
         """
-        absence_divisor, ot_multiplier = cls.resolve_policy_from_snapshot(payroll_run, calc)
+        payroll_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
+        if payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
+            raise ValidationError("Cannot run or modify payroll calculations for locked or disbursed payroll runs.")
+        calc = EmployeePayrollCalculation.objects.select_for_update().get(pk=calc.pk, payroll_run=payroll_run)
+        basis = cls.resolve_calculation_basis_from_snapshot(payroll_run, calc)
         return cls.run_payroll_for_employee(
             payroll_run=payroll_run,
             employee=employee,
             unpaid_absent_days=calc.unpaid_absent_days,
             other_deduction=calc.other_deduction,
             ot_hours=calc.ot_hours,
-            absence_divisor=absence_divisor,
-            ot_multiplier=ot_multiplier,
+            absence_divisor=basis['absence_divisor'],
+            ot_multiplier=basis['ot_multiplier'],
             synced_at=calc.synced_at,
             source_total_present_days=calc.source_total_present_days,
             source_total_approved_leave_days=calc.source_total_approved_leave_days,
             source_total_approved_ot_hours=calc.source_total_approved_ot_hours,
+            snapshot_basis=basis,
+            proration_factor=basis['proration_factor'],
+            proration_method=basis['proration_method'],
+            rounding_rule=basis['rounding_rule'],
+            negative_net_pay_policy=basis['negative_net_pay_policy'],
         )
 
     @classmethod
@@ -280,53 +602,101 @@ class PayrollService:
         synced_at=None,
         source_total_present_days=Decimal('0.00'),
         source_total_approved_leave_days=Decimal('0.00'),
-        source_total_approved_ot_hours=Decimal('0.00')
+        source_total_approved_ot_hours=Decimal('0.00'),
+        snapshot_basis: dict = None,
+        proration_factor: Decimal = None,
+        proration_method: str = None,
+        rounding_rule: str = None,
+        negative_net_pay_policy: str = None,
     ) -> EmployeePayrollCalculation:
         """
         Runs payroll for a single employee, snapshots their salary structures, and saves the calculations.
         If payroll run is locked, raises ValidationError.
         If same employee/payroll run is calculated twice, replaces/updates the previous calculation record.
+        When snapshot_basis is provided (e.g. adjustment recalculation), preserves the original
+        gross salary, component definitions, payment split, destination snapshot, and overtime policy
+        without reading live employee settings.
         """
+        payroll_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
         if payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
             raise ValidationError("Cannot run or modify payroll calculations for locked or disbursed payroll runs.")
 
-        # Find active salary assignment as of period_end
-        assignment = cls.get_active_assignment(employee, payroll_run.period_end)
-        if not assignment:
-            raise ValidationError(f"No active salary assignment found for employee {employee.employee_number} on {payroll_run.period_end}")
+        # Maintain consistent lock order: PayrollRun -> EmployeePayrollCalculation
+        EmployeePayrollCalculation.objects.select_for_update().filter(
+            payroll_run=payroll_run, employee=employee
+        ).first()
 
-        # Ensure canonical tenant configuration is snapshot onto payroll run (only if no snapshot exists)
-        if not payroll_run.configuration_id and not payroll_run.configuration_snapshot:
-            try:
-                from apps.payroll.configuration_service import PayrollConfigurationService
-                from apps.tenants.context import get_current_tenant
-                tenant = getattr(employee, 'tenant', None) or getattr(payroll_run, 'tenant', None) or get_current_tenant()
-                if tenant:
-                    cfg = PayrollConfigurationService.get_active_config(tenant, create_if_missing=False)
-                    if cfg:
-                        PayrollConfigurationService.attach_to_payroll_run(payroll_run, config=cfg)
-            except Exception:
-                pass
+        if snapshot_basis is not None:
+            gross_salary = snapshot_basis['gross_salary']
+            structure_list = snapshot_basis['structure_list']
+            payment_mode = snapshot_basis['payment_mode']
+            bank_limit = snapshot_basis['bank_limit']
+            ot_policy_name = snapshot_basis['ot_policy_name']
+            dest_snapshot = snapshot_basis['payment_snapshot']
+        else:
+            # Find active salary assignment as of period_end
+            assignment = cls.get_active_assignment(employee, payroll_run.period_end)
+            if not assignment:
+                raise ValidationError(f"No active salary assignment found for employee {employee.employee_number} on {payroll_run.period_end}")
 
-        # Build structural components list from structure components
-        structure_components = SalaryStructureComponent.objects.filter(
-            salary_structure=assignment.salary_structure
-        ).select_related('salary_component')
+            # Ensure canonical tenant configuration is snapshot onto payroll run (only if no snapshot exists)
+            if not payroll_run.configuration_id and not payroll_run.configuration_snapshot:
+                try:
+                    from apps.payroll.configuration_service import PayrollConfigurationService
+                    from apps.tenants.context import get_current_tenant
+                    tenant = getattr(employee, 'tenant', None) or getattr(payroll_run, 'tenant', None) or get_current_tenant()
+                    if tenant:
+                        cfg = PayrollConfigurationService.get_active_config(tenant, create_if_missing=False)
+                        if cfg:
+                            PayrollConfigurationService.attach_to_payroll_run(payroll_run, config=cfg)
+                except Exception:
+                    pass
 
-        structure_list = []
-        for sc in structure_components:
-            structure_list.append({
-                'code': sc.salary_component.code,
-                'name': sc.salary_component.name,
-                'type': sc.salary_component.type,
-                'value_type': sc.value_type,
-                'value': sc.value,
-                'is_pf': sc.salary_component.is_pf
-            })
+            # Build structural components list from structure components
+            structure_components = SalaryStructureComponent.objects.filter(
+                salary_structure=assignment.salary_structure
+            ).select_related('salary_component')
+
+            structure_list = []
+            for sc in structure_components:
+                structure_list.append({
+                    'code': sc.salary_component.code,
+                    'name': sc.salary_component.name,
+                    'type': sc.salary_component.type,
+                    'value_type': sc.value_type,
+                    'value': sc.value,
+                    'is_pf': sc.salary_component.is_pf
+                })
+
+            gross_salary = assignment.gross_salary
+            payment_mode = assignment.payment_mode
+            bank_limit = assignment.bank_limit
+            ot_policy_name = employee.overtime_policy
+
+            from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
+            dest_snapshot = PayrollPaymentDestinationService.snapshot_destination_for_calculation(employee)
+
+        run_policies = cls.resolve_run_policies(payroll_run)
+        effective_proration_method = proration_method or run_policies['proration_method']
+        effective_rounding_rule = rounding_rule or run_policies['rounding_rule']
+        effective_negative_policy = negative_net_pay_policy or run_policies['negative_net_pay_policy']
+
+        if proration_factor is not None:
+            effective_proration_factor = Decimal(str(proration_factor))
+        elif snapshot_basis is not None:
+            effective_proration_factor = snapshot_basis['proration_factor']
+        else:
+            effective_proration_factor = cls.compute_proration_factor(
+                payroll_run=payroll_run,
+                employee=employee,
+                proration_method=effective_proration_method,
+            )
 
         # Fetch manual adjustments for this employee in this payroll run
         from apps.payroll.models import PayrollAdjustment
-        adjustments_qs = PayrollAdjustment.objects.filter(payroll_run=payroll_run, employee=employee)
+        adjustments_qs = PayrollAdjustment.objects.filter(
+            payroll_run=payroll_run, employee=employee
+        ).select_related('component')
         manual_adjustments = []
         for adj in adjustments_qs:
             manual_adjustments.append({
@@ -337,10 +707,9 @@ class PayrollService:
                 'reason': adj.reason
             })
 
-        # Resolve OT policy callback if None and employee has a configured policy
+        # Resolve OT policy callback if None and employee/snapshot has a configured policy
         effective_ot_multiplier = Decimal(str(ot_multiplier)) if ot_multiplier is not None else Decimal('1.50')
         if ot_policy_callback is None:
-            ot_policy_name = employee.overtime_policy
             if ot_policy_name and ot_policy_name.strip() and ot_policy_name.lower() != 'none':
                 if ot_policy_name == 'fixed_300':
                     ot_policy_callback = lambda gross, hours: Decimal('300.00') * hours
@@ -352,21 +721,22 @@ class PayrollService:
 
         # Calculate using engine
         calc_result = PayrollCalculationEngine.calculate_employee_payroll(
-            gross_salary=assignment.gross_salary,
+            gross_salary=gross_salary,
             structure_components_list=structure_list,
             unpaid_absent_days=unpaid_absent_days,
             other_deduction=other_deduction,
             ot_hours=ot_hours,
             ot_policy_callback=ot_policy_callback,
-            payment_mode=assignment.payment_mode,
-            bank_limit=assignment.bank_limit,
+            payment_mode=payment_mode,
+            bank_limit=bank_limit,
             absence_divisor=absence_divisor,
-            manual_adjustments=manual_adjustments
+            manual_adjustments=manual_adjustments,
+            proration_factor=effective_proration_factor,
+            rounding_rule=effective_rounding_rule,
+            negative_net_pay_policy=effective_negative_policy,
         )
 
         # Serialize the Decimal values to string to ensure JSON serialization succeeds.
-        import json
-        
         def serialize_decimals(obj):
             if isinstance(obj, Decimal):
                 return str(obj)
@@ -380,12 +750,12 @@ class PayrollService:
         serialized_snapshot['policy_snapshot'] = {
             'absence_divisor': int(absence_divisor),
             'ot_multiplier': str(effective_ot_multiplier),
-            'ot_policy_name': employee.overtime_policy or '',
+            'ot_policy_name': ot_policy_name or '',
+            'proration_method': effective_proration_method,
+            'proration_factor': str(effective_proration_factor),
+            'rounding_rule': effective_rounding_rule,
+            'negative_net_pay_policy': effective_negative_policy,
         }
-
-        # Snapshot employee payment destination
-        from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
-        dest_snapshot = PayrollPaymentDestinationService.snapshot_destination_for_calculation(employee)
 
         # Save / Update calculation record
         calculation, created = EmployeePayrollCalculation.objects.update_or_create(
@@ -424,6 +794,7 @@ class PayrollService:
         for the exact inclusive [payroll_run.period_start, payroll_run.period_end] period,
         using bulk queries and authoritative employee-day calculations.
         """
+        payroll_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
         if payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
             raise ValidationError("Cannot run or modify payroll calculations for locked or disbursed payroll runs.")
 
@@ -446,6 +817,24 @@ class PayrollService:
 
         p_start = payroll_run.period_start
         p_end = payroll_run.period_end
+
+        # Preflight payroll readiness across all non-trashed employees (including master-only records)
+        readiness_summary = cls.check_run_readiness(payroll_run)
+        if readiness_summary['incomplete_employees']:
+            sample_msgs = [
+                f"{r.employee.get_full_name()} ({r.employee.employee_number}): {'; '.join(r.reasons)}"
+                for r in readiness_summary['incomplete_employees'][:5]
+            ]
+            extra = (
+                f" (+{len(readiness_summary['incomplete_employees']) - 5} more)"
+                if len(readiness_summary['incomplete_employees']) > 5
+                else ""
+            )
+            raise ValidationError(
+                "Cannot sync payroll: incomplete payroll prerequisites — "
+                + " | ".join(sample_msgs)
+                + extra
+            )
 
         # Single authoritative period-scoped attendance/eligibility calculation
         report = get_daily_report_data(start_date=p_start, end_date=p_end)
@@ -659,6 +1048,22 @@ class PayrollService:
             else:
                 absence_divisor = 30
 
+            run_policies = cls.resolve_run_policies(payroll_run)
+            proration_method = run_policies['proration_method']
+            proration_schedule = None
+            if proration_method == ProrationMethod.WORKING_DAYS:
+                proration_schedule = OptimizedSchedule(profile, att_policies_by_branch, global_att_policy)
+            proration_factor = cls.compute_proration_factor(
+                payroll_run=payroll_run,
+                employee=master_employee,
+                proration_method=proration_method,
+                emp_rows=emp_rows,
+                period_dates=period_dates,
+                schedule=proration_schedule,
+                branch_holidays=branch_holidays,
+                global_holidays=global_holidays,
+            )
+
             if cfg:
                 ot_multiplier = cfg.overtime_multiplier
             else:
@@ -686,11 +1091,43 @@ class PayrollService:
                 synced_at=synced_at_now,
                 source_total_present_days=present_days,
                 source_total_approved_leave_days=approved_leave_days,
-                source_total_approved_ot_hours=approved_ot_hours
+                source_total_approved_ot_hours=approved_ot_hours,
+                proration_factor=proration_factor,
+                proration_method=proration_method,
+                rounding_rule=run_policies['rounding_rule'],
+                negative_net_pay_policy=run_policies['negative_net_pay_policy'],
             )
             calculations.append(calc)
 
         return calculations
+
+    @classmethod
+    def check_run_readiness(cls, payroll_run: PayrollRun, employees=None) -> dict:
+        """
+        Evaluate payroll readiness for all eligible/historical employees in a PayrollRun.
+        Returns categorized readiness results with actionable reasons.
+        """
+        from apps.payroll.readiness import evaluate_payroll_readiness
+
+        if employees is None:
+            employees = Employee.objects.filter(is_trashed=False).select_related(
+                'branch', 'department', 'designation'
+            )
+
+        results = evaluate_payroll_readiness(
+            employees,
+            period_start=payroll_run.period_start,
+            period_end=payroll_run.period_end,
+        )
+        ready = [r for r in results if r.is_payroll_ready]
+        incomplete = [r for r in results if r.is_employed_for_period and not r.is_payroll_ready]
+        not_employed = [r for r in results if not r.is_employed_for_period]
+        return {
+            'results': results,
+            'ready_employees': ready,
+            'incomplete_employees': incomplete,
+            'not_employed_employees': not_employed,
+        }
 
     @classmethod
     @transaction.atomic
@@ -699,9 +1136,11 @@ class PayrollService:
         Validates transition and updates status.
         Transitions flow: Draft -> Review -> Approved/Locked -> Disbursed.
         """
-        old_status = payroll_run.status
+        locked_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
+        old_status = locked_run.status
         if old_status == target_status:
-            return payroll_run
+            payroll_run.status = target_status
+            return locked_run
 
         # Validation logic for allowed flows
         allowed = False
@@ -715,14 +1154,30 @@ class PayrollService:
         if not allowed:
             raise ValidationError(f"Invalid payroll transition from {old_status} to {target_status}.")
 
+        # Lock calculations in deterministic order before checking policies and capturing audit snapshot
+        calcs = list(
+            EmployeePayrollCalculation.objects.select_for_update()
+            .filter(payroll_run=locked_run)
+            .select_related('employee')
+            .order_by('id')
+        )
+
+        if target_status in (PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED):
+            run_policies = cls.resolve_run_policies(locked_run)
+            if run_policies['negative_net_pay_policy'] == NegativeNetPayPolicy.PREVENT_FINALIZE:
+                if any(c.net_payable < Decimal('0.00') for c in calcs):
+                    raise ValidationError(
+                        "Cannot finalize payroll run: one or more employees have negative net pay "
+                        "under the 'prevent_finalize' policy."
+                    )
+
+        locked_run.status = target_status
+        locked_run.save()
         payroll_run.status = target_status
-        payroll_run.save()
 
         # Audit transition
-        from apps.payroll.models import PayrollWorkflowAudit, EmployeePayrollCalculation
-        
-        # Capture current snapshot state of calculations
-        calcs = EmployeePayrollCalculation.objects.filter(payroll_run=payroll_run)
+        from apps.payroll.models import PayrollWorkflowAudit
+
         serialized_calcs = []
         for calc in calcs:
             serialized_calcs.append({
@@ -742,7 +1197,7 @@ class PayrollService:
             })
 
         PayrollWorkflowAudit.objects.create(
-            payroll_run=payroll_run,
+            payroll_run=locked_run,
             from_status=old_status,
             to_status=target_status,
             action_by=user,
@@ -750,7 +1205,7 @@ class PayrollService:
             snapshot_data={'calculations': serialized_calcs}
         )
 
-        return payroll_run
+        return locked_run
 
     @classmethod
     @transaction.atomic
@@ -763,13 +1218,19 @@ class PayrollService:
         if not (user.is_superuser or (hasattr(user, 'id') and PermissionEngine.evaluate(user, 'payroll.approve', action_type='approve').allowed)):
             raise ValidationError("Only authorized administrators can reverse payroll runs.")
 
-        old_status = payroll_run.status
+        locked_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
+        old_status = locked_run.status
         if old_status not in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
             raise ValidationError("Only Approved/Locked or Disbursed payroll runs can be reversed.")
 
-        # Capture snapshot of calculations for historical preservation
-        from apps.payroll.models import PayrollWorkflowAudit, EmployeePayrollCalculation
-        calcs = EmployeePayrollCalculation.objects.filter(payroll_run=payroll_run)
+        # Capture snapshot of calculations for historical preservation (locked in deterministic order)
+        from apps.payroll.models import PayrollWorkflowAudit
+        calcs = list(
+            EmployeePayrollCalculation.objects.select_for_update()
+            .filter(payroll_run=locked_run)
+            .select_related('employee')
+            .order_by('id')
+        )
         serialized_calcs = []
         for calc in calcs:
             serialized_calcs.append({
@@ -790,7 +1251,7 @@ class PayrollService:
 
         # Save workflow reversal record
         PayrollWorkflowAudit.objects.create(
-            payroll_run=payroll_run,
+            payroll_run=locked_run,
             from_status=old_status,
             to_status=PayrollRunStatus.DRAFT,
             action_by=user,
@@ -799,7 +1260,8 @@ class PayrollService:
         )
 
         # Set status back to Draft
+        locked_run.status = PayrollRunStatus.DRAFT
+        locked_run.save()
         payroll_run.status = PayrollRunStatus.DRAFT
-        payroll_run.save()
 
-        return payroll_run
+        return locked_run

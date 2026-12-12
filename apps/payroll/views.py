@@ -276,19 +276,12 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
             'ot_amount': totals['total_ot_amount'] or Decimal('0.00'),
         }
 
-        # Unassigned employee warning check (scoped)
-        active_emps = scoped_emps.filter(status='active').prefetch_related('salary_assignments')
-        unassigned_emps = []
-        for emp in active_emps:
-            has_assign = False
-            for assign in emp.salary_assignments.all():
-                if assign.effective_from <= run.period_end and (assign.effective_to is None or assign.effective_to >= run.period_start):
-                    has_assign = True
-                    break
-            if not has_assign:
-                unassigned_emps.append(emp)
-        ctx['unassigned_count'] = len(unassigned_emps)
-        ctx['unassigned_employees'] = unassigned_emps
+        # Payroll readiness check (scoped, preserving historical employees)
+        readiness = PayrollService.check_run_readiness(run, employees=scoped_emps)
+        incomplete_results = readiness['incomplete_employees']
+        ctx['readiness_incomplete'] = incomplete_results
+        ctx['unassigned_count'] = len(incomplete_results)
+        ctx['unassigned_employees'] = [r.employee for r in incomplete_results]
 
         ctx['departments'] = Department.objects.filter(is_active=True)
         ctx['branches'] = Branch.objects.all()
@@ -513,11 +506,15 @@ class PayrollAdjustmentAddView(PayrollManagerMixin, View):
 
         try:
             with transaction.atomic():
+                run = PayrollRun.objects.select_for_update().get(pk=run.pk)
+                if run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
+                    raise ValidationError("Cannot add adjustments to locked or disbursed payroll runs.")
+
                 calc = EmployeePayrollCalculation.objects.select_for_update().filter(
                     payroll_run=run, employee=employee
                 ).first()
                 if calc:
-                    PayrollService.resolve_policy_from_snapshot(run, calc)
+                    PayrollService.resolve_calculation_basis_from_snapshot(run, calc)
 
                 PayrollAdjustment.objects.create(
                     payroll_run=run,
@@ -552,11 +549,15 @@ class PayrollAdjustmentDeleteView(PayrollManagerMixin, View):
         employee = adjustment.employee
         try:
             with transaction.atomic():
+                run = PayrollRun.objects.select_for_update().get(pk=run.pk)
+                if run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
+                    raise ValidationError("Cannot delete adjustments from locked or disbursed payroll runs.")
+
                 calc = EmployeePayrollCalculation.objects.select_for_update().filter(
                     payroll_run=run, employee=employee
                 ).first()
                 if calc:
-                    PayrollService.resolve_policy_from_snapshot(run, calc)
+                    PayrollService.resolve_calculation_basis_from_snapshot(run, calc)
 
                 adjustment.delete()
 
@@ -1271,23 +1272,20 @@ class EmployeeSalaryAssignmentCreateView(PayrollManagerMixin, View):
             messages.error(request, "Invalid numeric or date formats.")
             return redirect('payroll:employee_salary_setup')
 
-        overlaps = EmployeeSalaryAssignment.objects.filter(employee=employee)
-        for adj in overlaps:
-            start_overlap = (adj.effective_to is None or adj.effective_to >= effective_from)
-            end_overlap = (effective_to is None or adj.effective_from <= effective_to)
-            if start_overlap and end_overlap:
-                messages.error(request, f"Overlapping salary assignment exists for {employee.get_full_name()} during this period.")
-                return redirect('payroll:employee_salary_setup')
-
-        EmployeeSalaryAssignment.objects.create(
-            employee=employee,
-            salary_structure=structure,
-            gross_salary=gross_salary,
-            effective_from=effective_from,
-            effective_to=effective_to,
-            payment_mode=payment_mode,
-            bank_limit=bank_limit
-        )
+        try:
+            PayrollService.save_salary_assignment(
+                employee=employee,
+                salary_structure=structure,
+                gross_salary=gross_salary,
+                effective_from=effective_from,
+                effective_to=effective_to,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+            )
+        except ValidationError as exc:
+            err_msg = '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+            messages.error(request, err_msg)
+            return redirect('payroll:employee_salary_setup')
 
         messages.success(request, f"Salary setup successfully for {employee.get_full_name()}.")
         return redirect('payroll:employee_salary_setup')
@@ -1319,21 +1317,21 @@ class EmployeeSalaryAssignmentUpdateView(PayrollManagerMixin, View):
             messages.error(request, "Invalid numeric or date formats.")
             return redirect('payroll:employee_salary_setup')
 
-        overlaps = EmployeeSalaryAssignment.objects.filter(employee=assign.employee).exclude(pk=assign.pk)
-        for adj in overlaps:
-            start_overlap = (adj.effective_to is None or adj.effective_to >= effective_from)
-            end_overlap = (effective_to is None or adj.effective_from <= effective_to)
-            if start_overlap and end_overlap:
-                messages.error(request, f"Overlapping salary assignment exists for {assign.employee.get_full_name()} during this period.")
-                return redirect('payroll:employee_salary_setup')
-
-        assign.salary_structure = structure
-        assign.gross_salary = gross_salary
-        assign.effective_from = effective_from
-        assign.effective_to = effective_to
-        assign.payment_mode = payment_mode
-        assign.bank_limit = bank_limit
-        assign.save()
+        try:
+            PayrollService.save_salary_assignment(
+                employee=assign.employee,
+                salary_structure=structure,
+                gross_salary=gross_salary,
+                effective_from=effective_from,
+                effective_to=effective_to,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+                instance=assign,
+            )
+        except ValidationError as exc:
+            err_msg = '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+            messages.error(request, err_msg)
+            return redirect('payroll:employee_salary_setup')
 
         messages.success(request, f"Salary setup updated successfully for {assign.employee.get_full_name()}.")
         return redirect('payroll:employee_salary_setup')

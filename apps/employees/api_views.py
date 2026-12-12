@@ -5,46 +5,21 @@ from django.utils.decorators import method_decorator
 from django.contrib.auth.decorators import login_required
 from apps.employees.models import Employee
 from apps.employees.hierarchy_services import OrgHierarchyService
+from apps.employees.scoping import get_scoped_employee_queryset
 
 def check_employee_access(requesting_user, target_employee):
-    if requesting_user.is_superuser:
-        return True
-
-    from apps.accounts.engine import PermissionEngine
-    eval_res = PermissionEngine.evaluate(requesting_user, 'employees.view')
-    if not eval_res.allowed:
-        return False
-
-    scope = eval_res.data_scope
-    if scope == 'global':
-        return True
-
-    req_profile = getattr(requesting_user, 'employee_profile', None)
-    if not req_profile:
-        return False
-
-    req_master = getattr(req_profile, 'master_employee', None)
-    if not req_master:
-        return False
-
-    if scope == 'branch':
-        return target_employee.branch == req_master.branch
-    elif scope == 'department':
-        return target_employee.department == req_master.department
-    elif scope in ('team', 'own'):
-        if target_employee == req_master:
-            return True
-        return OrgHierarchyService.is_manager_of(req_master, target_employee)
-
-    return False
+    return get_scoped_employee_queryset(
+        requesting_user, codename='employees.view', action='view'
+    ).filter(pk=target_employee.pk).exists()
 
 def check_analytics_access(requesting_user):
     if requesting_user.is_superuser:
         return True
 
     from apps.accounts.engine import PermissionEngine
+    from apps.accounts.models import DataScope
     eval_res = PermissionEngine.evaluate(requesting_user, 'employees.view')
-    return eval_res.allowed and eval_res.data_scope == 'global'
+    return eval_res.allowed and eval_res.data_scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
 def serialize_employee(employee):
     avatar_url = ""

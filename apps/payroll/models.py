@@ -75,6 +75,59 @@ class EmployeeSalaryAssignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def clean(self):
+        errors = {}
+
+        if self.gross_salary is None:
+            errors['gross_salary'] = 'Gross salary is required.'
+        else:
+            try:
+                gross = Decimal(str(self.gross_salary))
+                if not gross.is_finite() or gross < Decimal('0.00'):
+                    errors['gross_salary'] = 'Gross salary must be a finite, nonnegative amount.'
+            except Exception:
+                errors['gross_salary'] = 'Invalid gross salary value.'
+
+        if self.bank_limit is None:
+            errors['bank_limit'] = 'Bank limit is required.'
+        else:
+            try:
+                limit = Decimal(str(self.bank_limit))
+                if not limit.is_finite() or limit < Decimal('0.00'):
+                    errors['bank_limit'] = 'Bank limit must be a finite, nonnegative amount.'
+            except Exception:
+                errors['bank_limit'] = 'Invalid bank limit value.'
+
+        if self.payment_mode not in PaymentMode.values:
+            errors['payment_mode'] = f"Invalid payment mode '{self.payment_mode}'."
+
+        if not self.salary_structure_id:
+            errors['salary_structure'] = 'Salary structure is required.'
+        elif not self.salary_structure.is_active:
+            errors['salary_structure'] = 'Cannot assign an inactive salary structure.'
+
+        if not self.effective_from:
+            errors['effective_from'] = 'Effective from date is required.'
+        elif self.effective_to and self.effective_to < self.effective_from:
+            errors['effective_to'] = 'Effective to date must be on or after effective from date.'
+
+        if errors:
+            raise ValidationError(errors)
+
+        if self.employee_id and self.effective_from:
+            overlap_qs = EmployeeSalaryAssignment.objects.filter(employee_id=self.employee_id)
+            if self.pk:
+                overlap_qs = overlap_qs.exclude(pk=self.pk)
+            overlap_qs = overlap_qs.filter(
+                models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=self.effective_from)
+            )
+            if self.effective_to is not None:
+                overlap_qs = overlap_qs.filter(effective_from__lte=self.effective_to)
+            if overlap_qs.exists():
+                raise ValidationError(
+                    "Overlapping salary assignment exists for this employee during the specified period."
+                )
+
     def __str__(self):
         return f"{self.employee.employee_number} - Gross: {self.gross_salary} ({self.effective_from} to {self.effective_to or 'Present'})"
 

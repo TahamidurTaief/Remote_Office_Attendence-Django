@@ -18,7 +18,7 @@ def mask_sensitive_data(data):
         masked = {}
         for k, v in data.items():
             k_lower = str(k).lower()
-            if any(term in k_lower for term in ["password", "token", "secret", "pin", "nid", "national_id", "bank_account", "bank_routing", "card_number", "routing_number", "account_number", "session_key", "trusted_device", "backup_code"]):
+            if any(term in k_lower for term in ["password", "token", "secret", "pin", "nid", "national_id", "bank_account", "bank_routing", "card_number", "routing_number", "account_number", "wallet_number", "session_key", "trusted_device", "backup_code"]):
                 masked[k] = "********"
             else:
                 masked[k] = mask_sensitive_data(v)

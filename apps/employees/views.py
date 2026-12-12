@@ -4,7 +4,7 @@ from django.urls import reverse, reverse_lazy
 from django.views.generic import ListView, CreateView, DetailView, UpdateView, View
 from django.http import HttpResponse, HttpResponseForbidden
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
 from apps.notifications.models import log_audit
 from django.utils.decorators import method_decorator
@@ -19,6 +19,40 @@ from django.utils import timezone
 import calendar
 
 from apps.accounts.rbac_models import UserRoleAssignment, Role
+from .scoping import (
+    get_scoped_employee_by_uuid_or_404,
+    get_scoped_employee_or_404,
+    get_scoped_employee_profile_or_404,
+    get_scoped_employee_profile_queryset,
+    get_scoped_employee_queryset,
+    validate_target_employee_scope,
+)
+
+
+def _enforce_document_scope(user, doc, codename, action):
+    if user.is_superuser:
+        return
+    if doc.employee_master_id:
+        in_scope = get_scoped_employee_queryset(
+            user, codename=codename, action=action
+        ).filter(pk=doc.employee_master_id).exists()
+    elif doc.employee_id:
+        in_scope = get_scoped_employee_profile_queryset(
+            user, codename=codename, action=action
+        ).filter(pk=doc.employee_id).exists()
+    else:
+        in_scope = False
+    if not in_scope:
+        raise PermissionDenied("You do not have permission to access this employee's document.")
+
+
+def _enforce_employee_id_scope(user, employee_id, codename, action):
+    if user.is_superuser:
+        return
+    if not employee_id or not get_scoped_employee_queryset(
+        user, codename=codename, action=action
+    ).filter(pk=employee_id).exists():
+        raise PermissionDenied("You do not have permission to access this employee.")
 
 def get_client_ip(request):
     if not request or not hasattr(request, 'META'):
@@ -42,8 +76,11 @@ class EmployeeListView(AdminRequiredMixin, ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        queryset = super().get_queryset().exclude(master_employee__is_trashed=True).select_related(
+        base_qs = super().get_queryset().exclude(master_employee__is_trashed=True).select_related(
             'branch', 'user', 'master_employee', 'master_employee__department', 'master_employee__designation'
+        )
+        queryset = get_scoped_employee_profile_queryset(
+            self.request.user, codename='employees.view', action='view', base_qs=base_qs
         )
         search_query = self.request.GET.get('search', '')
         department_filter = self.request.GET.get('department', '')
@@ -111,6 +148,12 @@ class EmployeeCreateView(AdminRequiredMixin, CreateView):
         return context
 
     def form_valid(self, form):
+        validate_target_employee_scope(
+            self.request.user,
+            'employees.add',
+            branch=form.cleaned_data.get('branch'),
+            action='add',
+        )
         response = super().form_valid(form)
         from apps.leave.models import LeaveType, LeaveBalance
         from .models import EmployeeLeaveRule
@@ -159,6 +202,17 @@ class EmployeeEditView(AdminRequiredMixin, UpdateView):
     template_name = 'employees/employee_form.html'
     success_url = reverse_lazy('employees:employee_list')
 
+    def get_queryset(self):
+        return get_scoped_employee_profile_queryset(
+            self.request.user, codename='employees.edit', action='edit'
+        )
+
+    def get_object(self, queryset=None):
+        pk = self.kwargs.get(self.pk_url_kwarg or 'pk')
+        return get_scoped_employee_profile_or_404(
+            self.request.user, pk, codename='employees.edit', action='edit', base_qs=queryset
+        )
+
     def get_form_kwargs(self):
         kwargs = super().get_form_kwargs()
         kwargs['actor'] = self.request.user
@@ -199,6 +253,12 @@ class EmployeeEditView(AdminRequiredMixin, UpdateView):
         return context
 
     def form_valid(self, form):
+        validate_target_employee_scope(
+            self.request.user,
+            'employees.edit',
+            branch=form.cleaned_data.get('branch'),
+            action='edit',
+        )
         response = super().form_valid(form)
         from apps.leave.models import LeaveType, LeaveBalance
         from .models import EmployeeLeaveRule
@@ -244,12 +304,13 @@ class ToggleStatusView(AdminRequiredMixin, View):
     required_permission = 'employees.edit'
     action_type = 'edit'
     def post(self, request, pk):
-        profile = EmployeeProfile.objects.filter(pk=pk).first()
-        if not profile:
-            profile = EmployeeProfile.objects.filter(master_employee_id=pk).first()
-        if not profile:
-            from django.http import Http404
-            raise Http404("Employee profile not found")
+        profile = get_scoped_employee_profile_or_404(
+            request.user,
+            pk,
+            codename='employees.edit',
+            action='edit',
+            allow_master_fallback=True,
+        )
         profile.is_active = not profile.is_active
         profile.save()
         if profile.master_employee_id:
@@ -266,21 +327,30 @@ class EmployeeDocumentCreateView(AdminRequiredMixin, CreateView):
     template_name = 'employees/document_form.html'
 
     def dispatch(self, request, *args, **kwargs):
-        emp_pk = kwargs['employee_pk']
-        self.employee = EmployeeProfile.objects.filter(pk=emp_pk).first()
-        if not self.employee:
-            self.employee = EmployeeProfile.objects.filter(master_employee_id=emp_pk).first()
-        if not self.employee:
-            from django.http import Http404
-            raise Http404("Employee profile not found")
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
         return super().dispatch(request, *args, **kwargs)
 
+    def _get_employee(self):
+        if not hasattr(self, '_cached_employee'):
+            emp_pk = self.kwargs['employee_pk']
+            self._cached_employee = get_scoped_employee_profile_or_404(
+                self.request.user,
+                emp_pk,
+                codename='employees.add',
+                action='add',
+                allow_master_fallback=True,
+            )
+        return self._cached_employee
+
     def get_context_data(self, **kwargs):
+        self.employee = self._get_employee()
         context = super().get_context_data(**kwargs)
         context['employee'] = self.employee
         return context
 
     def form_valid(self, form):
+        self.employee = self._get_employee()
         form.instance.employee = self.employee
         if self.employee.master_employee_id:
             form.instance.employee_master_id = self.employee.master_employee_id
@@ -299,6 +369,11 @@ class EmployeeDocumentEditView(AdminRequiredMixin, UpdateView):
     form_class = EmployeeDocumentForm
     template_name = 'employees/document_form.html'
 
+    def get_object(self, queryset=None):
+        obj = super().get_object(queryset=queryset)
+        _enforce_document_scope(self.request.user, obj, 'employees.edit', 'edit')
+        return obj
+
     def form_valid(self, form):
         messages.success(self.request, 'Document updated successfully.')
         return super().form_valid(form)
@@ -311,6 +386,7 @@ class EmployeeDocumentDeleteView(AdminRequiredMixin, View):
     action_type = 'delete'
     def post(self, request, pk):
         doc = get_object_or_404(EmployeeDocument, pk=pk)
+        _enforce_document_scope(request.user, doc, 'employees.delete', 'delete')
         employee_pk = doc.employee.pk
         doc.delete()
         messages.success(request, 'Document deleted successfully.')
@@ -323,6 +399,7 @@ class EmployeeDocumentVerifyView(RoleRequiredMixin, View):
 
     def post(self, request, pk):
         doc = get_object_or_404(EmployeeDocument, pk=pk)
+        _enforce_document_scope(request.user, doc, 'employees.approve', 'approve')
         employee_pk = doc.employee_master_id or doc.employee_id
 
         if doc.is_verified:
@@ -359,6 +436,7 @@ class EmployeeDocumentArchiveView(RoleRequiredMixin, View):
 
     def post(self, request, pk):
         doc = get_object_or_404(EmployeeDocument, pk=pk)
+        _enforce_document_scope(request.user, doc, 'employees.edit', 'edit')
         employee_pk = doc.employee_master_id or doc.employee_id
 
         doc.is_archived = not doc.is_archived
@@ -446,10 +524,13 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
         from django.db.models import Prefetch
         from apps.employees.models import EmployeeSuspension
 
-        queryset = Employee.objects.filter(is_trashed=False).select_related(
+        base_qs = Employee.objects.filter(is_trashed=False).select_related(
             'branch', 'department', 'designation', 'reporting_manager', 'user', 'legacy_profile'
         ).prefetch_related(
             Prefetch('suspensions', queryset=EmployeeSuspension.objects.order_by('-changed_at')),
+        )
+        queryset = get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view', base_qs=base_qs
         )
 
 
@@ -559,7 +640,7 @@ class EmployeeMasterDetailView(AdminRequiredMixin, DetailView):
     context_object_name = 'employee'
 
     def get_queryset(self):
-        return Employee.objects.select_related(
+        base_qs = Employee.objects.select_related(
             'branch', 'department', 'designation', 'reporting_manager', 'user'
         ).prefetch_related(
             'direct_reports',
@@ -568,20 +649,22 @@ class EmployeeMasterDetailView(AdminRequiredMixin, DetailView):
             'asset_assignments__asset',
             'asset_assignments__reassigned_to__employee'
         )
+        return get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view', base_qs=base_qs
+        )
 
     def get_object(self, queryset=None):
         if queryset is None:
             queryset = self.get_queryset()
         pk = self.kwargs.get(self.pk_url_kwarg or 'pk')
-        obj = queryset.filter(pk=pk).first()
-        if not obj:
-            resolved = get_employee_master(pk)
-            if resolved:
-                obj = queryset.filter(pk=resolved.pk).first()
-        if not obj:
-            from django.http import Http404
-            raise Http404(f"No Employee found matching ID {pk}")
-        return obj
+        return get_scoped_employee_or_404(
+            self.request.user,
+            pk,
+            codename='employees.view',
+            action='view',
+            base_qs=queryset,
+            allow_fallback=True,
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -615,6 +698,13 @@ class EmployeeMasterCreateView(AdminRequiredMixin, CreateView):
     success_url = reverse_lazy('employees:master_list')
 
     def form_valid(self, form):
+        validate_target_employee_scope(
+            self.request.user,
+            'employees.add',
+            branch=form.cleaned_data.get('branch'),
+            department=form.cleaned_data.get('department'),
+            action='add',
+        )
         response = super().form_valid(form)
         employee = self.object
 
@@ -658,24 +748,33 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
     template_name = 'employees/master_edit_page.html'
 
     def get_queryset(self):
-        return Employee.objects.select_related('branch', 'department', 'designation', 'reporting_manager', 'user')
+        base_qs = Employee.objects.select_related('branch', 'department', 'designation', 'reporting_manager', 'user')
+        return get_scoped_employee_queryset(
+            self.request.user, codename='employees.edit', action='edit', base_qs=base_qs
+        )
 
     def get_object(self, queryset=None):
         if queryset is None:
             queryset = self.get_queryset()
         pk = self.kwargs.get(self.pk_url_kwarg or 'pk')
-        obj = queryset.filter(pk=pk).first()
-        if not obj:
-            resolved = get_employee_master(pk)
-            if resolved:
-                obj = queryset.filter(pk=resolved.pk).first()
-        if not obj:
-            from django.http import Http404
-            raise Http404(f"No Employee found matching ID {pk}")
-        return obj
+        return get_scoped_employee_or_404(
+            self.request.user,
+            pk,
+            codename='employees.edit',
+            action='edit',
+            base_qs=queryset,
+            allow_fallback=True,
+        )
 
 
     def form_valid(self, form):
+        validate_target_employee_scope(
+            self.request.user,
+            'employees.edit',
+            branch=form.cleaned_data.get('branch'),
+            department=form.cleaned_data.get('department'),
+            action='edit',
+        )
         old_instance = Employee.objects.get(pk=self.object.pk)
         old_status = old_instance.status
 
@@ -731,6 +830,10 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
                 if field in ('reporting_manager', 'branch', 'department', 'designation', 'user'):
                     old_str = old_val.get_full_name() if (field == 'reporting_manager' and old_val) else (old_val.name if (field in ('branch', 'department', 'designation') and old_val) else (old_val.email or old_val.phone if (field == 'user' and old_val) else str(old_val or "")))
                     new_str = new_val.get_full_name() if (field == 'reporting_manager' and new_val) else (new_val.name if (field in ('branch', 'department', 'designation') and new_val) else (new_val.email or new_val.phone if (field == 'user' and new_val) else str(new_val or "")))
+                elif field in ('bank_account', 'national_id'):
+                    from apps.employees.bank_crypto import mask_account_number
+                    old_str = mask_account_number(old_str) if old_str else ""
+                    new_str = mask_account_number(new_str) if new_str else ""
 
                 old_values[field] = old_str
                 new_values[field] = new_str
@@ -774,7 +877,9 @@ class EmployeeMasterArchiveView(AdminRequiredMixin, View):
     required_permission = 'employees.edit'
     action_type = 'edit'
     def post(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=False
+        )
         old_status = employee.status
         TrashService.soft_delete(employee, actor=request.user, reason='Archived via Admin Action', request=request)
 
@@ -830,7 +935,9 @@ class EmployeeMasterDeleteView(View):
 
     def get(self, request, pk):
         """Return the confirmation modal (HTMX partial). Never mutate state."""
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.delete', action='delete', allow_fallback=False
+        )
         if employee.is_trashed:
             title = "Permanently Delete Employee?"
             message = f"Are you sure you want to permanently delete {employee.get_full_name()} ({employee.employee_number})? This action is irreversible."
@@ -852,7 +959,9 @@ class EmployeeMasterDeleteView(View):
         })
 
     def post(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.delete', action='delete', allow_fallback=False
+        )
         name = employee.get_full_name()
         emp_number = employee.employee_number
 
@@ -976,7 +1085,9 @@ class EmployeeDocumentUploadView(RoleRequiredMixin, View):
     action_type = 'add'
 
     def get(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.add', action='add', allow_fallback=False
+        )
         form = EmployeeDocumentForm()
         return render(request, 'employees/partials/document_upload_modal.html', {
             'employee': employee,
@@ -984,7 +1095,9 @@ class EmployeeDocumentUploadView(RoleRequiredMixin, View):
         })
 
     def post(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.add', action='add', allow_fallback=False
+        )
         form = EmployeeDocumentForm(request.POST, request.FILES)
         if form.is_valid():
             doc = form.save(commit=False)
@@ -1056,12 +1169,16 @@ class AssetAssignView(RoleRequiredMixin, View):
     action_type = 'edit'
 
     def get(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=False
+        )
         form = AssetAssignmentForm()
         return render(request, 'employees/partials/asset_assign_modal.html', {'employee': employee, 'form': form})
 
     def post(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=False
+        )
         form = AssetAssignmentForm(request.POST)
         if form.is_valid():
             assignment = form.save(commit=False)
@@ -1092,11 +1209,13 @@ class AssetReturnView(RoleRequiredMixin, View):
 
     def get(self, request, pk):
         assignment = get_object_or_404(AssetAssignment, pk=pk)
+        _enforce_employee_id_scope(request.user, assignment.employee_id, 'employees.edit', 'edit')
         form = AssetReturnForm(instance=assignment, initial={'returned_date': timezone.localdate()})
         return render(request, 'employees/partials/asset_return_modal.html', {'assignment': assignment, 'form': form})
 
     def post(self, request, pk):
         assignment = get_object_or_404(AssetAssignment, pk=pk)
+        _enforce_employee_id_scope(request.user, assignment.employee_id, 'employees.edit', 'edit')
         form = AssetReturnForm(request.POST, instance=assignment)
         if form.is_valid():
             updated = form.save()
@@ -1118,13 +1237,16 @@ class AssetReassignView(RoleRequiredMixin, View):
 
     def get(self, request, pk):
         assignment = get_object_or_404(AssetAssignment, pk=pk)
+        _enforce_employee_id_scope(request.user, assignment.employee_id, 'employees.edit', 'edit')
         form = AssetReassignForm(current_assignment=assignment)
         return render(request, 'employees/partials/asset_reassign_modal.html', {'assignment': assignment, 'form': form})
 
     def post(self, request, pk):
         assignment = get_object_or_404(AssetAssignment, pk=pk)
+        _enforce_employee_id_scope(request.user, assignment.employee_id, 'employees.edit', 'edit')
         form = AssetReassignForm(request.POST, current_assignment=assignment)
         if form.is_valid():
+            _enforce_employee_id_scope(request.user, form.cleaned_data['new_employee'].pk, 'employees.edit', 'edit')
             from django.db import transaction
 
             with transaction.atomic():
@@ -1336,7 +1458,9 @@ class LifecycleActionView(AdminRequiredMixin, View):
     HIGH_RISK → create LifecycleTransitionRequest (pending), notify admins.
     """
     def get(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=False
+        )
         to_status = request.GET.get('to_status', '')
         if not to_status or not is_valid_transition(employee.status, to_status):
             return HttpResponse("Invalid transition.", status=400)
@@ -1353,7 +1477,9 @@ class LifecycleActionView(AdminRequiredMixin, View):
         })
 
     def post(self, request, pk):
-        employee = get_object_or_404(Employee, pk=pk)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=False
+        )
         to_status = request.POST.get('to_status', '')
 
         if not to_status or not is_valid_transition(employee.status, to_status):
@@ -1441,7 +1567,12 @@ class LifecyclePendingListView(AdminRequiredMixin, ListView):
     paginate_by = 30
 
     def get_queryset(self):
-        qs = LifecycleTransitionRequest.objects.select_related(
+        scoped_employees = get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view'
+        )
+        qs = LifecycleTransitionRequest.objects.filter(
+            employee__in=scoped_employees
+        ).select_related(
             'employee', 'requested_by', 'reviewed_by', 'new_department', 'new_designation'
         )
         status_filter = self.request.GET.get('status', 'pending')
@@ -1451,8 +1582,12 @@ class LifecyclePendingListView(AdminRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        scoped_employees = get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view'
+        )
         context['status_filter'] = self.request.GET.get('status', 'pending')
         context['pending_count'] = LifecycleTransitionRequest.objects.filter(
+            employee__in=scoped_employees,
             review_status=LifecycleTransitionRequest.ReviewStatus.PENDING
         ).count()
         context['review_form'] = ReviewTransitionForm()
@@ -1474,7 +1609,11 @@ class LifecycleReviewView(AdminRequiredMixin, View):
     Returns updated row partial (htmx swap outerHTML).
     """
     def post(self, request, req_pk):
-        ltr = get_object_or_404(LifecycleTransitionRequest, pk=req_pk)
+        ltr = get_object_or_404(
+            LifecycleTransitionRequest.objects.select_related('employee'),
+            pk=req_pk
+        )
+        _enforce_employee_id_scope(request.user, ltr.employee_id, 'employees.approve', 'approve')
         if not ltr.is_pending():
             if request.headers.get('HX-Request'):
                 return render(request, 'employees/partials/lifecycle_request_row.html', {'req': ltr})
@@ -1540,6 +1679,41 @@ class EmployeeWizardView(AdminRequiredMixin, View):
     Supports progressive saving, direct step counter navigation, HTMX partial swaps,
     session draft preservation/restoration, and atomic activation.
     """
+    def _resolve_wizard_permission(self):
+        uuid_val = self.kwargs.get('uuid')
+        step = int(self.kwargs.get('step', 1))
+        if (
+            self.request.method == 'POST'
+            and step == 8
+            and not self.request.POST.get('target_step')
+            and self.request.POST.get('action', 'approve') == 'approve'
+        ):
+            return 'employees.approve', 'approve'
+        if uuid_val:
+            return 'employees.edit', 'edit'
+        draft = WizardDraftManager.get_draft(self.request, self.request.user.id)
+        if draft and not draft.get('expired') and draft.get('employee_uuid'):
+            return 'employees.edit', 'edit'
+        return 'employees.add', 'add'
+
+    def get_required_permission(self):
+        perm, act = self._resolve_wizard_permission()
+        self.action_type = act
+        return perm
+
+    def _resolve_scoped_employee(self, request, uuid=None):
+        perm, act = self._resolve_wizard_permission()
+        if uuid:
+            return get_scoped_employee_by_uuid_or_404(
+                request.user, uuid, codename=perm, action=act
+            )
+        draft = WizardDraftManager.get_draft(request, request.user.id)
+        if draft and not draft.get('expired') and draft.get('employee_uuid'):
+            return get_scoped_employee_by_uuid_or_404(
+                request.user, draft.get('employee_uuid'), codename=perm, action=act
+            )
+        return None
+
     def get_form_class(self, step):
         mapping = {
             1: WizardStep1Form,
@@ -1552,14 +1726,7 @@ class EmployeeWizardView(AdminRequiredMixin, View):
 
     def get_context_data(self, request, uuid=None, step=1, form=None, draft_expired=False):
         step = int(step)
-        employee = None
-        if uuid:
-            employee = get_object_or_404(Employee, uuid=uuid)
-        else:
-            # Check if active draft has an employee record
-            draft = WizardDraftManager.get_draft(request, request.user.id)
-            if draft and not draft.get('expired') and draft.get('employee_uuid'):
-                employee = Employee.objects.filter(uuid=draft.get('employee_uuid')).first()
+        employee = self._resolve_scoped_employee(request, uuid=uuid)
 
         step_statuses = WizardDraftManager.compute_all_statuses(request, employee)
         draft = WizardDraftManager.get_draft(request, request.user.id, uuid or (employee.uuid if employee else None))
@@ -1608,11 +1775,14 @@ class EmployeeWizardView(AdminRequiredMixin, View):
                     ctx['user_roles'] = []
                 ctx['documents'] = employee.documents.filter(is_active=True)
                 ctx['assets'] = employee.asset_assignments.filter(returned_date__isnull=True).select_related('asset')
+                from apps.payroll.readiness import evaluate_employee_payroll_readiness
+                ctx['payroll_readiness'] = evaluate_employee_payroll_readiness(employee, include_draft=True)
             else:
                 ctx['user_account'] = None
                 ctx['user_roles'] = []
                 ctx['documents'] = []
                 ctx['assets'] = []
+                ctx['payroll_readiness'] = None
 
         return ctx
 
@@ -1629,13 +1799,7 @@ class EmployeeWizardView(AdminRequiredMixin, View):
 
     def post(self, request, uuid=None, step=1):
         step = int(step)
-        employee = None
-        if uuid:
-            employee = get_object_or_404(Employee, uuid=uuid)
-        else:
-            draft = WizardDraftManager.get_draft(request, request.user.id)
-            if draft and not draft.get('expired') and draft.get('employee_uuid'):
-                employee = Employee.objects.filter(uuid=draft.get('employee_uuid')).first()
+        employee = self._resolve_scoped_employee(request, uuid=uuid)
 
         target_step = request.POST.get('target_step') or request.POST.get('next_step')
 
@@ -1676,6 +1840,19 @@ class EmployeeWizardView(AdminRequiredMixin, View):
 
         # Steps 1 to 7 saving & navigation
         if step in (1, 2, 3, 4, 6):
+            if step == 2:
+                perm, act = self._resolve_wizard_permission()
+                branch_id = request.POST.get('branch') or None
+                dept_id = request.POST.get('department') or None
+                branch_obj = Branch.objects.filter(pk=branch_id).first() if branch_id else None
+                dept_obj = Department.objects.filter(pk=dept_id).first() if dept_id else None
+                validate_target_employee_scope(
+                    request.user,
+                    perm,
+                    branch=branch_obj,
+                    department=dept_obj,
+                    action=act,
+                )
             is_valid, emp, field_errors = WizardDraftManager.save_step(
                 request, step, request.POST, request.FILES, employee=employee
             )
@@ -1847,6 +2024,24 @@ class EmployeeTimelineView(AdminRequiredMixin, DetailView):
     template_name = 'employees/employee_timeline.html'
     context_object_name = 'employee'
 
+    def get_queryset(self):
+        return get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view'
+        )
+
+    def get_object(self, queryset=None):
+        if queryset is None:
+            queryset = self.get_queryset()
+        pk = self.kwargs.get(self.pk_url_kwarg or 'pk')
+        return get_scoped_employee_or_404(
+            self.request.user,
+            pk,
+            codename='employees.view',
+            action='view',
+            base_qs=queryset,
+            allow_fallback=False,
+        )
+
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         employee = self.object
@@ -2013,10 +2208,9 @@ class EmployeeSuspendToggleView(AdminRequiredMixin, View):
     required_permission = 'employees.edit'
     action_type = 'edit'
     def post(self, request, pk):
-        employee = get_employee_master(pk)
-        if not employee:
-            from django.http import Http404
-            raise Http404(f"No Employee found matching ID {pk}")
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.edit', action='edit', allow_fallback=True
+        )
         reason = request.POST.get('reason', '').strip()
         if not reason:
             if request.headers.get('HX-Request'):
@@ -2106,10 +2300,9 @@ class EmployeeSuspendModalView(AdminRequiredMixin, View):
     required_permission = 'employees.view'
     action_type = 'view'
     def get(self, request, pk):
-        employee = get_employee_master(pk)
-        if not employee:
-            from django.http import Http404
-            raise Http404(f"No Employee found matching ID {pk}")
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.view', action='view', allow_fallback=True
+        )
         from django.urls import reverse
         title = "Un-suspend employee?" if employee.is_suspended else "Suspend employee?"
         action_label = "Un-suspend Profile" if employee.is_suspended else "Suspend Profile"
@@ -2137,10 +2330,13 @@ class EmployeeAuditLogView(AdminRequiredMixin, ListView):
     paginate_by = 10
 
     def get_queryset(self):
-        self.employee = get_employee_master(self.kwargs['pk'])
-        if not self.employee:
-            from django.http import Http404
-            raise Http404(f"No Employee found matching ID {self.kwargs['pk']}")
+        self.employee = get_scoped_employee_or_404(
+            self.request.user,
+            self.kwargs['pk'],
+            codename='audit.view',
+            action='view',
+            allow_fallback=True,
+        )
         from apps.employees.models import EmployeeAuditLog
         return EmployeeAuditLog.objects.filter(employee=self.employee).select_related('changed_by')
 
@@ -2161,9 +2357,12 @@ class OrgChartView(AdminRequiredMixin, TemplateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # Fetch root nodes (employees without reporting manager)
-        roots = Employee.objects.filter(reporting_manager__isnull=True).exclude(status='archived').select_related(
+        # Fetch root nodes (employees without reporting manager) within authorized scope
+        base_roots = Employee.objects.filter(reporting_manager__isnull=True).exclude(status='archived').select_related(
             'branch', 'department', 'designation', 'user'
+        )
+        roots = get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view', base_qs=base_roots
         )
         context['roots'] = roots
         return context
@@ -2173,8 +2372,15 @@ class OrgChartNodeView(AdminRequiredMixin, View):
     action_type = 'view'
     def get(self, request, pk):
         # HTMX lazy load node direct reports
-        employee = get_object_or_404(Employee, pk=pk)
-        directs = OrgHierarchyService.get_direct_reports(employee)
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.view', action='view', allow_fallback=False
+        )
+        directs = get_scoped_employee_queryset(
+            request.user,
+            codename='employees.view',
+            action='view',
+            base_qs=OrgHierarchyService.get_direct_reports(employee),
+        )
         return render(request, 'employees/partials/org_node_children.html', {
             'directs': directs
         })
@@ -2187,13 +2393,23 @@ class ManagerDelegationListView(AdminRequiredMixin, ListView):
     context_object_name = 'delegations'
 
     def get_queryset(self):
-        return ManagerDelegation.objects.select_related('manager', 'delegate_to', 'created_by').all()
+        scoped_emps = get_scoped_employee_queryset(
+            self.request.user, codename='employees.view', action='view'
+        )
+        return ManagerDelegation.objects.filter(
+            manager__in=scoped_emps
+        ).select_related('manager', 'delegate_to', 'created_by')
 
 class ManagerDelegationCreateView(AdminRequiredMixin, View):
     required_permission = 'employees.edit'
     action_type = 'edit'
     def get(self, request):
-        active_employees = Employee.objects.exclude(status='archived').order_by('first_name')
+        active_employees = get_scoped_employee_queryset(
+            request.user,
+            codename='employees.edit',
+            action='edit',
+            base_qs=Employee.objects.exclude(status='archived').order_by('first_name'),
+        )
         return render(request, 'employees/partials/delegation_create_modal.html', {
             'employees': active_employees
         })
@@ -2201,6 +2417,8 @@ class ManagerDelegationCreateView(AdminRequiredMixin, View):
     def post(self, request):
         manager_id = request.POST.get('manager')
         delegate_to_id = request.POST.get('delegate_to')
+        _enforce_employee_id_scope(request.user, manager_id, 'employees.edit', 'edit')
+        _enforce_employee_id_scope(request.user, delegate_to_id, 'employees.edit', 'edit')
         start_date = request.POST.get('start_date')
         end_date = request.POST.get('end_date')
         reason = request.POST.get('reason', '')
@@ -2233,6 +2451,7 @@ class ManagerDelegationEndView(AdminRequiredMixin, View):
     action_type = 'edit'
     def post(self, request, pk):
         delg = get_object_or_404(ManagerDelegation, pk=pk)
+        _enforce_employee_id_scope(request.user, delg.manager_id, 'employees.edit', 'edit')
         delg.is_active = False
         delg.end_date = timezone.localdate()
         delg.save(update_fields=['is_active', 'end_date'])
@@ -2751,7 +2970,10 @@ class EmployeeExportCSVView(AdminRequiredMixin, View):
     action_type = 'export'
     def get(self, request):
         import csv
-        employees = Employee.objects.select_related('branch', 'department', 'designation', 'user').all().order_by('first_name', 'last_name')
+        base_qs = Employee.objects.select_related('branch', 'department', 'designation', 'user').all().order_by('first_name', 'last_name')
+        employees = get_scoped_employee_queryset(
+            request.user, codename='employees.export', action='export', base_qs=base_qs
+        )
 
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = 'attachment; filename="employees.csv"'
@@ -2782,8 +3004,11 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
     def post(self, request):
         import csv
         import io
-        from apps.branches.models import Branch
         from django.contrib.auth import get_user_model
+        from django.db import transaction
+        from django.utils.dateparse import parse_date
+        from apps.accounts.account_setup import send_account_setup_invitation
+        from apps.branches.models import Branch
         User = get_user_model()
 
         csv_file = request.FILES.get('file')
@@ -2798,46 +3023,71 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
         try:
             file_data = csv_file.read().decode('utf-8')
             csv_reader = csv.reader(io.StringIO(file_data))
-            header = next(csv_reader) # Skip header
+            next(csv_reader, None)  # Skip header
+
+            branches_by_name = {b.name.strip().lower(): b for b in Branch.objects.all()}
+            depts_by_name = {d.name.strip().lower(): d for d in Department.objects.all()}
+            desigs_by_name = {d.name.strip().lower(): d for d in Designation.objects.all()}
+            valid_statuses = set(EmployeeStatus.values)
 
             created_count = 0
             updated_count = 0
+            newly_created_users = []
 
-            for row in csv_reader:
-                if not row or len(row) < 5:
-                    continue
-                first_name = row[0].strip()
-                last_name = row[1].strip()
-                email = row[2].strip()
-                phone = row[3].strip()
-                emp_number = row[4].strip()
-                branch_name = row[5].strip() if len(row) > 5 else ''
-                dept_name = row[6].strip() if len(row) > 6 else ''
-                desig_name = row[7].strip() if len(row) > 7 else ''
-                status = row[8].strip().lower() if len(row) > 8 else 'active'
-                joined_date_str = row[9].strip() if len(row) > 9 else ''
+            with transaction.atomic():
+                for row_idx, row in enumerate(csv_reader, start=2):
+                    if not row or len(row) < 5:
+                        continue
+                    first_name = row[0].strip()
+                    last_name = row[1].strip()
+                    email = row[2].strip()
+                    phone = row[3].strip()
+                    emp_number = row[4].strip()
+                    branch_name = row[5].strip() if len(row) > 5 else ''
+                    dept_name = row[6].strip() if len(row) > 6 else ''
+                    desig_name = row[7].strip() if len(row) > 7 else ''
+                    status = (row[8].strip().lower() if len(row) > 8 and row[8].strip() else EmployeeStatus.ACTIVE)
+                    joined_date_str = row[9].strip() if len(row) > 9 else ''
 
-                if not first_name or not last_name or not emp_number:
-                    continue
+                    if not first_name or not last_name or not emp_number:
+                        continue
 
-                branch = Branch.objects.filter(name__iexact=branch_name).first() if branch_name else None
-                dept = Department.objects.filter(name__iexact=dept_name).first() if dept_name else None
-                desig = Designation.objects.filter(name__iexact=desig_name).first() if desig_name else None
+                    if status not in valid_statuses:
+                        raise ValidationError(f"Row {row_idx}: Invalid status '{status}'.")
 
-                user = None
-                if email:
-                    user = User.objects.filter(email__iexact=email).first()
-                    if not user:
-                        user = User.objects.create_user(
-                            email=email,
-                            password='TempPassword123!',
-                            role='staff',
-                            is_active=True
-                        )
+                    joined_date = None
+                    if joined_date_str:
+                        joined_date = parse_date(joined_date_str)
+                        if joined_date is None:
+                            raise ValidationError(
+                                f"Row {row_idx}: Invalid joining date '{joined_date_str}'. Expected YYYY-MM-DD."
+                            )
 
-                emp, created = Employee.objects.get_or_create(
-                    employee_number=emp_number,
-                    defaults={
+                    branch = branches_by_name.get(branch_name.lower()) if branch_name else None
+                    dept = depts_by_name.get(dept_name.lower()) if dept_name else None
+                    desig = desigs_by_name.get(desig_name.lower()) if desig_name else None
+
+                    validate_target_employee_scope(
+                        request.user,
+                        'employees.add',
+                        branch=branch,
+                        department=dept,
+                        action='add',
+                    )
+
+                    user = None
+                    if email:
+                        user = User.objects.filter(email__iexact=email).first()
+                        if not user:
+                            user = User.objects.create_user(
+                                email=email,
+                                password=None,
+                                role='staff',
+                                is_active=True,
+                            )
+                            newly_created_users.append(user)
+
+                    defaults = {
                         'first_name': first_name,
                         'last_name': last_name,
                         'user': user,
@@ -2847,30 +3097,56 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                         'designation': desig,
                         'status': status,
                     }
+                    if joined_date is not None:
+                        defaults['joined_date'] = joined_date
+
+                    emp, created = Employee.objects.get_or_create(
+                        employee_number=emp_number,
+                        defaults=defaults,
+                    )
+
+                    if not created:
+                        emp.first_name = first_name
+                        emp.last_name = last_name
+                        if user:
+                            emp.user = user
+                        emp.phone = phone
+                        emp.branch = branch
+                        emp.department = dept
+                        emp.designation = desig
+                        emp.status = status
+                        if joined_date is not None:
+                            emp.joined_date = joined_date
+                        emp.save()
+                        updated_count += 1
+                    else:
+                        created_count += 1
+
+                log_audit(
+                    actor=request.user,
+                    action='employees_imported',
+                    target=None,
+                    summary=(
+                        f"Imported employees via CSV. Created: {created_count}, "
+                        f"Updated: {updated_count}, Invitations: {len(newly_created_users)}"
+                    ),
                 )
 
-                if not created:
-                    emp.first_name = first_name
-                    emp.last_name = last_name
-                    if user:
-                        emp.user = user
-                    emp.phone = phone
-                    emp.branch = branch
-                    emp.department = dept
-                    emp.designation = desig
-                    emp.status = status
-                    emp.save()
-                    updated_count += 1
-                else:
-                    created_count += 1
+            invited_count = 0
+            for invited_user in newly_created_users:
+                try:
+                    if send_account_setup_invitation(invited_user, request=request):
+                        invited_count += 1
+                except Exception:
+                    pass
 
-            messages.success(request, f'Successfully imported employees. Created: {created_count}, Updated: {updated_count}')
-            log_audit(
-                actor=request.user,
-                action='employees_imported',
-                target=None,
-                summary=f"Imported employees via CSV. Created: {created_count}, Updated: {updated_count}"
+            messages.success(
+                request,
+                f'Successfully imported employees. Created: {created_count}, Updated: {updated_count}, Invitations sent: {invited_count}',
             )
+        except ValidationError as e:
+            err_msg = '; '.join(e.messages) if hasattr(e, 'messages') else str(e)
+            messages.error(request, f'Import failed: {err_msg}')
         except Exception as e:
             messages.error(request, f'Failed to parse CSV file: {str(e)}')
 

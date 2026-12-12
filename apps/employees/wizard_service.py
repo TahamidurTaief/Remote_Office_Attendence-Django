@@ -143,6 +143,11 @@ class WizardDraftManager:
                 emp = form.save(commit=False)
                 if not emp.pk:
                     emp.status = EmployeeStatus.DRAFT
+                    if emp.branch_id is None and request.user and not request.user.is_superuser:
+                        from apps.employees.scoping import _resolve_user_branch
+                        user_branch = _resolve_user_branch(request.user)
+                        if user_branch is not None:
+                            emp.branch = user_branch
                 emp.save()
                 saved_instance = emp
                 is_valid = True

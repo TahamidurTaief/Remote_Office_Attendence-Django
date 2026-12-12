@@ -1,0 +1,61 @@
+{% load static tailwind_cli %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <script>
+    (function(){
+      var t = localStorage.getItem('ft_theme');
+      if (t === 'dark') { document.documentElement.classList.add('dark'); }
+    })();
+  </script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Account Setup | FieldTrack</title>
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#1877F2">
+  {% tailwind_css %}
+  <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
+</head>
+<body class="ft-page-bg antialiased min-h-screen flex items-center justify-center p-4">
+  <div class="w-full max-w-md">
+    <c-card>
+      <div class="p-6 space-y-4">
+        <h1 class="text-xl font-bold text-slate-900 dark:text-white">Complete Account Setup</h1>
+        {% if valid_link %}
+          <p class="text-sm text-slate-600 dark:text-slate-300">
+            Choose a password for <strong>{{ user_email }}</strong>.
+          </p>
+          {% if error %}
+            <div class="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+              {{ error }}
+            </div>
+          {% endif %}
+          <form method="post" class="space-y-4">
+            {% csrf_token %}
+            <div>
+              <label for="id_new_password" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">New Password</label>
+              <input id="id_new_password" name="new_password" type="password" required autocomplete="new-password"
+                     class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm">
+            </div>
+            <div>
+              <label for="id_confirm_password" class="block text-sm font-medium text-slate-700 dark:text-slate-200 mb-1">Confirm Password</label>
+              <input id="id_confirm_password" name="confirm_password" type="password" required autocomplete="new-password"
+                     class="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm">
+            </div>
+            <button type="submit" class="w-full rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2 px-4 text-sm">
+              Set Password &amp; Continue
+            </button>
+          </form>
+        {% else %}
+          <div class="rounded-lg bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 px-3 py-2 text-sm text-rose-700 dark:text-rose-300">
+            {{ error|default:"This account setup link is invalid or has expired." }}
+          </div>
+          <a href="{% url 'accounts:forgot_password' %}" class="inline-block text-sm font-medium text-blue-600 hover:underline">
+            Request a password reset
+          </a>
+        {% endif %}
+      </div>
+    </c-card>
+  </div>
+</body>
+</html>

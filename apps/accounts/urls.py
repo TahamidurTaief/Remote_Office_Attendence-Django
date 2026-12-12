@@ -16,6 +16,7 @@ urlpatterns = [
     path('forgot-password/request/', views.ForgotPasswordRequestView.as_view(), name='forgot_password_request'),
     path('forgot-password/verify/', views.ForgotPasswordVerifyView.as_view(), name='forgot_password_verify'),
     path('forgot-password/reset/', views.ForgotPasswordResetView.as_view(), name='forgot_password_reset'),
+    path('account/setup/<uidb64>/<token>/', views.AccountSetupConfirmView.as_view(), name='account_setup_confirm'),
 
     # Admin User Lock & Force Logout Actions
     path('admin-panel/users/<int:pk>/force-logout/', views.AdminForceLogoutUserView.as_view(), name='admin_force_logout'),
