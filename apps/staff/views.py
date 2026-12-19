@@ -930,7 +930,12 @@ def my_project_edit_task(request, task_id):
                         attachment_type='assignment'
                     )
 
-            apply_task_status(task, target_status, actor=request.user)
+            apply_task_status(
+                task,
+                target_status,
+                actor=request.user,
+                progress_percent=progress_percent if progress_percent < 100 else None,
+            )
 
             # Send notification email if assignee changed
             if task.responsible_person and task.responsible_person != old_resp and task.responsible_person.user:

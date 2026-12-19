@@ -314,7 +314,17 @@ class ProjectEndToEndFlowTests(TestCase):
         t2.refresh_from_db()
         project.refresh_from_db()
         self.assertEqual(t2.status, "In Progress")
+        self.assertEqual(t2.progress_percent, 99)
         self.assertIsNone(t2.completed_at)
+        self.assertEqual(project.status, "In Progress")
+
+        self.client.post(
+            reverse("projects:project_task_bulk_status", kwargs={"project_id": project.pk}),
+            {"task_ids": [t2.pk], "new_status": "In Progress", "progress_percent": "60"},
+        )
+        t2.refresh_from_db()
+        project.refresh_from_db()
+        self.assertEqual(t2.progress_percent, 60)
         self.assertLess(project.progress_percent, 100)
 
         # 8. Overdue incomplete task counts as Delayed in detail, global task list, analytics & PDF; Under Review does not

@@ -149,8 +149,10 @@ class TaskReviewWorkflowTests(TestCase):
         t1.refresh_from_db()
         t2.refresh_from_db()
         self.assertEqual(t1.status, "In Progress")
+        self.assertEqual(t1.progress_percent, 99)
         self.assertIsNone(t1.completed_at)
         self.assertEqual(t2.status, "In Progress")
+        self.assertEqual(t2.progress_percent, 99)
         self.assertIsNone(t2.completed_at)
         self.assertEqual(mock_recalc.call_count, 1)
 

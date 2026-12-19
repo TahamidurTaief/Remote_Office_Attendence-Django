@@ -265,3 +265,35 @@ class StatusProgressConsistencyTests(TestCase):
 
         project.refresh_from_db()
         self.assertEqual(project.status, "In Progress")
+
+    def test_apply_task_status_99_and_optional_progress(self):
+        from apps.projects.services.task_status import apply_task_status
+
+        today = timezone.localdate()
+        project = Project.objects.create(
+            name="Progress 99 Project",
+            project_type=self.ptype,
+            client_name="Client",
+            location="Dhaka",
+            branch=self.branch,
+            start_date=today,
+            completion_date=today + timedelta(days=10),
+        )
+        task = ProjectTask.objects.create(
+            project=project,
+            order=1,
+            activity="Revert Task",
+            status="Completed",
+            progress_percent=100,
+        )
+        apply_task_status(task, "In Progress")
+        self.assertEqual(task.progress_percent, 99)
+        self.assertIsNone(task.completed_at)
+
+        apply_task_status(task, "Delayed", progress_percent=40)
+        self.assertEqual(task.progress_percent, 40)
+
+        apply_task_status(task, "Completed")
+        self.assertEqual(task.progress_percent, 100)
+        apply_task_status(task, "Delayed")
+        self.assertEqual(task.progress_percent, 99)

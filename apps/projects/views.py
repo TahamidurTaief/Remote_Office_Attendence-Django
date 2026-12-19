@@ -885,14 +885,22 @@ class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
                 messages.error(request, f'Invalid status: {new_status}')
                 return redirect('projects:project_detail', pk=pid)
 
-            from apps.projects.services.task_status import apply_task_status
+            from apps.projects.services.task_status import apply_task_status, parse_optional_progress
             from apps.projects.signals import defer_progress_recalc
+            progress_val = parse_optional_progress(request.POST.get('progress_percent'))
             tasks_to_update = list(
                 ProjectTask.objects.filter(pk__in=task_ids, project=project).select_for_update()
             )
             with defer_progress_recalc(project):
                 for t in tasks_to_update:
-                    apply_task_status(t, new_status, actor=request.user, save=True, skip_recalculate=True)
+                    apply_task_status(
+                        t,
+                        new_status,
+                        actor=request.user,
+                        progress_percent=progress_val,
+                        save=True,
+                        skip_recalculate=True,
+                    )
 
             messages.success(request, f'{len(tasks_to_update)} task(s) updated to "{valid_statuses[new_status]}".')
             return redirect('projects:project_detail', pk=pid)
@@ -984,8 +992,9 @@ class ProjectTaskUpdateStatusView(AdminRequiredMixin, View):
             task = get_scoped_project_task_or_404(request.user, pk=pk, action='edit', select_for_update=True)
             status = request.POST.get('status')
             if status in dict(ProjectTask.STATUS_CHOICES):
-                from apps.projects.services.task_status import apply_task_status
-                apply_task_status(task, status, actor=request.user)
+                from apps.projects.services.task_status import apply_task_status, parse_optional_progress
+                progress_val = parse_optional_progress(request.POST.get('progress_percent'))
+                apply_task_status(task, status, actor=request.user, progress_percent=progress_val)
             return render(request, 'projects/partials/task_status_dropdown.html', {'task': task})
 
 
@@ -2488,7 +2497,7 @@ def task_approve_api(request, pk):
                 status=400,
             )
 
-        from apps.projects.services.task_status import apply_task_status
+        from apps.projects.services.task_status import apply_task_status, parse_optional_progress
         reason = (request.POST.get('reason') or '').strip()
 
         if action == 'approve':
@@ -2504,13 +2513,23 @@ def task_approve_api(request, pk):
             task.pending_employee_note = ""
 
             target_status = 'Completed' if task.progress_percent == 100 else 'In Progress'
-            apply_task_status(task, target_status, actor=request.user)
+            apply_task_status(
+                task,
+                target_status,
+                actor=request.user,
+                progress_percent=parse_optional_progress(task.progress_percent),
+            )
         else:
             task.pending_progress_percent = None
             task.pending_employee_note = ""
 
             target_status = 'In Progress' if task.progress_percent > 0 else 'Not Started'
-            apply_task_status(task, target_status, actor=request.user)
+            apply_task_status(
+                task,
+                target_status,
+                actor=request.user,
+                progress_percent=parse_optional_progress(task.progress_percent),
+            )
 
             if reason:
                 from apps.projects.models import ProjectTaskReply
