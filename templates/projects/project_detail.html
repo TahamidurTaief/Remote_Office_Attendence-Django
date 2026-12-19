@@ -41,6 +41,82 @@
     },
     drawerTask: null,
     drawerLoading: false,
+    rejectTaskId: null,
+    rejectTaskName: '',
+    rejectReason: '',
+    reviewBusy: false,
+    applyReviewResult(taskId, data) {
+        const entry = this.allTasks.find(t => t.id === String(taskId));
+        if (entry) entry.status = data.status;
+        const row = document.getElementById('task-row-' + taskId);
+        if (row) {
+            const sel = row.querySelector('select[name=status]');
+            if (sel) sel.value = data.status;
+        }
+        const deskBox = document.getElementById('review-actions-' + taskId);
+        if (deskBox) deskBox.remove();
+        const mobBox = document.getElementById('mobile-review-actions-' + taskId);
+        if (mobBox) mobBox.remove();
+    },
+    approveTask(taskId) {
+        if (this.reviewBusy) return;
+        this.reviewBusy = true;
+        const fd = new FormData();
+        fd.append('action', 'approve');
+        fetch('/projects/tasks/' + taskId + '/approve-api/', {
+            method: 'POST',
+            headers: {'X-CSRFToken': '{{ csrf_token }}', 'X-Requested-With': 'XMLHttpRequest'},
+            body: fd
+        })
+        .then(res => res.json().then(d => ({ok: res.ok, data: d})))
+        .then(({ok, data}) => {
+            this.reviewBusy = false;
+            if (!ok || !data.success) {
+                if (window.showToast) window.showToast(data.error || 'Failed to approve task', 'error');
+                return;
+            }
+            this.applyReviewResult(taskId, data);
+            if (window.showToast) window.showToast('Task submission approved.', 'success');
+        })
+        .catch(() => {
+            this.reviewBusy = false;
+            if (window.showToast) window.showToast('Network error approving task.', 'error');
+        });
+    },
+    openRejectModal(taskId, taskName) {
+        this.rejectTaskId = taskId;
+        this.rejectTaskName = taskName || '';
+        this.rejectReason = '';
+        window.dispatchEvent(new CustomEvent('open-modal', { detail: { id: 'reject-task-modal' } }));
+    },
+    submitRejectTask() {
+        if (!this.rejectTaskId || this.reviewBusy) return;
+        this.reviewBusy = true;
+        const fd = new FormData();
+        fd.append('action', 'reject');
+        fd.append('reason', this.rejectReason || '');
+        const targetId = this.rejectTaskId;
+        fetch('/projects/tasks/' + targetId + '/approve-api/', {
+            method: 'POST',
+            headers: {'X-CSRFToken': '{{ csrf_token }}', 'X-Requested-With': 'XMLHttpRequest'},
+            body: fd
+        })
+        .then(res => res.json().then(d => ({ok: res.ok, data: d})))
+        .then(({ok, data}) => {
+            this.reviewBusy = false;
+            if (!ok || !data.success) {
+                if (window.showToast) window.showToast(data.error || 'Failed to reject task', 'error');
+                return;
+            }
+            this.applyReviewResult(targetId, data);
+            window.dispatchEvent(new CustomEvent('close-modal'));
+            if (window.showToast) window.showToast('Task submission rejected.', 'success');
+        })
+        .catch(() => {
+            this.reviewBusy = false;
+            if (window.showToast) window.showToast('Network error rejecting task.', 'error');
+        });
+    },
     openTaskDrawer(taskId) {
         this.drawerLoading = true;
         this.drawerTask = null;
@@ -293,6 +369,14 @@
                     </c-filter-button>
 
                     <c-filter-button
+                        label="Under Review"
+                        count="{{ under_review_count }}"
+                        variant="warning"
+                        active_condition="statusFilter === 'Under Review'"
+                        @click="statusFilter = 'Under Review'; $nextTick(() => updateSelectAll())">
+                    </c-filter-button>
+
+                    <c-filter-button
                         label="Delayed"
                         count="{{ delayed_count }}"
                         variant="danger"
@@ -371,6 +455,7 @@
                         <c-select name="status" extra_class="w-32 text-[11px]">
                             <option value="Not Started">Not Started</option>
                             <option value="In Progress">In Progress</option>
+                            <option value="Under Review">Under Review</option>
                             <option value="Delayed">Delayed</option>
                             <option value="Completed">Completed</option>
                         </c-select>
@@ -400,6 +485,12 @@
                         {% if task.duration_days %}<span>{{ task.duration_days }} days</span>{% endif %}
                     </c-slot>
                     <c-slot name="actions">
+                        {% if task.status == 'Under Review' or task.pending_progress_percent is not None %}
+                        <span id="mobile-review-actions-{{ task.pk }}" class="inline-flex items-center gap-1">
+                            <c-button type="button" @click="approveTask('{{ task.pk }}')" variant="primary" size="sm" icon="check" label="Approve" extra_class="min-h-[40px]"></c-button>
+                            <c-button type="button" @click="openRejectModal('{{ task.pk }}', '{{ task.activity|escapejs }}')" variant="danger" size="sm" icon="x" label="Reject" extra_class="min-h-[40px]"></c-button>
+                        </span>
+                        {% endif %}
                         <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                         <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
                         <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
@@ -436,7 +527,7 @@
                         <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
                     </c-slot>
                     {% for task in tasks %}
-                    <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800"
+                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800"
                         :class="selectedTasks.includes('{{ task.pk }}') ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''"
                         x-show="(statusFilter === 'all' || statusFilter === '{{ task.status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
                         <td class="py-2.5 px-3 w-10">
@@ -472,6 +563,12 @@
                         </td>
                         <td class="py-2.5 px-3 text-right whitespace-nowrap">
                             <div class="flex items-center justify-end gap-1">
+                                {% if task.status == 'Under Review' or task.pending_progress_percent is not None %}
+                                <span id="review-actions-{{ task.pk }}" class="inline-flex items-center gap-1 mr-1">
+                                    <c-button type="button" @click="approveTask('{{ task.pk }}')" variant="primary" size="sm" icon="check" label="Approve" extra_class="min-h-[40px]"></c-button>
+                                    <c-button type="button" @click="openRejectModal('{{ task.pk }}', '{{ task.activity|escapejs }}')" variant="danger" size="sm" icon="x" label="Reject" extra_class="min-h-[40px]"></c-button>
+                                </span>
+                                {% endif %}
                                 <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                                 <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
                                 <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
@@ -551,7 +648,7 @@
                         <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
                     </c-slot>
                     {% for log in progress_logs %}
-                    <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
                         <td class="py-2.5 px-3 text-[11px] font-bold text-gray-800 dark:text-gray-200 font-mono whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
                         <td class="py-2.5 px-3 text-[12px] text-gray-700 dark:text-gray-300 font-medium">{{ log.supervisor_name }}</td>
                         <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-400 font-mono">{{ log.manpower_count|default:"0" }}</td>
@@ -636,7 +733,7 @@
                         <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
                     </c-slot>
                     {% for log in manpower_logs %}
-                    <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
                         <td class="py-2.5 px-3 text-[11px] font-bold text-gray-800 dark:text-gray-200 font-mono whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
                         <td class="py-2.5 px-3 text-[12px] text-gray-800 dark:text-gray-200 font-semibold">{{ log.trade }}</td>
                         <td class="py-2.5 px-3 text-[11px] text-gray-700 dark:text-gray-300 font-mono">{{ log.required_count }}</td>
@@ -731,7 +828,7 @@
                         <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
                     </c-slot>
                     {% for mat in materials %}
-                    <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
                         <td class="py-2.5 px-3 text-[12px] text-gray-900 dark:text-white font-semibold">{{ mat.material_name }}</td>
                         <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-400">{{ mat.unit }}</td>
                         <td class="py-2.5 px-3 text-[11px] text-gray-800 dark:text-gray-200 font-mono">{{ mat.required_qty }}</td>
@@ -967,6 +1064,20 @@
         </form>
     </c-modal>
     {% endif %}
+
+    {# Reject Task Submission Modal #}
+    <c-modal id="reject-task-modal" title="Reject Task Submission">
+        <div class="space-y-3">
+            <p class="text-[12px] text-gray-600 dark:text-gray-300">
+                Provide a reason for rejecting <strong x-text="rejectTaskName"></strong>. This will be visible to the assigned employee.
+            </p>
+            <c-textarea name="reject_reason" label="Rejection Reason" rows="3" placeholder="Explain what needs to be corrected..." x_model="rejectReason"></c-textarea>
+            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
+                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel" extra_class="min-h-[40px]"></c-button>
+                <c-button type="button" @click="submitRejectTask()" variant="danger" size="sm" icon="x" label="Reject Submission" extra_class="min-h-[40px]"></c-button>
+            </div>
+        </div>
+    </c-modal>
 
     {# Add Daily Progress Log Modal #}
     <c-modal id="add-log-modal" title="Add Daily Progress Log">

@@ -1248,6 +1248,7 @@ class GanttImportExecutor:
                     remarks=remarks_note,
                     points=10
                 )
+                task._skip_recalculate = True
                 task.save()
                 created_tasks.append(task)
                 created_task_ids.append(task.pk)

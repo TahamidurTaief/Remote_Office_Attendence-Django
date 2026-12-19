@@ -274,6 +274,7 @@ class ProjectTask(models.Model):
         # --- Fix G12: merge two `objects.get(pk)` calls into one read ---
         is_completed_transition = False
         is_delayed_transition = False
+        is_under_review_transition = False
 
         if self.pk:
             try:
@@ -286,26 +287,33 @@ class ProjectTask(models.Model):
                 is_completed_transition = True
             if self.status == 'Delayed' and old_status != 'Delayed':
                 is_delayed_transition = True
+            if self.status == 'Under Review' and old_status != 'Under Review':
+                is_under_review_transition = True
         else:
             if self.status == 'Completed':
                 is_completed_transition = True
             if self.status == 'Delayed':
                 is_delayed_transition = True
+            if self.status == 'Under Review':
+                is_under_review_transition = True
 
         if is_completed_transition and not self.completed_at:
             from django.utils import timezone
             self.completed_at = timezone.now()
+        elif self.status != 'Completed' and self.completed_at is not None:
+            self.completed_at = None
 
         super().save(*args, **kwargs)
 
-        if (is_delayed_transition or is_completed_transition) and self.project:
+        if (is_delayed_transition or is_completed_transition or is_under_review_transition) and self.project:
             from django.db import transaction
             from apps.notifications.dispatch import log_activity
-            task_pk = self.pk
             project_name = self.project.name
             activity_text = self.activity
             remarks_text = self.remarks or 'None'
             emp_note_text = self.employee_note or 'None'
+            pending_note_text = self.pending_employee_note or emp_note_text
+            pending_pct = self.pending_progress_percent
             completed_at_val = self.completed_at
             comp_att_url = self.completion_attachment.url if self.completion_attachment else ''
 
@@ -346,6 +354,30 @@ class ProjectTask(models.Model):
                             verb='task_completed',
                             target=self,
                             metadata={'title': subject, 'message': message, 'employee_note': self.employee_note or ''},
+                            notify_users=[pm.user],
+                            email_also=True
+                        )
+                    if is_under_review_transition:
+                        subject = f"Task Submitted for Review: {activity_text} in Project {project_name}"
+                        pct_str = f"{pending_pct}%" if pending_pct is not None else "N/A"
+                        message = (
+                            f"Hello {pm.full_name},\n\n"
+                            f"The task '{activity_text}' in project '{project_name}' has been submitted for review.\n"
+                            f"Submitted Progress: {pct_str}\n"
+                            f"Note: {pending_note_text}\n\n"
+                            f"Please review and approve or reject this submission.\n\n"
+                            f"Regards,\nFieldTrack System"
+                        )
+                        log_activity(
+                            actor=None,
+                            verb='task_submitted',
+                            target=self,
+                            metadata={
+                                'title': subject,
+                                'message': message,
+                                'pending_progress_percent': pending_pct,
+                                'pending_employee_note': self.pending_employee_note or '',
+                            },
                             notify_users=[pm.user],
                             email_also=True
                         )

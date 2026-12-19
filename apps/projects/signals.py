@@ -4,7 +4,7 @@ from .models import ProjectTask
 
 @receiver(post_save, sender=ProjectTask)
 def update_project_progress_on_save(sender, instance, **kwargs):
-    if instance.project:
+    if instance.project and not getattr(instance, '_skip_recalculate', False):
         instance.project.recalculate_progress()
 
 @receiver(post_delete, sender=ProjectTask)

@@ -153,6 +153,7 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         # Compute status counts, member filter options, and task IDs from a single evaluated list
         not_started_count = 0
         in_progress_count = 0
+        under_review_count = 0
         delayed_count = 0
         completed_count = 0
         members_by_id = {}
@@ -163,6 +164,8 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
                 not_started_count += 1
             elif t.status == 'In Progress':
                 in_progress_count += 1
+            elif t.status == 'Under Review':
+                under_review_count += 1
             elif t.status == 'Delayed':
                 delayed_count += 1
             elif t.status == 'Completed':
@@ -173,6 +176,7 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         context['all_count'] = len(all_tasks)
         context['not_started_count'] = not_started_count
         context['in_progress_count'] = in_progress_count
+        context['under_review_count'] = under_review_count
         context['delayed_count'] = delayed_count
         context['completed_count'] = completed_count
 
@@ -820,32 +824,15 @@ class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
                 messages.error(request, f'Invalid status: {new_status}')
                 return redirect('projects:project_detail', pk=pid)
 
-            # Restrict update to tasks that belong to this project (prevents IDOR)
-            update_kwargs = {'status': new_status}
-            if new_status == 'Completed':
-                now_ts = timezone.now()
-                update_kwargs.update({
-                    'progress_percent': 100,
-                    'pending_progress_percent': None,
-                    'pending_employee_note': '',
-                    'completed_at': Case(
-                        When(completed_at__isnull=True, then=Value(now_ts)),
-                        default=F('completed_at'),
-                    ),
-                })
-            elif new_status == 'Not Started':
-                update_kwargs.update({
-                    'progress_percent': 0,
-                    'pending_progress_percent': None,
-                    'pending_employee_note': '',
-                })
-
-            updated = ProjectTask.objects.filter(
-                pk__in=task_ids, project=project
-            ).select_for_update().update(**update_kwargs)
+            from apps.projects.services.task_status import apply_task_status
+            tasks_to_update = list(
+                ProjectTask.objects.filter(pk__in=task_ids, project=project).select_for_update()
+            )
+            for t in tasks_to_update:
+                apply_task_status(t, new_status, actor=request.user, save=True, skip_recalculate=True)
             project.recalculate_progress()
 
-            messages.success(request, f'{updated} task(s) updated to "{valid_statuses[new_status]}".')
+            messages.success(request, f'{len(tasks_to_update)} task(s) updated to "{valid_statuses[new_status]}".')
             return redirect('projects:project_detail', pk=pid)
 
 
@@ -941,12 +928,8 @@ class ProjectTaskUpdateStatusView(AdminRequiredMixin, View):
             task = get_scoped_project_task_or_404(request.user, pk=pk, action='edit', select_for_update=True)
             status = request.POST.get('status')
             if status in dict(ProjectTask.STATUS_CHOICES):
-                task.status = status
-                if status in ('Completed', 'Not Started'):
-                    task.progress_percent = 100 if status == 'Completed' else 0
-                    task.pending_progress_percent = None
-                    task.pending_employee_note = ''
-                task.save()
+                from apps.projects.services.task_status import apply_task_status
+                apply_task_status(task, status, actor=request.user)
             return render(request, 'projects/partials/task_status_dropdown.html', {'task': task})
 
 
@@ -2337,8 +2320,6 @@ def staff_task_complete(request, pk):
             task.status = 'Under Review'
 
         task.save()
-        if task.project:
-            task.project.recalculate_progress()
 
         progress = task.project.progress_percent if task.project else 0
         return JsonResponse({
@@ -2517,22 +2498,23 @@ def task_approve_api(request, pk):
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
-        task = ProjectTask.objects.select_for_update().get(pk=pk)
+        task = ProjectTask.objects.select_related('project', 'responsible_person__user').select_for_update().get(pk=pk)
 
         has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
 
         if not (request.user.is_superuser or has_scoped_edit):
             return JsonResponse({'error': 'Permission denied'}, status=403)
 
-        if action == 'approve':
-            if task.status == 'Completed' and task.pending_progress_percent is None:
-                return JsonResponse({
-                    'success': True,
-                    'status': task.status,
-                    'progress_percent': task.progress_percent,
-                    'project_progress': task.project.progress_percent if task.project else 0
-                })
+        if task.status != 'Under Review' and task.pending_progress_percent is None:
+            return JsonResponse(
+                {'error': 'This task has no pending submission to review.'},
+                status=400,
+            )
 
+        from apps.projects.services.task_status import apply_task_status
+        reason = (request.POST.get('reason') or '').strip()
+
+        if action == 'approve':
             if task.pending_progress_percent is not None:
                 task.progress_percent = task.pending_progress_percent
             else:
@@ -2544,29 +2526,60 @@ def task_approve_api(request, pk):
             task.pending_progress_percent = None
             task.pending_employee_note = ""
 
-            if task.progress_percent == 100:
-                task.status = 'Completed'
-                if not task.completed_at:
-                    task.completed_at = timezone.now()
-            else:
-                task.status = 'In Progress'
-
-            task.save()
-            if task.project:
-                task.project.recalculate_progress()
-
-        elif action == 'reject':
+            target_status = 'Completed' if task.progress_percent == 100 else 'In Progress'
+            apply_task_status(task, target_status, actor=request.user)
+        else:
             task.pending_progress_percent = None
             task.pending_employee_note = ""
 
-            if task.progress_percent > 0:
-                task.status = 'In Progress'
-            else:
-                task.status = 'Not Started'
+            target_status = 'In Progress' if task.progress_percent > 0 else 'Not Started'
+            apply_task_status(task, target_status, actor=request.user)
 
-            task.save()
-            if task.project:
-                task.project.recalculate_progress()
+            if reason:
+                from apps.projects.models import ProjectTaskReply
+                ProjectTaskReply.objects.create(
+                    task=task,
+                    user=request.user,
+                    message=f"Rejected: {reason}",
+                )
+
+        if task.responsible_person and task.responsible_person.user:
+            from apps.notifications.dispatch import log_activity
+            resp_user = task.responsible_person.user
+            project_name = task.project.name if task.project else ''
+            activity_text = task.activity
+            task_status = task.status
+            task_progress = task.progress_percent
+            actor_user = request.user
+
+            def _notify_employee():
+                if action == 'approve':
+                    subject = f"Task Submission Approved: {activity_text}"
+                    msg = (
+                        f"Your submission for task '{activity_text}' in project '{project_name}' "
+                        f"was approved (Status: {task_status}, Progress: {task_progress}%)."
+                    )
+                    verb = 'task_approved'
+                else:
+                    subject = f"Task Submission Rejected: {activity_text}"
+                    msg = (
+                        f"Your submission for task '{activity_text}' in project '{project_name}' "
+                        f"was rejected (Status: {task_status})."
+                    )
+                    if reason:
+                        msg += f"\nReason: {reason}"
+                    verb = 'task_rejected'
+
+                log_activity(
+                    actor=actor_user,
+                    verb=verb,
+                    target=task,
+                    metadata={'title': subject, 'message': msg, 'reason': reason},
+                    notify_users=[resp_user],
+                    email_also=True,
+                )
+
+            transaction.on_commit(_notify_employee)
 
         return JsonResponse({
             'success': True,

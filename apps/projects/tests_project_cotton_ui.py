@@ -509,7 +509,10 @@ class ProjectCottonUITests(TestCase):
                 self.assertEqual(self.project.progress_percent, expected_project_progress)
                 self.assertEqual(self.task1.status, "Completed")
                 self.assertEqual(self.task1.progress_percent, 100)
-                self.assertIsNotNone(self.task2.completed_at)
+                if status == "Completed":
+                    self.assertIsNotNone(self.task2.completed_at)
+                else:
+                    self.assertIsNone(self.task2.completed_at)
 
     def test_gantt_escapes_script_injection_and_unicode_via_json_script(self):
         import re

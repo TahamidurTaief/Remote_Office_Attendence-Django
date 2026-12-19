@@ -912,16 +912,14 @@ def my_project_edit_task(request, task_id):
             task.remarks = remarks
             
             task.progress_percent = progress_percent
+            from apps.projects.services.task_status import apply_task_status
             if progress_percent == 100:
-                task.status = 'Completed'
-                if not task.completed_at:
-                    task.completed_at = timezone.now()
+                target_status = 'Completed'
+            elif status == 'Completed':
+                target_status = 'In Progress'
             else:
-                if status == 'Completed':
-                    task.status = 'In Progress'
-                else:
-                    task.status = status
-                    
+                target_status = status
+
             if assignment_attachments:
                 from apps.projects.models import TaskAttachment
                 for index, attachment in enumerate(assignment_attachments):
@@ -932,9 +930,8 @@ def my_project_edit_task(request, task_id):
                         file=attachment,
                         attachment_type='assignment'
                     )
-            
-            task.save()
-            project.recalculate_progress()
+
+            apply_task_status(task, target_status, actor=request.user)
 
             # Send notification email if assignee changed
             if task.responsible_person and task.responsible_person != old_resp and task.responsible_person.user:

@@ -151,11 +151,9 @@ class TaskStatusProgressMixin:
     """Keep task forms consistent with explicit single/bulk status changes."""
 
     def save(self, commit=True):
+        from apps.projects.services.task_status import apply_task_status
         task = super().save(commit=False)
-        if task.status in ('Completed', 'Not Started'):
-            task.progress_percent = 100 if task.status == 'Completed' else 0
-            task.pending_progress_percent = None
-            task.pending_employee_note = ''
+        apply_task_status(task, task.status, save=False)
         if commit:
             task.save()
             self.save_m2m()
