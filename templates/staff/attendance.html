@@ -215,52 +215,54 @@ function openCorrectionModal(attId, checkInVal, checkOutVal) {
     window.dispatchEvent(new CustomEvent('open-correction-modal'));
 }
 
-function submitForgotCheckoutForm(e) {
-    e.preventDefault();
-    const form = e.target;
-    const formData = new FormData(form);
-
-    fetch('{% url "attendance:submit_forgot_checkout" %}', {
+function submitAttendanceRequest(url, formData, successMessage) {
+    fetch(url, {
         method: 'POST',
         headers: { 'X-CSRFToken': '{{ csrf_token }}' },
+        credentials: 'same-origin',
         body: formData
     })
-    .then(r => r.json())
+    .then(r => {
+        const contentType = r.headers.get('content-type') || '';
+        if ((r.redirected && r.url && r.url.includes('/login')) || !contentType.includes('application/json')) {
+            window.showToast('Session expired, please log in again', 'warning');
+            setTimeout(() => { window.location.href = '/login/'; }, 1000);
+            return null;
+        }
+        return r.json();
+    })
     .then(data => {
+        if (!data) return;
         if (data.success) {
-            window.dispatchEvent(new CustomEvent('new-toast', { detail: { message: 'Request submitted successfully!', type: 'success' } }));
+            window.showToast(successMessage, 'success');
             setTimeout(() => window.location.reload(), 1000);
         } else {
-            alert('Error: ' + (data.error || 'Failed to submit'));
+            window.showToast('Error: ' + (data.error || 'Failed to submit'), 'error');
         }
     })
-    .catch(err => {
-        alert('Network error. Please try again.');
+    .catch(() => {
+        window.showToast('Network error. Please try again.', 'error');
     });
+}
+
+function submitForgotCheckoutForm(e) {
+    e.preventDefault();
+    const formData = new FormData(e.target);
+    submitAttendanceRequest(
+        "{% url 'attendance:submit_forgot_checkout' %}",
+        formData,
+        'Request submitted successfully!'
+    );
 }
 
 function submitCorrectionForm(e) {
     e.preventDefault();
-    const form = e.target;
-    const formData = new FormData(form);
-
-    fetch('{% url "attendance:submit_attendance_correction" %}', {
-        method: 'POST',
-        headers: { 'X-CSRFToken': '{{ csrf_token }}' },
-        body: formData
-    })
-    .then(r => r.json())
-    .then(data => {
-        if (data.success) {
-            window.dispatchEvent(new CustomEvent('new-toast', { detail: { message: 'Correction submitted!', type: 'success' } }));
-            setTimeout(() => window.location.reload(), 1000);
-        } else {
-            alert('Error: ' + (data.error || 'Failed to submit'));
-        }
-    })
-    .catch(err => {
-        alert('Network error. Please try again.');
-    });
+    const formData = new FormData(e.target);
+    submitAttendanceRequest(
+        "{% url 'attendance:submit_attendance_correction' %}",
+        formData,
+        'Correction submitted!'
+    );
 }
 </script>
 </c-app-shell>
