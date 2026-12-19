@@ -202,6 +202,10 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         else:
             context['activities'] = []
 
+        dup_info = self.request.session.pop('dup_template_warning', None)
+        if dup_info and dup_info.get('project_id') == self.object.pk:
+            context['dup_template_warning'] = dup_info
+
         return context
 
 
@@ -236,32 +240,21 @@ class ProjectCreateView(AdminRequiredMixin, CreateView):
         return kwargs
 
     def form_valid(self, form):
-        form.instance.created_by = self.request.user
-        response = super().form_valid(form)
+        with transaction.atomic():
+            form.instance.created_by = self.request.user
+            response = super().form_valid(form)
 
-        task_template = form.cleaned_data.get('task_template')
-        if task_template:
-            from datetime import timedelta
-            from .models import ProjectTask
-            current_start = self.object.start_date
-            for item in task_template.items.all().order_by('order'):
-                duration = item.default_duration_days or 1
-                planned_finish = current_start + timedelta(days=duration - 1)
-                ProjectTask.objects.create(
-                    project=self.object,
-                    order=item.order,
-                    activity=item.activity,
-                    responsible_person=None,
-                    planned_start=current_start,
-                    planned_finish=planned_finish,
-                    duration_days=duration,
-                    status='Not Started'
+            task_template = form.cleaned_data.get('task_template')
+            if task_template:
+                from apps.projects.services.templates import apply_task_template
+                apply_task_template(self.object, task_template, force=True)
+                messages.success(
+                    self.request,
+                    f'Project created and tasks initialized from template "{task_template.name}".',
                 )
-                current_start = planned_finish + timedelta(days=1)
-            messages.success(self.request, f'Project created and tasks initialized from template "{task_template.name}".')
-        else:
-            messages.success(self.request, 'Project created successfully.')
-        return response
+            else:
+                messages.success(self.request, 'Project created successfully.')
+            return response
 
 class ProjectUpdateView(AdminRequiredMixin, UpdateView):
     required_permission = 'projects.edit'
@@ -877,31 +870,24 @@ class ProjectApplyTemplateView(AdminRequiredMixin, View):
                 return redirect('projects:project_detail', pk=project_id)
 
             template = get_object_or_404(TaskTemplate, pk=template_id)
+            force = request.POST.get('force') == 'true'
 
-            # Append new template tasks alongside existing ones
-            from django.db.models import Max
-            max_order = ProjectTask.objects.filter(project=project).select_for_update().aggregate(Max('order'))['order__max'] or 0
-            current_order = max_order + 1
-
-            # Sequentially schedule tasks starting from project.start_date
-            current_start = project.start_date
-            for item in template.items.all().order_by('order'):
-                duration = item.default_duration_days or 1
-                planned_finish = current_start + timedelta(days=duration - 1)
-                ProjectTask.objects.create(
-                    project=project,
-                    order=current_order,
-                    activity=item.activity,
-                    responsible_person=None,
-                    planned_start=current_start,
-                    planned_finish=planned_finish,
-                    duration_days=duration,
-                    status='Not Started'
+            from apps.projects.services.templates import apply_task_template
+            applied, duplicates, created_count = apply_task_template(project, template, force=force)
+            if not applied:
+                request.session['dup_template_warning'] = {
+                    'project_id': project.pk,
+                    'template_id': template.pk,
+                    'template_name': template.name,
+                    'duplicates': duplicates,
+                }
+                messages.warning(
+                    request,
+                    f'Template "{template.name}" contains tasks that already exist on this project. Confirm to apply anyway.',
                 )
-                current_start = planned_finish + timedelta(days=1)
-                current_order += 1
+            else:
+                messages.success(request, f'Template "{template.name}" applied successfully ({created_count} tasks added).')
 
-            messages.success(request, f'Template "{template.name}" applied successfully.')
             if referer:
                 return redirect(referer)
             return redirect('projects:project_detail', pk=project_id)
@@ -1232,12 +1218,27 @@ class ManpowerDeploymentAutoFillView(AdminRequiredMixin, View):
                 action='edit',
                 select_for_update=True
             )
+            from django.db.models import Q
             from apps.attendance.models import Attendance
-            count = Attendance.objects.filter(
-                project=deployment.project,
-                date=deployment.date,
-                employee__designation=deployment.trade
-            ).values('employee').distinct().count()
+            count = (
+                Attendance.objects.filter(
+                    project=deployment.project,
+                    date=deployment.date,
+                    is_expired=False,
+                    status__in=['on_time', 'late', 'holiday_attendance'],
+                )
+                .filter(
+                    Q(employee__master_employee__designation__name__iexact=deployment.trade)
+                    | Q(employee__designation__iexact=deployment.trade)
+                )
+                .values('employee_id')
+                .distinct()
+                .count()
+            )
+
+            if count == 0:
+                messages.warning(request, "No attendance linked to this project and trade.")
+                return redirect('projects:project_detail', pk=deployment.project.pk)
 
             deployment.present_count = count
             deployment.save(update_fields=['present_count'])

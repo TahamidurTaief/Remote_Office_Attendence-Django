@@ -577,8 +577,8 @@ class ProjectCottonUITests(TestCase):
         self.assertEqual(apply_resp.status_code, 302)
         created = ProjectTask.objects.filter(project=self.project, activity="T1").first()
         self.assertIsNotNone(created)
-        self.assertEqual(created.planned_start, date(2026, 1, 1))
-        self.assertEqual(created.planned_finish, date(2026, 1, 2))
+        self.assertEqual(created.planned_start, date(2026, 2, 16))
+        self.assertEqual(created.planned_finish, date(2026, 2, 17))
 
     def test_cotton_bound_fields_preserve_values_and_validation(self):
         from django.template.loader import render_to_string

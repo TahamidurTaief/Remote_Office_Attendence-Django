@@ -1062,12 +1062,31 @@
                 <option value="{{ t.id }}">{{ t.name }} ({{ t.items_count }} steps)</option>
                 {% endfor %}
             </c-select>
-            <p class="text-[11px] text-gray-500">Tasks defined in this template will be appended to this project's schedule.</p>
+            <p class="text-[11px] text-gray-500">Tasks defined in this template will be appended after your existing schedule, skipping branch weekly holidays.</p>
             <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Apply Template"></c-button>
+                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel" extra_class="min-h-[40px]"></c-button>
+                <c-button type="submit" variant="primary" size="sm" icon="check" label="Apply Template" extra_class="min-h-[40px]"></c-button>
             </div>
         </form>
+    </c-modal>
+    {% endif %}
+
+    {% if dup_template_warning %}
+    <c-modal id="duplicate-template-modal" title="Duplicate Tasks Detected">
+        <div class="space-y-3" x-init="$nextTick(() => $dispatch('open-modal', {id: 'duplicate-template-modal'}))">
+            <c-alert
+                variant="warning"
+                title="Already in Project"
+                message="Some tasks from '{{ dup_template_warning.template_name }}' already exist on this project: {{ dup_template_warning.duplicates|join:', ' }}">
+            </c-alert>
+            <form action="{% url 'projects:project_apply_template' project.pk %}" method="POST" class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
+                {% csrf_token %}
+                <input type="hidden" name="template_id" value="{{ dup_template_warning.template_id }}">
+                <input type="hidden" name="force" value="true">
+                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel" extra_class="min-h-[40px]"></c-button>
+                <c-button type="submit" variant="primary" size="sm" icon="check" label="Apply anyway" extra_class="min-h-[40px]"></c-button>
+            </form>
+        </div>
     </c-modal>
     {% endif %}
 
