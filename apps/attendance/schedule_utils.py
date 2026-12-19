@@ -266,6 +266,71 @@ def is_employee_holiday(employee, target_date):
     schedule = get_branch_schedule(employee)
     return resolve_employee_holiday(employee, target_date, schedule=schedule)
 
+
+def get_working_day_set(schedule=None):
+    """
+    Canonical working-day name set for a schedule (or first configured OfficeSchedule,
+    falling back to Saturday-Thursday).
+    """
+    if schedule is not None:
+        return {day.lower() for day in (schedule.working_days or [])}
+    from apps.branches.models import OfficeSchedule
+    try:
+        first_schedule = OfficeSchedule.objects.first()
+        if first_schedule and first_schedule.working_days:
+            return {day.lower() for day in first_schedule.working_days}
+    except Exception:
+        pass
+    return {'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday'}
+
+
+def get_monthly_working_days(year, month, schedule=None):
+    """
+    Count working days in (year, month) using `get_working_day_set(schedule)`.
+    """
+    import calendar as cal_mod
+    cal_mod.setfirstweekday(cal_mod.SATURDAY)
+    working_day_set = get_working_day_set(schedule)
+    count = 0
+    first_wd = cal_mod.firstweekday()
+    for week in cal_mod.monthcalendar(year, month):
+        for idx, day in enumerate(week):
+            if day:
+                actual_weekday = (first_wd + idx) % 7
+                if cal_mod.day_name[actual_weekday].lower() in working_day_set:
+                    count += 1
+    return count
+
+
+def count_employee_working_days(
+    employee,
+    start_date,
+    end_date,
+    schedule=None,
+    branch_holidays=None,
+    global_holidays=None,
+):
+    """
+    Count non-holiday working days for `employee` in [start_date, end_date] inclusive,
+    delegating every day to `resolve_employee_holiday`.
+    """
+    if not start_date or not end_date or start_date > end_date:
+        return 0
+    resolved_schedule = schedule if schedule is not None else get_branch_schedule(employee)
+    days_count = 0
+    curr = start_date
+    while curr <= end_date:
+        if not resolve_employee_holiday(
+            employee,
+            curr,
+            schedule=resolved_schedule,
+            branch_holidays=branch_holidays,
+            global_holidays=global_holidays,
+        ):
+            days_count += 1
+        curr += timedelta(days=1)
+    return days_count
+
 def calculate_attendance_status(check_in_time, schedule):
     """
     Returns: 'on_time', 'late', 'holiday_attendance'

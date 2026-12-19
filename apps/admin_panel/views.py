@@ -813,9 +813,10 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
         if d_to:
             e_date = min(e_date, d_to)
 
+        from apps.attendance.schedule_utils import resolve_employee_holiday
         curr = s_date
         while curr <= e_date:
-            if _is_working_day(curr, schedule):
+            if not resolve_employee_holiday(emp, curr, schedule=schedule):
                 deductions.append({
                     'employee': emp,
                     'date': curr,
@@ -839,38 +840,13 @@ def _get_employee_schedule(employee):
 
 
 def _get_working_day_set(schedule):
-    if schedule is not None:
-        return {day.lower() for day in (schedule.working_days or [])}
-
-    # Try to load the schedule from the schedule settings page (first office schedule in DB)
-    from apps.branches.models import OfficeSchedule
-    try:
-        first_schedule = OfficeSchedule.objects.first()
-        if first_schedule and first_schedule.working_days:
-            return {day.lower() for day in first_schedule.working_days}
-    except Exception:
-        pass
-
-    # Default fallback if database query fails or no schedules exist
-    return {'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday'}
-
-
-def _is_working_day(day_value, schedule):
-    return cal_mod.day_name[day_value.weekday()].lower() in _get_working_day_set(schedule)
+    from apps.attendance.schedule_utils import get_working_day_set
+    return get_working_day_set(schedule)
 
 
 def _get_working_days(year, month, schedule=None):
-    cal_mod.setfirstweekday(cal_mod.SATURDAY)
-    working_day_set = _get_working_day_set(schedule)
-    count = 0
-    first_wd = cal_mod.firstweekday()
-    for week in cal_mod.monthcalendar(year, month):
-        for idx, day in enumerate(week):
-            if day:
-                actual_weekday = (first_wd + idx) % 7
-                if cal_mod.day_name[actual_weekday].lower() in working_day_set:
-                    count += 1
-    return count
+    from apps.attendance.schedule_utils import get_monthly_working_days
+    return get_monthly_working_days(year, month, schedule=schedule)
 
 
 def _build_calendar_weeks(year, month, att_by_date=None, schedule=None, leave_dates=None, day_calcs=None, employee=None):
@@ -879,8 +855,9 @@ def _build_calendar_weeks(year, month, att_by_date=None, schedule=None, leave_da
     Uses canonical employee-day calculation if day_calcs is provided or calculates consistently.
     Colors: green=on_time, amber=late, red=absent, purple=field_visit_only, blue=on_leave, gray=holiday/off_day, future=future
     """
+    from apps.attendance.schedule_utils import get_working_day_set
     cal_mod.setfirstweekday(cal_mod.SATURDAY)
-    working_day_set = _get_working_day_set(schedule)
+    working_day_set = get_working_day_set(schedule)
     weeks = []
     today = timezone.localdate()
     for week in cal_mod.monthcalendar(year, month):
@@ -1822,34 +1799,9 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
             s_date = max(req.start_date, d_from) if d_from else req.start_date
             e_date = min(req.end_date, d_to) if d_to else req.end_date
 
-            # Calculate working leave days inside range
-            days_count = 0
-            if s_date <= e_date:
-                master = getattr(req.employee, 'master_employee', None)
-                branch_obj = master.branch if master else req.employee.branch
-                policy_str = master.weekly_holiday_policy if (master and master.weekly_holiday_policy) else ''
-                policy = [day.strip().lower() for day in policy_str.split(',') if day.strip()]
-
-                curr = s_date
-                while curr <= e_date:
-                    day_name = curr.strftime('%A').lower()
-                    if day_name in policy:
-                        curr += timedelta(days=1)
-                        continue
-
-                    holiday_qs = Holiday.objects.filter(date=curr)
-                    if branch_obj:
-                        holiday_qs = holiday_qs.filter(Q(branch=branch_obj) | Q(branch__isnull=True))
-                    else:
-                        holiday_qs = holiday_qs.filter(branch__isnull=True)
-                    if holiday_qs.exists():
-                        curr += timedelta(days=1)
-                        continue
-
-                    days_count += 1
-                    curr += timedelta(days=1)
-            else:
-                days_count = 0
+            # Calculate working leave days inside range via canonical schedule_utils
+            from apps.attendance.schedule_utils import count_employee_working_days
+            days_count = count_employee_working_days(req.employee, s_date, e_date)
 
             writer.writerow([
                 idx,
@@ -1940,33 +1892,8 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
             s_date = max(req.start_date, d_from) if d_from else req.start_date
             e_date = min(req.end_date, d_to) if d_to else req.end_date
 
-            days_count = 0
-            if s_date <= e_date:
-                master = getattr(req.employee, 'master_employee', None)
-                branch_obj = master.branch if master else req.employee.branch
-                policy_str = master.weekly_holiday_policy if (master and master.weekly_holiday_policy) else ''
-                policy = [day.strip().lower() for day in policy_str.split(',') if day.strip()]
-
-                curr = s_date
-                while curr <= e_date:
-                    day_name = curr.strftime('%A').lower()
-                    if day_name in policy:
-                        curr += timedelta(days=1)
-                        continue
-
-                    holiday_qs = Holiday.objects.filter(date=curr)
-                    if branch_obj:
-                        holiday_qs = holiday_qs.filter(Q(branch=branch_obj) | Q(branch__isnull=True))
-                    else:
-                        holiday_qs = holiday_qs.filter(branch__isnull=True)
-                    if holiday_qs.exists():
-                        curr += timedelta(days=1)
-                        continue
-
-                    days_count += 1
-                    curr += timedelta(days=1)
-            else:
-                days_count = 0
+            from apps.attendance.schedule_utils import count_employee_working_days
+            days_count = count_employee_working_days(req.employee, s_date, e_date)
 
             data.append([
                 str(idx),

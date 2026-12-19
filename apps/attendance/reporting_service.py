@@ -268,28 +268,13 @@ def is_date_employed(target_date, employee, eligibility=None):
 
 
 def _get_working_day_set(schedule):
-    if schedule is not None:
-        return {day.lower() for day in (schedule.working_days or [])}
-    try:
-        first_schedule = OfficeSchedule.objects.first()
-        if first_schedule and first_schedule.working_days:
-            return {day.lower() for day in first_schedule.working_days}
-    except Exception:
-        pass
-    return {'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday'}
+    from apps.attendance.schedule_utils import get_working_day_set
+    return get_working_day_set(schedule)
+
 
 def _get_working_days(year, month, schedule=None):
-    cal_mod.setfirstweekday(cal_mod.SATURDAY)
-    working_day_set = _get_working_day_set(schedule)
-    count = 0
-    first_wd = cal_mod.firstweekday()
-    for week in cal_mod.monthcalendar(year, month):
-        for idx, day in enumerate(week):
-            if day:
-                actual_weekday = (first_wd + idx) % 7
-                if cal_mod.day_name[actual_weekday].lower() in working_day_set:
-                    count += 1
-    return count
+    from apps.attendance.schedule_utils import get_monthly_working_days
+    return get_monthly_working_days(year, month, schedule=schedule)
 
 class OptimizedSchedule:
     def __init__(self, employee, policies_by_branch=None, global_policy=None):
