@@ -354,14 +354,6 @@ class RBACRegistryService:
                             'description': 'Project categorization, contract templates, and billing',
                             'submenus': []
                         },
-                        {
-                            'code': 'project_gantt',
-                            'name': 'Interactive Gantt Chart',
-                            'route': 'projects:project_gantt_global',
-                            'fallback_url': '/projects/gantt/',
-                            'description': 'Interactive timeline schedule and dependency critical path',
-                            'submenus': []
-                        },
                     ]
                 }
             ]

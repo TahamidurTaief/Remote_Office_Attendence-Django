@@ -525,17 +525,6 @@ class GlobalSearchService:
                     'keywords': ['task templates', 'project templates', 'submenu'],
                 })
 
-            url_gantt = cls.safe_reverse('projects:project_gantt_global', fallback='/projects/gantt/')
-            if url_gantt:
-                items.append({
-                    'label': 'Interactive Gantt Chart',
-                    'href': url_gantt,
-                    'icon': 'bar-chart-2',
-                    'group': 'Work',
-                    'description': 'Interactive timeline schedule and dependency critical path',
-                    'keywords': ['gantt', 'gantt chart', 'project timeline', 'submenu'],
-                })
-
         # ── 7. Leave & Expenses ─────────────────────────────────────────
         if is_admin_or_mgr or cls.has_module_view(user, 'leave'):
             url_leave_admin = cls.safe_reverse('leave:leave_admin_dashboard', fallback='/leave/admin/')
