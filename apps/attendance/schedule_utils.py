@@ -493,6 +493,25 @@ def evaluate_checkout_eligibility(check_in_time, checkout_time, employee=None, s
     }
 
 
+def is_session_open_for_event(session, event_time, employee=None, local_today=None):
+    """
+    Determine whether an open check-in session is still within its active checkout
+    window at `event_time`, using `checkout_deadline_at` or `evaluate_checkout_eligibility`.
+    """
+    if session.checkout_deadline_at is not None:
+        return event_time < session.checkout_deadline_at
+    if session.check_in_time is not None:
+        elig = evaluate_checkout_eligibility(
+            session.check_in_time,
+            event_time,
+            employee=employee or session.employee,
+        )
+        if elig['resolved']:
+            return elig['allowed']
+    ref_today = local_today if local_today is not None else timezone.localdate(event_time)
+    return session.date == ref_today
+
+
 def get_current_active_session_info(employee, now=None, policy=None):
     """
     Resolve the employee's currently eligible active check-in session using a single
@@ -506,10 +525,6 @@ def get_current_active_session_info(employee, now=None, policy=None):
     ref_now = now or timezone.localtime()
     local_today = timezone.localdate(ref_now)
 
-    if policy is None:
-        from apps.attendance.views import get_attendance_policy
-        policy = get_attendance_policy(employee)
-
     open_sessions = list(
         Attendance.objects.filter(
             employee=employee,
@@ -522,19 +537,10 @@ def get_current_active_session_info(employee, now=None, policy=None):
     if not open_sessions:
         return {'active_session': None, 'unresolved_past_count': 0}
 
-    if not getattr(policy, 'shift_lifecycle_enforced', False):
-        active = next((s for s in open_sessions if s.date == local_today), None)
-        past_count = sum(1 for s in open_sessions if s.date != local_today)
-        return {'active_session': active, 'unresolved_past_count': past_count}
-
     active = None
     past_count = 0
     for s in open_sessions:
-        if s.checkout_deadline_at is not None:
-            eligible = ref_now < s.checkout_deadline_at
-        else:
-            eligible = s.date == local_today
-
+        eligible = is_session_open_for_event(s, ref_now, employee=employee, local_today=local_today)
         if eligible and active is None:
             active = s
         elif not eligible:

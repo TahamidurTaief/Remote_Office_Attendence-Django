@@ -437,20 +437,24 @@ class AttendanceTransactionService:
 
             policy = get_attendance_policy(emp_locked)
 
+            from .schedule_utils import is_session_open_for_event, resolve_checkout_window
+            open_sessions = list(
+                Attendance.objects.filter(
+                    employee=emp_locked,
+                    attendance_type='check_in',
+                    check_out_time__isnull=True,
+                    is_expired=False,
+                ).order_by('-check_in_time')[:10]
+            )
+            active_session = next(
+                (s for s in open_sessions if is_session_open_for_event(s, event_time, employee=emp_locked, local_today=today)),
+                None,
+            )
+
             shift_snapshot_kwargs = {}
             if getattr(policy, 'shift_lifecycle_enforced', False):
-                from django.db.models import Q
-                from .schedule_utils import resolve_checkout_window
                 win = resolve_checkout_window(event_time, employee=emp_locked)
                 if win['resolved']:
-                    active_session = Attendance.objects.filter(
-                        employee=emp_locked,
-                        attendance_type='check_in',
-                        check_out_time__isnull=True,
-                        is_expired=False,
-                    ).filter(
-                        Q(shift_date=win['shift_date']) | Q(shift_date__isnull=True, date=today)
-                    ).first()
                     shift_snapshot_kwargs = {
                         'shift_date': win['shift_date'],
                         'shift_start_time': win['shift_start_at'].timetz().replace(tzinfo=None),
@@ -459,22 +463,6 @@ class AttendanceTransactionService:
                         'checkout_deadline_at': win['checkout_deadline_at'],
                         'shift_policy_version': policy.shift_policy_version,
                     }
-                else:
-                    active_session = Attendance.objects.filter(
-                        employee=emp_locked,
-                        date=today,
-                        attendance_type='check_in',
-                        check_out_time__isnull=True,
-                        is_expired=False,
-                    ).first()
-            else:
-                active_session = Attendance.objects.filter(
-                    employee=emp_locked,
-                    date=today,
-                    attendance_type='check_in',
-                    check_out_time__isnull=True,
-                    is_expired=False
-                ).first()
 
             if active_session:
                 if sync_uuid and str(active_session.sync_uuid) == str(sync_uuid):
@@ -858,10 +846,10 @@ class AttendanceTransactionService:
                         )
                     # Disambiguate when stale historical sessions remain open alongside
                     # a single eligible session for event_time's date or shift window.
+                    from .schedule_utils import is_session_open_for_event
                     eligible_candidates = [
                         s for s in open_candidates
-                        if (s.checkout_deadline_at is not None and event_time < s.checkout_deadline_at)
-                        or (s.checkout_deadline_at is None and s.date == today)
+                        if is_session_open_for_event(s, event_time, employee=emp_locked, local_today=today)
                     ]
                     if len(eligible_candidates) == 1:
                         attendance = eligible_candidates[0]
