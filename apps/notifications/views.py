@@ -140,18 +140,22 @@ def notification_count(request):
 @login_required
 @require_POST
 def mark_read(request, pk):
+    from apps.accounts.context_processors import invalidate_unread_notif_cache
     Notification.objects.filter(
         pk=pk, recipient=request.user
     ).update(is_read=True)
+    invalidate_unread_notif_cache(request.user.id)
     return JsonResponse({'success': True})
 
 
 @login_required
 @require_POST
 def mark_all_read(request):
+    from apps.accounts.context_processors import invalidate_unread_notif_cache
     Notification.objects.filter(
         recipient=request.user, is_read=False
     ).update(is_read=True)
+    invalidate_unread_notif_cache(request.user.id)
     return redirect('notifications:list')
 
 

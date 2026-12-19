@@ -247,6 +247,8 @@ class ApproveLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.success(request, f"Leave request for {leave_request.employee.full_name} has been approved.")
                 else:
                     messages.error(request, "This request has already been processed.")
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         referer = request.META.get('HTTP_REFERER')
         if referer:
             return redirect(referer)
@@ -274,6 +276,8 @@ class RejectLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.success(request, f"Leave request for {leave_request.employee.full_name} has been rejected.")
                 else:
                     messages.error(request, "This request has already been processed.")
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         referer = request.META.get('HTTP_REFERER')
         if referer:
             return redirect(referer)
@@ -294,6 +298,8 @@ class ReturnLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.error(request, str(e))
             else:
                 messages.error(request, "This request cannot be returned.")
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         referer = request.META.get('HTTP_REFERER')
         if referer:
             return redirect(referer)
@@ -446,6 +452,8 @@ class AdminLeaveTypeCreateView(AdminRequiredMixin, CreateView):
     def form_valid(self, form):
         messages.success(self.request, f"Leave type '{form.cleaned_data['name']}' created successfully.")
         response = super().form_valid(form)
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         next_url = self.request.GET.get('next') or self.request.POST.get('next')
         from django.utils.http import url_has_allowed_host_and_scheme
         if next_url and url_has_allowed_host_and_scheme(url=next_url, allowed_hosts={self.request.get_host()}):
@@ -470,6 +478,8 @@ class AdminLeaveTypeUpdateView(AdminRequiredMixin, UpdateView):
     def form_valid(self, form):
         messages.success(self.request, f"Leave type '{form.cleaned_data['name']}' updated successfully.")
         response = super().form_valid(form)
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
             return HttpResponse('<script>window.location.reload();</script>')
@@ -626,6 +636,8 @@ class StaffLeaveRequestCreateView(StaffOrManagerMixin, CreateView):
             form.instance.synced_at = timezone.now()
 
         response = super().form_valid(form)
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
 
         if client_time:
             LeaveRequest.objects.filter(pk=form.instance.pk).update(requested_at=client_time)
@@ -652,6 +664,8 @@ class RescheduleLeaveRequestView(AdminRequiredMixin, UpdateView):
         form.instance.reviewed_at = timezone.now()
         
         response = super().form_valid(form)
+        from apps.accounts.context_processors import invalidate_pending_leave_cache
+        invalidate_pending_leave_cache()
         
         messages.success(
             self.request,
@@ -696,6 +710,8 @@ class CancelLeaveRequestView(StaffOrManagerMixin, View):
             # Transition leave request status to cancelled
             leave_request.status = 'cancelled'
             leave_request.save()
+            from apps.accounts.context_processors import invalidate_pending_leave_cache
+            invalidate_pending_leave_cache()
             messages.success(request, "Your leave request has been cancelled.")
 
             return redirect('leave:staff_dashboard')

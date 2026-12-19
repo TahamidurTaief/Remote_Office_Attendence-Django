@@ -1,3 +1,33 @@
+from django.core.cache import cache
+from django.db import connection
+
+BADGE_CACHE_TIMEOUT = 300
+
+
+def _schema_key():
+    return getattr(connection, 'schema_name', 'default')
+
+
+def expired_data_cache_key(user_id):
+    return f'ctx_expired_data_count:{_schema_key()}:{user_id}'
+
+
+def unread_notif_cache_key(user_id):
+    return f'ctx_unread_notifs:{_schema_key()}:{user_id}'
+
+
+def pending_leave_cache_key():
+    return f'ctx_pending_leave_count:{_schema_key()}'
+
+
+def invalidate_unread_notif_cache(user_id):
+    cache.delete(unread_notif_cache_key(user_id))
+
+
+def invalidate_pending_leave_cache():
+    cache.delete(pending_leave_cache_key())
+
+
 def notifications(request):
     expired_count = 0
     unread_count = 0
@@ -15,7 +45,11 @@ def notifications(request):
                     expired_count = request._expired_data_count
                 else:
                     from apps.attendance.models import Attendance
-                    expired_count = Attendance.objects.filter(is_expired=True).count()
+                    expired_count = cache.get_or_set(
+                        expired_data_cache_key(request.user.id),
+                        lambda: Attendance.objects.filter(is_expired=True).count(),
+                        timeout=BADGE_CACHE_TIMEOUT,
+                    )
                     request._expired_data_count = expired_count
             except Exception:
                 expired_count = 0
@@ -25,9 +59,13 @@ def notifications(request):
                     unread_count = request._unread_notification_count
                 else:
                     from apps.notifications.models import Notification
-                    unread_count = Notification.objects.filter(
-                        recipient=request.user, is_read=False
-                    ).count()
+                    unread_count = cache.get_or_set(
+                        unread_notif_cache_key(request.user.id),
+                        lambda: Notification.objects.filter(
+                            recipient=request.user, is_read=False
+                        ).count(),
+                        timeout=BADGE_CACHE_TIMEOUT,
+                    )
                     request._unread_notification_count = unread_count
             except Exception:
                 unread_count = 0
@@ -37,7 +75,11 @@ def notifications(request):
                     pending_leave_count = request._pending_leave_count
                 else:
                     from apps.leave.models import LeaveRequest
-                    pending_leave_count = LeaveRequest.objects.filter(status='pending').count()
+                    pending_leave_count = cache.get_or_set(
+                        pending_leave_cache_key(),
+                        lambda: LeaveRequest.objects.filter(status='pending').count(),
+                        timeout=BADGE_CACHE_TIMEOUT,
+                    )
                     request._pending_leave_count = pending_leave_count
             except Exception:
                 pending_leave_count = 0
