@@ -1,0 +1,62 @@
+{# Mobile View #}
+<div class="block sm:hidden space-y-2.5">
+    {% for log in progress_logs %}
+    <c-mobile-record-card
+        title="{{ log.date|date:'d M Y' }}"
+        subtitle="Supervisor: {{ log.supervisor_name|default:'—' }}"
+        status="{% if log.delay_reason %}Delayed{% else %}Logged{% endif %}">
+        <c-slot name="meta">
+            <span>Manpower: {% if log.manpower_count is not None %}{{ log.manpower_count }}{% else %}—{% endif %}</span>
+            <span class="truncate">{{ log.completed_work }}</span>
+        </c-slot>
+    </c-mobile-record-card>
+    {% empty %}
+    <c-card padding="lg">
+        <c-empty-state icon="clipboard-list" title="No progress logs yet" description="Record daily progress and site conditions above."></c-empty-state>
+    </c-card>
+    {% endfor %}
+</div>
+
+{# Desktop View #}
+<div class="hidden sm:block">
+    <c-card padding="none">
+        <c-table>
+            <c-slot name="header">
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Date</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Supervisor</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Manpower</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Planned Work</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Completed Work</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Delay Reason</th>
+            </c-slot>
+            {% for log in progress_logs %}
+            <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
+                <td class="py-2.5 px-3 text-[12px] font-medium text-gray-800 dark:text-gray-200">{{ log.supervisor_name|default:"—" }}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if log.manpower_count is not None %}{{ log.manpower_count }}{% else %}—{% endif %}</td>
+                <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-300">{{ log.planned_work|default:"—" }}</td>
+                <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-300">{{ log.completed_work|default:"—" }}</td>
+                <td class="py-2.5 px-3 text-[11px] text-gray-500">{{ log.delay_reason|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="py-8 text-center">
+                    <c-empty-state icon="clipboard-list" title="No progress logs yet" description="Record daily site logs to track progress."></c-empty-state>
+                </td>
+            </tr>
+            {% endfor %}
+        </c-table>
+    </c-card>
+</div>
+
+{% if page_obj.has_other_pages %}
+<div class="pt-2 flex items-center justify-between gap-2 text-xs">
+    {% if page_obj.has_previous %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_logs' project.pk %}?page={{ page_obj.previous_page_number }}" hx-target="#tab-logs-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Previous" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+    <span class="text-gray-500 font-mono">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_logs' project.pk %}?page={{ page_obj.next_page_number }}" hx-target="#tab-logs-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Next" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+</div>
+{% endif %}

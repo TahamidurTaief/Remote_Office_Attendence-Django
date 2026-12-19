@@ -21,6 +21,7 @@ def validate_task_attachment(file):
 
 class ProjectType(models.Model):
     name = models.CharField(max_length=100, unique=True)
+    requires_hvac_fields = models.BooleanField(default=False)
 
     def __str__(self):
         return self.name
@@ -183,6 +184,11 @@ class Project(models.Model):
         Project.objects.filter(pk=self.pk).update(**update_fields)
         self.progress_percent = progress
 
+    class Meta:
+        indexes = [
+            models.Index(fields=['status', 'branch']),
+        ]
+
 
 class TaskTemplate(models.Model):
     name = models.CharField(max_length=255)
@@ -274,6 +280,10 @@ class ProjectTask(models.Model):
         ordering = ['order']
         permissions = [
             ('assign_projecttask', 'Can assign project task'),
+        ]
+        indexes = [
+            models.Index(fields=['project', 'order']),
+            models.Index(fields=['responsible_person', 'status']),
         ]
 
     # ── Computed properties ────────────────────────────────────────────────────
@@ -608,43 +618,65 @@ class ProjectMaterial(models.Model):
     required_qty = models.DecimalField(max_digits=10, decimal_places=2)
     received_qty = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     remarks = models.TextField(blank=True)
+    last_alert_at = models.DateTimeField(null=True, blank=True)
 
     @property
     def balance(self):
         return self.required_qty - self.received_qty
 
     def save(self, *args, **kwargs):
+        from django.db import transaction
+        from django.utils import timezone
+
         is_trigger = False
         if self.received_qty == 0:
             if self.pk:
                 try:
-                    old_received = ProjectMaterial.objects.get(pk=self.pk).received_qty
+                    old_received = ProjectMaterial.objects.only('received_qty').get(pk=self.pk).received_qty
                     if old_received > 0:
                         is_trigger = True
                 except ProjectMaterial.DoesNotExist:
                     is_trigger = True
             else:
                 is_trigger = True
-                
+
         super().save(*args, **kwargs)
-        
-        if is_trigger and self.project.completion_date and self.project.project_managers.exists():
-            from datetime import date
-            days_left = (self.project.completion_date - date.today()).days
-            if days_left <= 7:
-                from apps.notifications.dispatch import send_email_notification
-                pms = self.project.project_managers.filter(is_active=True)
-                for pm in pms:
-                    if pm.user:
-                        subject = f"URGENT: Material Zero-Received: {self.material_name} in Project {self.project.name}"
-                        message = (
-                            f"Hello {pm.full_name},\n\n"
-                            f"The material '{self.material_name}' in project '{self.project.name}' has 0 received quantity, "
-                            f"and the project completion deadline is approaching on {self.project.completion_date} "
-                            f"(in {days_left} days).\n\n"
-                            f"Regards,\nFieldTrack System"
-                        )
-                        send_email_notification(pm.user, subject, message)
+
+        if is_trigger and self.project_id and self.project.completion_date:
+            today = timezone.localdate()
+            already_alerted_today = (
+                self.last_alert_at is not None
+                and timezone.localtime(self.last_alert_at).date() >= today
+            )
+            days_left = (self.project.completion_date - today).days
+            if not already_alerted_today and days_left <= 7:
+                now_ts = timezone.now()
+                ProjectMaterial.objects.filter(pk=self.pk).update(last_alert_at=now_ts)
+                self.last_alert_at = now_ts
+
+                project_id = self.project_id
+                project_name = self.project.name
+                completion_date = self.project.completion_date
+                material_name = self.material_name
+
+                def _send_material_alerts():
+                    from apps.notifications.dispatch import send_email_notification
+                    pms = list(
+                        self.project.project_managers.filter(is_active=True).select_related('user')
+                    )
+                    for pm in pms:
+                        if pm.user:
+                            subject = f"URGENT: Material Zero-Received: {material_name} in Project {project_name}"
+                            message = (
+                                f"Hello {pm.full_name},\n\n"
+                                f"The material '{material_name}' in project '{project_name}' has 0 received quantity, "
+                                f"and the project completion deadline is approaching on {completion_date} "
+                                f"(in {days_left} days).\n\n"
+                                f"Regards,\nFieldTrack System"
+                            )
+                            send_email_notification(pm.user, subject, message)
+
+                transaction.on_commit(_send_material_alerts)
 
     def __str__(self):
         return f"{self.project.name} - {self.material_name}"

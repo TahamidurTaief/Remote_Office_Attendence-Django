@@ -110,6 +110,7 @@ def apply_task_template(project, template, *, force=False):
             current_start = planned_finish + timedelta(days=1)
             current_order += 1
 
-        ProjectTask.objects.bulk_create(to_create)
-        project.recalculate_progress()
+        from apps.projects.signals import defer_progress_recalc
+        with defer_progress_recalc(project):
+            ProjectTask.objects.bulk_create(to_create)
         return True, [], len(to_create)

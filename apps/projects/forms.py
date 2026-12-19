@@ -7,9 +7,10 @@ SELECT_INPUT = "ft-input"
 class ProjectTypeForm(forms.ModelForm):
     class Meta:
         model = ProjectType
-        fields = ['name']
+        fields = ['name', 'requires_hvac_fields']
         widgets = {
             'name': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. HVAC Installation, Electrical'}),
+            'requires_hvac_fields': forms.CheckboxInput(attrs={'class': 'rounded border-gray-300 text-primary'}),
         }
 
 class ProjectForm(forms.ModelForm):
@@ -116,9 +117,9 @@ class ProjectForm(forms.ModelForm):
         if start_date and completion_date and completion_date < start_date:
             self.add_error('completion_date', 'Completion date cannot be before the start date.')
 
-        if project_type and project_type.name == 'HVAC Installation':
+        if project_type and project_type.requires_hvac_fields:
             if not system_type:
-                self.add_error('system_type', 'System type is required for HVAC Installation projects.')
+                self.add_error('system_type', 'System type is required for this project type.')
         else:
             cleaned_data['system_type'] = ''
             cleaned_data['hvac_capacity_tr'] = None

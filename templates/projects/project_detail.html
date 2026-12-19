@@ -179,7 +179,7 @@
                     <dt class="text-[11px] font-medium text-gray-500 dark:text-gray-400">Project Type</dt>
                     <dd class="font-semibold text-gray-800 dark:text-gray-200">{{ project.project_type.name }}</dd>
                 </div>
-                {% if project.project_type.name == 'HVAC Installation' %}
+                {% if project.project_type.requires_hvac_fields %}
                 <div class="flex items-baseline justify-between border-b border-gray-50 dark:border-slate-800/60 pb-1.5">
                     <dt class="text-[11px] font-medium text-gray-500 dark:text-gray-400">System Type</dt>
                     <dd class="font-semibold text-gray-800 dark:text-gray-200">{{ project.system_type|default:"—" }}</dd>
@@ -291,25 +291,37 @@
 
         <c-tab-button
             label="Daily Progress Logs"
-            count="{{ progress_logs.count }}"
+            count="{{ logs_count }}"
             icon="clipboard-list"
             active_condition="activeTab === 'logs'"
+            hx-get="{% url 'projects:project_partial_logs' project.pk %}"
+            hx-target="#tab-logs-content"
+            hx-trigger="click once"
+            hx-swap="innerHTML"
             @click="activeTab = 'logs'">
         </c-tab-button>
 
         <c-tab-button
             label="Manpower Deployment"
-            count="{{ manpower_logs.count }}"
+            count="{{ manpower_count }}"
             icon="users"
             active_condition="activeTab === 'manpower'"
+            hx-get="{% url 'projects:project_partial_manpower' project.pk %}"
+            hx-target="#tab-manpower-content"
+            hx-trigger="click once"
+            hx-swap="innerHTML"
             @click="activeTab = 'manpower'">
         </c-tab-button>
 
         <c-tab-button
             label="Material Tracking"
-            count="{{ materials.count }}"
+            count="{{ materials_count }}"
             icon="package"
             active_condition="activeTab === 'materials'"
+            hx-get="{% url 'projects:project_partial_materials' project.pk %}"
+            hx-target="#tab-materials-content"
+            hx-trigger="click once"
+            hx-swap="innerHTML"
             @click="activeTab = 'materials'">
         </c-tab-button>
 
@@ -322,9 +334,12 @@
 
         <c-tab-button
             label="Activity History"
-            count="{{ activities.count }}"
             icon="history"
             active_condition="activeTab === 'activities'"
+            hx-get="{% url 'projects:project_partial_activities' project.pk %}"
+            hx-target="#tab-activities-content"
+            hx-trigger="click once"
+            hx-swap="innerHTML"
             @click="activeTab = 'activities'">
         </c-tab-button>
     </div>
@@ -595,91 +610,12 @@
         <c-card padding="sm">
             <c-section-header title="Daily Progress Logs" subtitle="Field activity notes, completed works, and delay explanations">
                 <c-slot name="actions">
-                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-log-modal'})" variant="primary" size="sm" icon="plus" label="Add Daily Log"></c-button>
+                    <c-button type="button" @click="('open-modal', {id: 'add-log-modal'})" variant="primary" size="sm" icon="plus" label="Add Daily Log"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
-
-        {# Mobile View #}
-        <div class="block sm:hidden space-y-2.5">
-            {% for log in progress_logs %}
-            <c-mobile-record-card
-                title="{{ log.date|date:'d M Y' }} - Supervisor: {{ log.supervisor_name }}"
-                subtitle="Manpower: {{ log.manpower_count|default:'0' }} workers">
-                <c-slot name="meta">
-                    <div class="w-full space-y-1">
-                        {% if log.planned_work %}
-                        <p class="text-[11px] text-gray-700 dark:text-gray-300"><strong>Planned:</strong> {{ log.planned_work|truncatechars:100 }}</p>
-                        {% endif %}
-                        {% if log.completed_work %}
-                        <p class="text-[11px] text-gray-700 dark:text-gray-300"><strong>Done:</strong> {{ log.completed_work|truncatechars:100 }}</p>
-                        {% endif %}
-                        {% if log.delay_reason %}
-                        <p class="text-[10px] text-red-600 dark:text-red-400 font-semibold">Delay: {{ log.delay_reason }}</p>
-                        {% endif %}
-                    </div>
-                </c-slot>
-                <c-slot name="actions">
-                    <c-button href="{% url 'projects:progress_log_edit' log.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Log"></c-button>
-                    <form action="{% url 'projects:progress_log_delete' log.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
-                        {% csrf_token %}
-                        <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Log"></c-button>
-                    </form>
-                </c-slot>
-            </c-mobile-record-card>
-            {% empty %}
-            <c-card padding="lg">
-                <c-empty-state icon="clipboard-list" title="No progress logs yet" description="Add daily progress logs to document ongoing field works."></c-empty-state>
-            </c-card>
-            {% endfor %}
-        </div>
-
-        {# Desktop View #}
-        <div class="hidden sm:block">
-            <c-card padding="none">
-                <c-table>
-                    <c-slot name="header">
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Date</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Supervisor</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Manpower</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Planned Work</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Completed Work</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Delays</th>
-                        <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
-                    </c-slot>
-                    {% for log in progress_logs %}
-                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                        <td class="py-2.5 px-3 text-[11px] font-bold text-gray-800 dark:text-gray-200 font-mono whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
-                        <td class="py-2.5 px-3 text-[12px] text-gray-700 dark:text-gray-300 font-medium">{{ log.supervisor_name }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-400 font-mono">{{ log.manpower_count|default:"0" }}</td>
-                        <td class="py-2.5 px-3 text-[12px] text-gray-800 dark:text-gray-200 max-w-xs truncate">{{ log.planned_work|default:"—" }}</td>
-                        <td class="py-2.5 px-3 text-[12px] text-gray-800 dark:text-gray-200 max-w-xs truncate">{{ log.completed_work }}</td>
-                        <td class="py-2.5 px-3 text-[11px]">
-                            {% if log.delay_reason %}
-                            <c-badge variant="danger" size="sm" label="{{ log.delay_reason|truncatechars:25 }}"></c-badge>
-                            {% else %}
-                            <span class="text-gray-400 text-[10px]">—</span>
-                            {% endif %}
-                        </td>
-                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div class="flex items-center justify-end gap-1">
-                                <c-button href="{% url 'projects:progress_log_edit' log.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Log"></c-button>
-                                <form action="{% url 'projects:progress_log_delete' log.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
-                                    {% csrf_token %}
-                                    <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Log"></c-button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="7" class="py-8 text-center text-gray-400">
-                            <c-empty-state icon="clipboard-list" title="No progress logs yet" description="Add daily progress logs to document ongoing field works."></c-empty-state>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </c-table>
-            </c-card>
+        <div id="tab-logs-content">
+            <c-card padding="md"><c-loading-spinner></c-loading-spinner></c-card>
         </div>
     </div>
 
@@ -689,89 +625,12 @@
             <c-section-header title="Manpower Deployment" subtitle="Trade requirements, required allocations, and present worker headcounts">
                 <c-slot name="actions">
                     <c-button href="{% url 'projects:export_manpower_csv' project.pk %}" variant="secondary" size="sm" icon="download" label="CSV"></c-button>
-                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-manpower-modal'})" variant="primary" size="sm" icon="plus" label="Add Requirement"></c-button>
+                    <c-button type="button" @click="('open-modal', {id: 'add-manpower-modal'})" variant="primary" size="sm" icon="plus" label="Add Requirement"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
-
-        {# Mobile View #}
-        <div class="block sm:hidden space-y-2.5">
-            {% for log in manpower_logs %}
-            <c-mobile-record-card
-                title="{{ log.date|date:'d M Y' }} - {{ log.trade }}"
-                subtitle="Req: {{ log.required_count }} | Pres: {{ log.present_count|default:'Pending' }}"
-                status="{% if log.present_count == None %}pending{% elif log.present_count < log.required_count %}absent{% else %}present{% endif %}">
-                <c-slot name="actions">
-                    <form action="{% url 'projects:manpower_autofill' log.pk %}" method="POST" class="inline">
-                        {% csrf_token %}
-                        <c-button type="submit" variant="ghost" size="sm" icon="refresh-cw" title="Auto-fill"></c-button>
-                    </form>
-                    <c-button href="{% url 'projects:manpower_edit' log.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
-                    <form action="{% url 'projects:manpower_delete' log.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
-                        {% csrf_token %}
-                        <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete"></c-button>
-                    </form>
-                </c-slot>
-            </c-mobile-record-card>
-            {% empty %}
-            <c-card padding="lg">
-                <c-empty-state icon="users" title="No manpower logs yet" description="Add daily trade workforce allocations."></c-empty-state>
-            </c-card>
-            {% endfor %}
-        </div>
-
-        {# Desktop View #}
-        <div class="hidden sm:block">
-            <c-card padding="none">
-                <c-table>
-                    <c-slot name="header">
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Date</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Trade</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Required</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Present</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Status</th>
-                        <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
-                    </c-slot>
-                    {% for log in manpower_logs %}
-                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                        <td class="py-2.5 px-3 text-[11px] font-bold text-gray-800 dark:text-gray-200 font-mono whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
-                        <td class="py-2.5 px-3 text-[12px] text-gray-800 dark:text-gray-200 font-semibold">{{ log.trade }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-700 dark:text-gray-300 font-mono">{{ log.required_count }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-700 dark:text-gray-300 font-mono">
-                            {% if log.present_count != None %}{{ log.present_count }}{% else %}<span class="text-gray-400 italic">Not set</span>{% endif %}
-                        </td>
-                        <td class="py-2.5 px-3">
-                            {% if log.present_count == None %}
-                            <c-badge variant="neutral" size="sm" label="Pending"></c-badge>
-                            {% elif log.present_count < log.required_count %}
-                            <c-badge variant="danger" size="sm" label="Shortage"></c-badge>
-                            {% else %}
-                            <c-badge variant="success" size="sm" label="Sufficient"></c-badge>
-                            {% endif %}
-                        </td>
-                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div class="flex items-center justify-end gap-1">
-                                <form action="{% url 'projects:manpower_autofill' log.pk %}" method="POST" class="inline">
-                                    {% csrf_token %}
-                                    <c-button type="submit" variant="ghost" size="sm" icon="refresh-cw" title="Auto-fill"></c-button>
-                                </form>
-                                <c-button href="{% url 'projects:manpower_edit' log.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
-                                <form action="{% url 'projects:manpower_delete' log.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
-                                    {% csrf_token %}
-                                    <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete"></c-button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="6" class="py-8 text-center text-gray-400">
-                            <c-empty-state icon="users" title="No manpower allocations" description="Add requirements to manage site trades."></c-empty-state>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </c-table>
-            </c-card>
+        <div id="tab-manpower-content">
+            <c-card padding="md"><c-loading-spinner></c-loading-spinner></c-card>
         </div>
     </div>
 
@@ -781,94 +640,12 @@
             <c-section-header title="Material Tracking" subtitle="Procurement ledger tracking required, received, and remaining materials">
                 <c-slot name="actions">
                     <c-button href="{% url 'projects:export_materials_csv' project.pk %}" variant="secondary" size="sm" icon="download" label="CSV"></c-button>
-                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-material-modal'})" variant="primary" size="sm" icon="plus" label="Add Material"></c-button>
+                    <c-button type="button" @click="('open-modal', {id: 'add-material-modal'})" variant="primary" size="sm" icon="plus" label="Add Material"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
-
-        {# Mobile View #}
-        <div class="block sm:hidden space-y-2.5">
-            {% for mat in materials %}
-            <c-mobile-record-card
-                title="{{ mat.material_name }}"
-                subtitle="Req: {{ mat.required_qty }} {{ mat.unit }} | Recv: {{ mat.received_qty }} | Bal: {{ mat.balance }}"
-                status="{% if mat.received_qty >= mat.required_qty %}active{% elif mat.received_qty > 0 %}pending{% else %}inactive{% endif %}">
-                <c-slot name="actions">
-                    <form action="{% url 'projects:material_increment' mat.pk %}" method="POST" class="flex items-center gap-1">
-                        {% csrf_token %}
-                        <c-input type="number" name="increment_qty" placeholder="+Qty" required="true" step='0.01' min='0.01' extra_class="w-20"></c-input>
-                        <c-button type="submit" variant="primary" size="sm" icon="plus" title="Add Quantity"></c-button>
-                    </form>
-                    <c-button href="{% url 'projects:material_edit' mat.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Material"></c-button>
-                    <form action="{% url 'projects:material_delete' mat.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete material?', () => $el.submit()) : $el.submit()">
-                        {% csrf_token %}
-                        <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Material"></c-button>
-                    </form>
-                </c-slot>
-            </c-mobile-record-card>
-            {% empty %}
-            <c-card padding="lg">
-                <c-empty-state icon="package" title="No materials registered" description="Add project materials to track inventory delivery."></c-empty-state>
-            </c-card>
-            {% endfor %}
-        </div>
-
-        {# Desktop View #}
-        <div class="hidden sm:block">
-            <c-card padding="none">
-                <c-table>
-                    <c-slot name="header">
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Material</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Unit</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Required</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Received</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Balance</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Status</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Quick Add</th>
-                        <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
-                    </c-slot>
-                    {% for mat in materials %}
-                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                        <td class="py-2.5 px-3 text-[12px] text-gray-900 dark:text-white font-semibold">{{ mat.material_name }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-400">{{ mat.unit }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-800 dark:text-gray-200 font-mono">{{ mat.required_qty }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-800 dark:text-gray-200 font-mono">{{ mat.received_qty }}</td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-800 dark:text-gray-200 font-mono font-bold">{{ mat.balance }}</td>
-                        <td class="py-2.5 px-3">
-                            {% if mat.received_qty >= mat.required_qty %}
-                            <c-badge variant="success" size="sm" label="Fully Received"></c-badge>
-                            {% elif mat.received_qty > 0 %}
-                            <c-badge variant="warning" size="sm" label="Partial"></c-badge>
-                            {% else %}
-                            <c-badge variant="danger" size="sm" label="Zero Received"></c-badge>
-                            {% endif %}
-                        </td>
-                        <td class="py-2.5 px-3">
-                            <form action="{% url 'projects:material_increment' mat.pk %}" method="POST" class="flex items-center gap-1">
-                                {% csrf_token %}
-                                <c-input type="number" name="increment_qty" placeholder="Qty" required="true" step='0.01' min='0.01' extra_class="w-20"></c-input>
-                                <c-button type="submit" variant="primary" size="sm" icon="plus" title="Add Quantity"></c-button>
-                            </form>
-                        </td>
-                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div class="flex items-center justify-end gap-1">
-                                <c-button href="{% url 'projects:material_edit' mat.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Material"></c-button>
-                                <form action="{% url 'projects:material_delete' mat.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete material?', () => $el.submit()) : $el.submit()">
-                                    {% csrf_token %}
-                                    <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Material"></c-button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="8" class="py-8 text-center text-gray-400">
-                            <c-empty-state icon="package" title="No materials registered" description="Add project materials to track inventory delivery."></c-empty-state>
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </c-table>
-            </c-card>
+        <div id="tab-materials-content">
+            <c-card padding="md"><c-loading-spinner></c-loading-spinner></c-card>
         </div>
     </div>
 
@@ -988,17 +765,8 @@
     <div x-show="activeTab === 'activities'" x-cloak class="space-y-3">
         <c-card padding="md">
             <c-section-header title="Project Activity Log" subtitle="Recent field audits and project task events"></c-section-header>
-            <div class="space-y-2.5 pt-2">
-                {% for act in activities %}
-                <c-project-activity-row
-                    actor_name="{% if act.actor %}{{ act.actor.employee_profile.full_name|default:act.actor.email }}{% else %}System{% endif %}"
-                    verb="{{ act.verb }}"
-                    target="{{ act.target }}"
-                    timesince="{{ act.created_at|timesince }}">
-                </c-project-activity-row>
-                {% empty %}
-                <p class="text-[11px] text-gray-400 italic py-4 text-center">No recent activity logged for this project.</p>
-                {% endfor %}
+            <div id="tab-activities-content">
+                <c-loading-spinner></c-loading-spinner>
             </div>
         </c-card>
     </div>

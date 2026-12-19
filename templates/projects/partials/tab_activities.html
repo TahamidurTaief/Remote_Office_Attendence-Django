@@ -1,0 +1,24 @@
+<div class="space-y-2.5 pt-2">
+    {% for act in activities %}
+    <c-project-activity-row
+        actor_name="{% if act.actor %}{{ act.actor.employee_profile.full_name|default:act.actor.email }}{% else %}System{% endif %}"
+        verb="{{ act.verb }}"
+        target="{{ act.target }}"
+        timesince="{{ act.created_at|timesince }}">
+    </c-project-activity-row>
+    {% empty %}
+    <p class="text-[11px] text-gray-400 italic py-4 text-center">No recent activity logged for this project.</p>
+    {% endfor %}
+</div>
+
+{% if page_obj.has_other_pages %}
+<div class="pt-3 flex items-center justify-between gap-2 text-xs">
+    {% if page_obj.has_previous %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_activities' project.pk %}?page={{ page_obj.previous_page_number }}" hx-target="#tab-activities-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Previous" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+    <span class="text-gray-500 font-mono">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_activities' project.pk %}?page={{ page_obj.next_page_number }}" hx-target="#tab-activities-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Next" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+</div>
+{% endif %}

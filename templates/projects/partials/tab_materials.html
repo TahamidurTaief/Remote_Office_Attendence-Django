@@ -1,0 +1,63 @@
+{# Mobile View #}
+<div class="block sm:hidden space-y-2.5">
+    {% for mat in materials %}
+    <c-mobile-record-card
+        title="{{ mat.material_name }}"
+        subtitle="Unit: {{ mat.unit }}"
+        status="{% if mat.received_qty < mat.required_qty %}Shortfall{% else %}Fulfilled{% endif %}">
+        <c-slot name="meta">
+            <span>Req: {{ mat.required_qty }}</span>
+            <span>Rec: {{ mat.received_qty }}</span>
+            <span>Bal: {{ mat.balance }}</span>
+        </c-slot>
+    </c-mobile-record-card>
+    {% empty %}
+    <c-card padding="lg">
+        <c-empty-state icon="package" title="No materials tracked" description="Add materials required for this project above."></c-empty-state>
+    </c-card>
+    {% endfor %}
+</div>
+
+{# Desktop View #}
+<div class="hidden sm:block">
+    <c-card padding="none">
+        <c-table>
+            <c-slot name="header">
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Material</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Unit</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Required</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Received</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Balance</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Remarks</th>
+            </c-slot>
+            {% for mat in materials %}
+            <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                <td class="py-2.5 px-3 text-[12px] font-semibold text-gray-800 dark:text-gray-200">{{ mat.material_name }}</td>
+                <td class="py-2.5 px-3 text-[11px] text-center text-gray-500">{{ mat.unit }}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono">{{ mat.required_qty }}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono">{{ mat.received_qty }}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono {% if mat.received_qty < mat.required_qty %}text-rose-600 font-semibold{% else %}text-emerald-600{% endif %}">{{ mat.balance }}</td>
+                <td class="py-2.5 px-3 text-[11px] text-gray-500">{{ mat.remarks|default:"—" }}</td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="6" class="py-8 text-center">
+                    <c-empty-state icon="package" title="No materials tracked" description="Add materials required for this project above."></c-empty-state>
+                </td>
+            </tr>
+            {% endfor %}
+        </c-table>
+    </c-card>
+</div>
+
+{% if page_obj.has_other_pages %}
+<div class="pt-2 flex items-center justify-between gap-2 text-xs">
+    {% if page_obj.has_previous %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_materials' project.pk %}?page={{ page_obj.previous_page_number }}" hx-target="#tab-materials-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Previous" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+    <span class="text-gray-500 font-mono">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_materials' project.pk %}?page={{ page_obj.next_page_number }}" hx-target="#tab-materials-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Next" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+</div>
+{% endif %}

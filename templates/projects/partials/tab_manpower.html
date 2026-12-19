@@ -1,0 +1,71 @@
+{# Mobile View #}
+<div class="block sm:hidden space-y-2.5">
+    {% for mp in manpower_logs %}
+    <c-mobile-record-card
+        title="{{ mp.trade }}"
+        subtitle="{{ mp.date|date:'d M Y' }}"
+        status="{% if mp.present_count is not None %}Logged{% else %}Pending{% endif %}">
+        <c-slot name="meta">
+            <span>Required: {% if mp.required_count is not None %}{{ mp.required_count }}{% else %}—{% endif %}</span>
+            <span>Present: {% if mp.present_count is not None %}{{ mp.present_count }}{% else %}—{% endif %}</span>
+        </c-slot>
+        <c-slot name="actions">
+            <form action="{% url 'projects:manpower_autofill' mp.pk %}" method="POST" class="inline">
+                {% csrf_token %}
+                <c-button type="submit" variant="secondary" size="sm" icon="users" label="Auto-Fill" extra_class="min-h-[40px]"></c-button>
+            </form>
+        </c-slot>
+    </c-mobile-record-card>
+    {% empty %}
+    <c-card padding="lg">
+        <c-empty-state icon="users" title="No manpower deployments" description="Add trade manpower requirements above."></c-empty-state>
+    </c-card>
+    {% endfor %}
+</div>
+
+{# Desktop View #}
+<div class="hidden sm:block">
+    <c-card padding="none">
+        <c-table>
+            <c-slot name="header">
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Date</th>
+                <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Trade</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Required</th>
+                <th class="py-2.5 px-3 text-center text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Present</th>
+                <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
+            </c-slot>
+            {% for mp in manpower_logs %}
+            <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
+                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300">{{ mp.date|date:"d/m/Y" }}</td>
+                <td class="py-2.5 px-3 text-[12px] font-semibold text-gray-800 dark:text-gray-200">{{ mp.trade }}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if mp.required_count is not None %}{{ mp.required_count }}{% else %}—{% endif %}</td>
+                <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if mp.present_count is not None %}{{ mp.present_count }}{% else %}—{% endif %}</td>
+                <td class="py-2.5 px-3 text-right">
+                    <form action="{% url 'projects:manpower_autofill' mp.pk %}" method="POST" class="inline">
+                        {% csrf_token %}
+                        <c-button type="submit" variant="secondary" size="sm" icon="users" label="Auto-Fill" extra_class="min-h-[40px]"></c-button>
+                    </form>
+                </td>
+            </tr>
+            {% empty %}
+            <tr>
+                <td colspan="5" class="py-8 text-center">
+                    <c-empty-state icon="users" title="No manpower deployments" description="Add trade manpower requirements above."></c-empty-state>
+                </td>
+            </tr>
+            {% endfor %}
+        </c-table>
+    </c-card>
+</div>
+
+{% if page_obj.has_other_pages %}
+<div class="pt-2 flex items-center justify-between gap-2 text-xs">
+    {% if page_obj.has_previous %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_manpower' project.pk %}?page={{ page_obj.previous_page_number }}" hx-target="#tab-manpower-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Previous" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+    <span class="text-gray-500 font-mono">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+    {% if page_obj.has_next %}
+    <c-button type="button" hx-get="{% url 'projects:project_partial_manpower' project.pk %}?page={{ page_obj.next_page_number }}" hx-target="#tab-manpower-content" hx-swap="innerHTML" variant="secondary" size="sm" label="Next" extra_class="min-h-[40px]"></c-button>
+    {% else %}<span></span>{% endif %}
+</div>
+{% endif %}

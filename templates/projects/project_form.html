@@ -15,14 +15,14 @@
     {# ── Form Card ────────────────────────────────────────────────────── #}
     <c-card padding="md">
         <form method="POST" class="space-y-6" x-data="{
-            projectTypeName: '',
-            get isHVAC() { return this.projectTypeName.toLowerCase().includes('hvac'); }
+            requiresHvac: false,
+            get isHVAC() { return this.requiresHvac; }
         }" x-init="
             const sel = $el.querySelector('select[name=project_type]');
             if (sel) {
                 const update = () => {
                     const opt = sel.options[sel.selectedIndex];
-                    this.projectTypeName = opt ? opt.text.trim() : '';
+                    this.requiresHvac = opt ? (opt.dataset.requiresHvac === 'true') : false;
                 };
                 sel.addEventListener('change', update);
                 update();
@@ -55,7 +55,7 @@
                     extra_class="sm:col-span-3">
                     <option value="">-- Select Type --</option>
                     {% for ptype in form.fields.project_type.queryset %}
-                    <option value="{{ ptype.pk }}" {% if form.project_type.value == ptype.pk or form.project_type.value == ptype.pk|stringformat:'s' %}selected{% endif %}>
+                    <option value="{{ ptype.pk }}" data-requires-hvac="{{ ptype.requires_hvac_fields|yesno:'true,false' }}" {% if form.project_type.value == ptype.pk or form.project_type.value == ptype.pk|stringformat:'s' %}selected{% endif %}>
                         {{ ptype.name }}
                     </option>
                     {% endfor %}

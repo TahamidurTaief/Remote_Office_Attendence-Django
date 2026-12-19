@@ -1207,55 +1207,54 @@ class GanttImportExecutor:
             created_tasks = []
             created_task_ids = []
 
-            for r_idx, r in enumerate(importable_rows):
-                p_start = GanttWorkbookParser._to_date(r.get('planned_start'))
-                p_finish = GanttWorkbookParser._to_date(r.get('planned_finish'))
-                a_start = GanttWorkbookParser._to_date(r.get('actual_start'))
-                a_finish = GanttWorkbookParser._to_date(r.get('actual_finish'))
-                duration = r.get('duration_days') or 1
-                progress = r.get('progress_percent') or 0
-                status = r.get('status') or 'Not Started'
-                resp_id = r.get('responsible_id')
+            from apps.projects.signals import defer_progress_recalc
+            with defer_progress_recalc(project):
+                for r_idx, r in enumerate(importable_rows):
+                    p_start = GanttWorkbookParser._to_date(r.get('planned_start'))
+                    p_finish = GanttWorkbookParser._to_date(r.get('planned_finish'))
+                    a_start = GanttWorkbookParser._to_date(r.get('actual_start'))
+                    a_finish = GanttWorkbookParser._to_date(r.get('actual_finish'))
+                    duration = r.get('duration_days') or 1
+                    progress = r.get('progress_percent') or 0
+                    status = r.get('status') or 'Not Started'
+                    resp_id = r.get('responsible_id')
 
-                # Verification on authoritative server data
-                if not r.get('activity') or not p_start or not p_finish or p_finish < p_start:
-                    raise GanttImportError(
-                        f"Row {r.get('source_row', r_idx+1)} failed validation during confirmation: "
-                        f"{r.get('activity', 'Unnamed task')}",
-                        code="row_validation_failed"
+                    # Verification on authoritative server data
+                    if not r.get('activity') or not p_start or not p_finish or p_finish < p_start:
+                        raise GanttImportError(
+                            f"Row {r.get('source_row', r_idx+1)} failed validation during confirmation: "
+                            f"{r.get('activity', 'Unnamed task')}",
+                            code="row_validation_failed"
+                        )
+
+                    remarks_note = (
+                        f"Imported from {locked_batch.filename} "
+                        f"[Batch: {str(locked_batch.uuid)[:8]} | Sheet: {locked_batch.selected_sheet} | Row: {r.get('source_row')}]"
                     )
 
-                remarks_note = (
-                    f"Imported from {locked_batch.filename} "
-                    f"[Batch: {str(locked_batch.uuid)[:8]} | Sheet: {locked_batch.selected_sheet} | Row: {r.get('source_row')}]"
-                )
-
-                task = ProjectTask(
-                    project=project,
-                    order=current_order,
-                    activity=r['activity'][:255],
-                    responsible_person_id=resp_id,
-                    planned_start=p_start,
-                    planned_finish=p_finish,
-                    duration_days=duration,
-                    baseline_start=p_start,
-                    baseline_finish=p_finish,
-                    actual_start=a_start,
-                    actual_finish=a_finish,
-                    is_milestone=bool(r.get('is_milestone', False)),
-                    status=status,
-                    progress_percent=progress,
-                    remarks=remarks_note,
-                    points=10
-                )
-                task._skip_recalculate = True
-                task.save()
-                created_tasks.append(task)
-                created_task_ids.append(task.pk)
-                current_order += 1
-
-            # Recalculate project progress
-            project.recalculate_progress()
+                    task = ProjectTask(
+                        project=project,
+                        order=current_order,
+                        activity=r['activity'][:255],
+                        responsible_person_id=resp_id,
+                        planned_start=p_start,
+                        planned_finish=p_finish,
+                        duration_days=duration,
+                        baseline_start=p_start,
+                        baseline_finish=p_finish,
+                        actual_start=a_start,
+                        actual_finish=a_finish,
+                        is_milestone=bool(r.get('is_milestone', False)),
+                        status=status,
+                        progress_percent=progress,
+                        remarks=remarks_note,
+                        points=10
+                    )
+                    task._skip_recalculate = True
+                    task.save()
+                    created_tasks.append(task)
+                    created_task_ids.append(task.pk)
+                    current_order += 1
 
             # Mark batch as completed
             locked_batch.status = 'completed'

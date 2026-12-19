@@ -7,6 +7,10 @@ urlpatterns = [
     path('', views.ProjectListView.as_view(), name='project_list'),
     path('add/', views.ProjectCreateView.as_view(), name='project_add'),
     path('<int:pk>/', views.ProjectDetailView.as_view(), name='project_detail'),
+    path('<int:pk>/partials/logs/', views.ProjectProgressLogsPartialView.as_view(), name='project_partial_logs'),
+    path('<int:pk>/partials/manpower/', views.ProjectManpowerPartialView.as_view(), name='project_partial_manpower'),
+    path('<int:pk>/partials/materials/', views.ProjectMaterialsPartialView.as_view(), name='project_partial_materials'),
+    path('<int:pk>/partials/activities/', views.ProjectActivitiesPartialView.as_view(), name='project_partial_activities'),
     path('<int:pk>/edit/', views.ProjectUpdateView.as_view(), name='project_edit'),
     path('<int:pk>/delete/', views.ProjectDeleteView.as_view(), name='project_delete'),
     

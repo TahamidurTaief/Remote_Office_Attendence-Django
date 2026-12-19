@@ -131,6 +131,7 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
     context_object_name = 'project'
 
     def get_queryset(self):
+        from django.db.models import Count
         scoped_qs = get_scoped_project_queryset(
             user=self.request.user,
             codename='projects.view',
@@ -138,34 +139,48 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
             base_qs=super().get_queryset()
         )
         return scoped_qs.select_related(
-            'branch', 'sign_off', 'project_type'
+            'branch', 'sign_off', 'sign_off__signed_by', 'project_type'
         ).prefetch_related(
             'project_managers', 'site_engineers', 'project_members'
+        ).annotate(
+            logs_count=Count('progress_logs', distinct=True),
+            manpower_count=Count('manpower_logs', distinct=True),
+            materials_count=Count('materials', distinct=True),
         )
 
     def get_context_data(self, **kwargs):
         from django.db.models import Count
+        from apps.projects.services.status import task_effective_status
         context = super().get_context_data(**kwargs)
         all_tasks = list(
             self.object.tasks.select_related('responsible_person').all().order_by('order')
         )
 
-        # Compute status counts, member filter options, and task IDs from a single evaluated list
-        from apps.projects.services.status import aggregate_task_counts
-        counts = aggregate_task_counts(self.object.tasks.all())
+        counts = {
+            'all_count': len(all_tasks),
+            'not_started_count': 0,
+            'in_progress_count': 0,
+            'under_review_count': 0,
+            'delayed_count': 0,
+            'completed_count': 0,
+        }
         members_by_id = {}
-        task_ids = []
         for t in all_tasks:
-            task_ids.append(t.id)
+            eff = task_effective_status(t)
+            if eff == 'Not Started':
+                counts['not_started_count'] += 1
+            elif eff == 'In Progress':
+                counts['in_progress_count'] += 1
+            elif eff == 'Under Review':
+                counts['under_review_count'] += 1
+            elif eff == 'Delayed':
+                counts['delayed_count'] += 1
+            elif eff == 'Completed':
+                counts['completed_count'] += 1
             if t.responsible_person_id and t.responsible_person_id not in members_by_id:
                 members_by_id[t.responsible_person_id] = t.responsible_person
 
-        context['all_count'] = counts['all_count']
-        context['not_started_count'] = counts['not_started_count']
-        context['in_progress_count'] = counts['in_progress_count']
-        context['under_review_count'] = counts['under_review_count']
-        context['delayed_count'] = counts['delayed_count']
-        context['completed_count'] = counts['completed_count']
+        context.update(counts)
 
         member_id = self.request.GET.get('member')
         selected_member_id = int(member_id) if member_id and member_id.isdigit() else None
@@ -178,35 +193,101 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         context['selected_member_id'] = selected_member_id
 
         context['templates'] = TaskTemplate.objects.annotate(items_count=Count('items')).order_by('name')
-        context['progress_logs'] = self.object.progress_logs.select_related('logged_by').all().order_by('-date', '-created_at')
+        context['logs_count'] = getattr(self.object, 'logs_count', 0)
+        context['manpower_count'] = getattr(self.object, 'manpower_count', 0)
+        context['materials_count'] = getattr(self.object, 'materials_count', 0)
         context['log_form'] = DailyProgressLogForm(initial={'date': date.today()})
-        context['manpower_logs'] = self.object.manpower_logs.all().order_by('-date', 'trade')
         context['manpower_form'] = ManpowerDeploymentForm(initial={'date': date.today()})
-        context['materials'] = self.object.materials.all().order_by('material_name')
         context['material_form'] = ProjectMaterialForm()
 
         try:
             sign_off = self.object.sign_off
         except ProjectSignOff.DoesNotExist:
-            sign_off = ProjectSignOff.objects.create(project=self.object)
+            sign_off = None
         context['sign_off'] = sign_off
-
-        if task_ids:
-            from django.contrib.contenttypes.models import ContentType
-            from apps.notifications.models import ActivityLog
-            ct_task = ContentType.objects.get_for_model(ProjectTask)
-            context['activities'] = ActivityLog.objects.filter(
-                target_content_type=ct_task,
-                target_object_id__in=task_ids
-            ).select_related('actor', 'actor__employee_profile').prefetch_related('target').order_by('-created_at')[:20]
-        else:
-            context['activities'] = []
 
         dup_info = self.request.session.pop('dup_template_warning', None)
         if dup_info and dup_info.get('project_id') == self.object.pk:
             context['dup_template_warning'] = dup_info
 
         return context
+
+
+class _BaseProjectTabPartialView(AdminRequiredMixin, View):
+    required_permission = 'projects.view'
+    action_type = 'view'
+    paginate_by = 20
+
+    def _get_project(self, request, pk):
+        return get_scoped_project_or_404(
+            user=request.user,
+            pk=pk,
+            codename='projects.view',
+            action='view',
+        )
+
+    def _paginate(self, request, qs):
+        from django.core.paginator import Paginator
+        paginator = Paginator(qs, self.paginate_by)
+        return paginator.get_page(request.GET.get('page'))
+
+
+class ProjectProgressLogsPartialView(_BaseProjectTabPartialView):
+    def get(self, request, pk):
+        project = self._get_project(request, pk)
+        qs = project.progress_logs.select_related('logged_by').order_by('-date', '-created_at')
+        page_obj = self._paginate(request, qs)
+        return render(request, 'projects/partials/tab_logs.html', {
+            'project': project,
+            'page_obj': page_obj,
+            'progress_logs': page_obj.object_list,
+        })
+
+
+class ProjectManpowerPartialView(_BaseProjectTabPartialView):
+    def get(self, request, pk):
+        project = self._get_project(request, pk)
+        qs = project.manpower_logs.order_by('-date', 'trade')
+        page_obj = self._paginate(request, qs)
+        return render(request, 'projects/partials/tab_manpower.html', {
+            'project': project,
+            'page_obj': page_obj,
+            'manpower_logs': page_obj.object_list,
+        })
+
+
+class ProjectMaterialsPartialView(_BaseProjectTabPartialView):
+    def get(self, request, pk):
+        project = self._get_project(request, pk)
+        qs = project.materials.order_by('material_name')
+        page_obj = self._paginate(request, qs)
+        return render(request, 'projects/partials/tab_materials.html', {
+            'project': project,
+            'page_obj': page_obj,
+            'materials': page_obj.object_list,
+        })
+
+
+class ProjectActivitiesPartialView(_BaseProjectTabPartialView):
+    def get(self, request, pk):
+        from django.contrib.contenttypes.models import ContentType
+        from apps.notifications.models import ActivityLog
+        project = self._get_project(request, pk)
+        task_ids = list(project.tasks.values_list('id', flat=True))
+        if task_ids:
+            ct_task = ContentType.objects.get_for_model(ProjectTask)
+            qs = ActivityLog.objects.filter(
+                target_content_type=ct_task,
+                target_object_id__in=task_ids,
+            ).select_related('actor', 'actor__employee_profile').order_by('-created_at')
+        else:
+            qs = ActivityLog.objects.none()
+        page_obj = self._paginate(request, qs)
+        return render(request, 'projects/partials/tab_activities.html', {
+            'project': project,
+            'page_obj': page_obj,
+            'activities': page_obj.object_list,
+        })
 
 
 
@@ -805,12 +886,13 @@ class ProjectTaskBulkStatusView(AdminRequiredMixin, View):
                 return redirect('projects:project_detail', pk=pid)
 
             from apps.projects.services.task_status import apply_task_status
+            from apps.projects.signals import defer_progress_recalc
             tasks_to_update = list(
                 ProjectTask.objects.filter(pk__in=task_ids, project=project).select_for_update()
             )
-            for t in tasks_to_update:
-                apply_task_status(t, new_status, actor=request.user, save=True, skip_recalculate=True)
-            project.recalculate_progress()
+            with defer_progress_recalc(project):
+                for t in tasks_to_update:
+                    apply_task_status(t, new_status, actor=request.user, save=True, skip_recalculate=True)
 
             messages.success(request, f'{len(tasks_to_update)} task(s) updated to "{valid_statuses[new_status]}".')
             return redirect('projects:project_detail', pk=pid)
@@ -838,10 +920,11 @@ class ProjectTaskBulkDeleteView(AdminRequiredMixin, View):
                 messages.error(request, 'No tasks selected for deletion.')
                 return redirect('projects:project_detail', pk=pid)
 
-            deleted_count, _ = ProjectTask.objects.filter(
-                pk__in=task_ids, project=project
-            ).select_for_update().delete()
-            project.recalculate_progress()
+            from apps.projects.signals import defer_progress_recalc
+            with defer_progress_recalc(project):
+                deleted_count, _ = ProjectTask.objects.filter(
+                    pk__in=task_ids, project=project
+                ).select_for_update().delete()
 
             messages.success(request, f'Successfully deleted {deleted_count} task(s).')
             return redirect('projects:project_detail', pk=pid)
@@ -1917,27 +2000,38 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
     paginate_by = 25
 
     def get_queryset(self):
+        from django.utils.dateparse import parse_date
         base_qs = ProjectTask.objects.select_related('project', 'project__branch', 'responsible_person').all().order_by('project__name', 'order')
         qs = get_scoped_project_task_queryset(self.request.user, action='view', base_qs=base_qs)
 
-        # Apply filters
-        employee_id = self.request.GET.get('employee')
-        project_id = self.request.GET.get('project')
-        status = self.request.GET.get('status')
-        date_start = self.request.GET.get('date_start')
-        date_end = self.request.GET.get('date_end')
+        # Apply validated filters (ignore invalid params instead of 500)
+        employee_raw = (self.request.GET.get('employee') or '').strip()
+        project_raw = (self.request.GET.get('project') or '').strip()
+        status = (self.request.GET.get('status') or '').strip()
+        date_start_raw = (self.request.GET.get('date_start') or '').strip()
+        date_end_raw = (self.request.GET.get('date_end') or '').strip()
 
-        if employee_id:
-            qs = qs.filter(responsible_person_id=employee_id)
-        if project_id:
-            qs = qs.filter(project_id=project_id)
-        if status:
+        if employee_raw.isdigit():
+            qs = qs.filter(responsible_person_id=int(employee_raw))
+        if project_raw.isdigit():
+            qs = qs.filter(project_id=int(project_raw))
+        if status in dict(ProjectTask.STATUS_CHOICES):
             from apps.projects.services.status import effective_status_expression
             qs = qs.annotate(eff_status=effective_status_expression()).filter(eff_status=status)
-        if date_start:
-            qs = qs.filter(planned_start__gte=date_start)
-        if date_end:
-            qs = qs.filter(planned_finish__lte=date_end)
+        if date_start_raw:
+            try:
+                parsed_start = parse_date(date_start_raw)
+            except ValueError:
+                parsed_start = None
+            if parsed_start:
+                qs = qs.filter(planned_start__gte=parsed_start)
+        if date_end_raw:
+            try:
+                parsed_end = parse_date(date_end_raw)
+            except ValueError:
+                parsed_end = None
+            if parsed_end:
+                qs = qs.filter(planned_finish__lte=parsed_end)
 
         return qs
 
@@ -1970,7 +2064,13 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
         project_list.sort(key=lambda x: x['project'].name)
 
         context['project_list'] = project_list
-        context['employees'] = EmployeeProfile.objects.filter(is_active=True).only('id', 'full_name').order_by('full_name')
+        if getattr(self.request.user, 'is_superuser', False):
+            emp_qs = EmployeeProfile.objects.filter(is_active=True)
+        else:
+            emp_qs = get_scoped_employee_queryset(
+                self.request.user, permission_code='projects.view', action='view'
+            )
+        context['employees'] = emp_qs.only('id', 'full_name').order_by('full_name')
         context['projects'] = get_scoped_project_queryset(self.request.user, codename='projects.view', action='view').only('id', 'name').order_by('name')
         context['statuses'] = ProjectTask.STATUS_CHOICES
 
@@ -2080,7 +2180,8 @@ class GlobalTaskCreateView(RoleRequiredMixin, CreateView):
                 if task.assignment_attachment:
                     message += f"See attached reference file: {task.assignment_attachment.url}\n\n"
                 message += "Regards,\nFieldTrack System"
-                send_email_notification(task.responsible_person.user, subject, message)
+                resp_user = task.responsible_person.user
+                transaction.on_commit(lambda: send_email_notification(resp_user, subject, message))
 
             messages.success(self.request, 'Task created successfully.')
             return response
