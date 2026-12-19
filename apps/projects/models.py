@@ -92,6 +92,10 @@ class Project(models.Model):
         choices=STATUS_CHOICES,
         default='Not Started'
     )
+    status_locked = models.BooleanField(
+        default=False,
+        help_text='When enabled, manual project status is preserved instead of auto-updating from tasks.'
+    )
     
     progress_percent = models.IntegerField(
         default=0,
@@ -122,14 +126,24 @@ class Project(models.Model):
 
     def recalculate_progress(self):
         """
-        Recalculate weighted project progress using a single aggregation query
-        instead of a Python loop (fixes G7 N+1 issue).
+        Recalculate weighted project progress (falling back to simple average when
+        all tasks have 0 points) and auto-update project status unless status_locked.
+        Uses a single aggregation query.
         """
-        from django.db.models import Sum, F, FloatField, ExpressionWrapper, Value
+        from django.db.models import Avg, Count, ExpressionWrapper, F, FloatField, Q, Sum, Value
         from django.db.models.functions import Coalesce
+        from django.utils import timezone
+
+        today = timezone.localdate()
+        overdue_q = Q(planned_finish__lt=today) & ~Q(status='Completed')
 
         agg = self.tasks.aggregate(
+            total_tasks=Count('id'),
+            not_started_tasks=Count('id', filter=Q(status='Not Started')),
+            completed_tasks=Count('id', filter=Q(status='Completed')),
+            delayed_tasks=Count('id', filter=Q(status='Delayed') | overdue_q),
             total_pts=Coalesce(Sum('points'), Value(0)),
+            avg_pct=Coalesce(Avg('progress_percent'), Value(0.0)),
             weighted=Coalesce(
                 Sum(
                     ExpressionWrapper(
@@ -138,19 +152,35 @@ class Project(models.Model):
                     )
                 ),
                 Value(0.0)
-            )
+            ),
         )
+        total_tasks = agg['total_tasks']
         total_pts = agg['total_pts']
         weighted = agg['weighted']
 
-        if total_pts == 0:
-            if not self.tasks.exists():
-                Project.objects.filter(pk=self.pk).update(progress_percent=0)
-                self.progress_percent = 0
-            return  # preserve valid zero-point-task progress
+        if total_tasks == 0:
+            progress = 0
+        elif total_pts == 0:
+            progress = round(agg['avg_pct'] or 0)
+        else:
+            progress = round(weighted / total_pts)
 
-        progress = round((weighted / total_pts))
-        Project.objects.filter(pk=self.pk).update(progress_percent=progress)
+        update_fields = {'progress_percent': progress}
+        if not self.status_locked:
+            if total_tasks == 0 or agg['not_started_tasks'] == total_tasks:
+                new_status = 'Not Started'
+            elif agg['completed_tasks'] == total_tasks:
+                new_status = 'Completed'
+            elif agg['delayed_tasks'] > 0 or (
+                self.completion_date and self.completion_date < today and progress < 100
+            ):
+                new_status = 'Delayed'
+            else:
+                new_status = 'In Progress'
+            update_fields['status'] = new_status
+            self.status = new_status
+
+        Project.objects.filter(pk=self.pk).update(**update_fields)
         self.progress_percent = progress
 
 

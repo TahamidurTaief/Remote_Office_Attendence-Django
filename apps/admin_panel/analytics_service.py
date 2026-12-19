@@ -1265,12 +1265,19 @@ def get_work_analytics(user, params=None, role_variant=None):
     emp_ids = [r["id"] for r in emp_rows]
     emp_name_map = {r["id"]: r["full_name"] for r in emp_rows}
 
+    from apps.projects.services.status import effective_status_expression
     tasks_qs = ProjectTask.objects.filter(responsible_person_id__in=emp_ids).filter(
         Q(planned_start__isnull=True, planned_finish__isnull=True)
         | Q(planned_start__lte=dr["end_date"], planned_finish__gte=dr["start_date"])
+        | Q(planned_finish__isnull=True, planned_start__gte=dr["start_date"], planned_start__lte=dr["end_date"])
+        | (Q(planned_finish__isnull=True, planned_start__lte=dr["end_date"]) & ~Q(status="Completed"))
+        | Q(planned_start__isnull=True, planned_finish__gte=dr["start_date"], planned_finish__lte=dr["end_date"])
         | Q(actual_finish__gte=dr["start_date"], actual_finish__lte=dr["end_date"])
-    )
-    status_rows = list(tasks_qs.values("status").annotate(cnt=Count("id")).order_by("-cnt"))
+    ).annotate(effective_status=effective_status_expression())
+    status_rows = [
+        {"status": r["effective_status"], "cnt": r["cnt"]}
+        for r in tasks_qs.values("effective_status").annotate(cnt=Count("id")).order_by("-cnt")
+    ]
     total_tasks = sum(r["cnt"] for r in status_rows)
     completed_tasks = sum(r["cnt"] for r in status_rows if r["status"] == "Completed")
     delayed_tasks = sum(r["cnt"] for r in status_rows if r["status"] == "Delayed")
@@ -1286,14 +1293,16 @@ def get_work_analytics(user, params=None, role_variant=None):
     ).count()
 
     task_qs = tasks_qs.values(
-        "id", "activity", "project__name", "responsible_person_id", "status", "progress_percent", "completed_at"
-    ).order_by("status", "-id")
+        "id", "activity", "project__name", "responsible_person_id", "effective_status", "progress_percent", "completed_at"
+    ).order_by("effective_status", "-id")
+    def _enrich_work_row(row):
+        row["status"] = row.pop("effective_status", row.get("status"))
+        row["employee_name"] = emp_name_map.get(row["responsible_person_id"], "Unassigned")
+
     page_obj = _paginate_queryset_rows(
         task_qs,
         page_num,
-        enrich_row=lambda row: row.__setitem__(
-            "employee_name", emp_name_map.get(row["responsible_person_id"], "Unassigned")
-        ),
+        enrich_row=_enrich_work_row,
     )
 
     base_ctx.update({

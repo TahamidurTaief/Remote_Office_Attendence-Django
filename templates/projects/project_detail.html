@@ -9,7 +9,7 @@
     selectAll: false,
     allTasks: [
         {% for task in tasks %}
-        { id: '{{ task.pk }}', status: '{{ task.status }}', memberId: '{{ task.responsible_person_id|default:'' }}' },
+        { id: '{{ task.pk }}', status: '{{ task.effective_status }}', memberId: '{{ task.responsible_person_id|default:'' }}' },
         {% endfor %}
     ],
     get visibleTasks() {
@@ -468,7 +468,7 @@
         {# Mobile Task Cards View #}
         <div class="block sm:hidden space-y-2.5">
             {% for task in tasks %}
-            <div x-show="(statusFilter === 'all' || statusFilter === '{{ task.status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
+            <div x-show="(statusFilter === 'all' || statusFilter === '{{ task.effective_status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
                 <c-mobile-record-card
                     title="#{{ task.order }} {{ task.activity }}"
                     subtitle="{{ task.responsible_person.full_name|default:'Unassigned' }}"
@@ -529,7 +529,7 @@
                     {% for task in tasks %}
                     <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800"
                         :class="selectedTasks.includes('{{ task.pk }}') ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''"
-                        x-show="(statusFilter === 'all' || statusFilter === '{{ task.status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
+                        x-show="(statusFilter === 'all' || statusFilter === '{{ task.effective_status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
                         <td class="py-2.5 px-3 w-10">
                             <c-checkbox
                                 value="{{ task.pk }}"

@@ -645,16 +645,15 @@ def my_project_detail(request, project_id):
         target_object_id__in=task_ids
     ).select_related('actor', 'actor__employee_profile').order_by('-created_at')[:20]
 
+    from apps.projects.services.status import aggregate_task_counts
+    counts = aggregate_task_counts(project.tasks.all())
+
     return render(request, 'staff/projects/my_project_detail.html', {
         'project': project,
         'tasks': tasks,
         'assigned_employees': assigned_employees,
         'activities': activities,
-        'all_count': tasks.count(),
-        'not_started_count': tasks.filter(status='Not Started').count(),
-        'in_progress_count': tasks.filter(status='In Progress').count(),
-        'delayed_count': tasks.filter(status='Delayed').count(),
-        'completed_count': tasks.filter(status='Completed').count(),
+        **counts,
     })
 
 

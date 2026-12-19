@@ -27,7 +27,7 @@ class ProjectForm(forms.ModelForm):
             'name', 'project_type', 'client_name', 'client_email', 'consultant', 'consultant_email', 'main_contractor',
             'location', 'project_managers', 'site_engineers', 'project_members',
             'hvac_capacity_tr', 'system_type', 'start_date',
-            'completion_date', 'status', 'progress_percent', 'branch'
+            'completion_date', 'status', 'status_locked', 'branch'
         ]
         widgets = {
             'name': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'Project Name'}),
@@ -46,7 +46,7 @@ class ProjectForm(forms.ModelForm):
             'start_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': TEXT_INPUT, 'type': 'date'}),
             'completion_date': forms.DateInput(format='%Y-%m-%d', attrs={'class': TEXT_INPUT, 'type': 'date'}),
             'status': forms.Select(attrs={'class': SELECT_INPUT}),
-            'progress_percent': forms.NumberInput(attrs={'class': TEXT_INPUT, 'min': '0', 'max': '100', 'placeholder': '0'}),
+            'status_locked': forms.CheckboxInput(attrs={'class': 'rounded border-gray-300 text-primary'}),
             'branch': forms.Select(attrs={'class': SELECT_INPUT}),
         }
 

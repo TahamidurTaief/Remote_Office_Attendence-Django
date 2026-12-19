@@ -275,7 +275,8 @@ class ProjectCottonUITests(TestCase):
         self.assertEqual(resp.status_code, 302)
         self.project.refresh_from_db()
         self.assertEqual(self.project.name, "Alpha Tower Updated Name")
-        self.assertEqual(self.project.progress_percent, 60)
+        # progress_percent is read-only on ProjectForm and remains task-derived
+        self.assertEqual(self.project.progress_percent, 75)
 
     # 6. Query Count Regression Gates
     def test_project_detail_query_count(self):
@@ -477,13 +478,13 @@ class ProjectCottonUITests(TestCase):
         self.project.refresh_from_db()
         self.assertEqual(self.project.progress_percent, 0)
 
-        # Valid zero-point task must preserve existing project progress
+        # Zero-point task falls back to simple average of task progress_percent (0%)
         Project.objects.filter(pk=self.project.pk).update(progress_percent=50)
         self.project.refresh_from_db()
         ProjectTask.objects.create(project=self.project, order=1, activity="Zero point milestone", points=0)
         self.project.recalculate_progress()
         self.project.refresh_from_db()
-        self.assertEqual(self.project.progress_percent, 50)
+        self.assertEqual(self.project.progress_percent, 0)
 
     def test_single_status_completion_and_reset_sync_progress_like_bulk(self):
         self._login(self.admin)

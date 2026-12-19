@@ -151,34 +151,21 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         )
 
         # Compute status counts, member filter options, and task IDs from a single evaluated list
-        not_started_count = 0
-        in_progress_count = 0
-        under_review_count = 0
-        delayed_count = 0
-        completed_count = 0
+        from apps.projects.services.status import aggregate_task_counts
+        counts = aggregate_task_counts(self.object.tasks.all())
         members_by_id = {}
         task_ids = []
         for t in all_tasks:
             task_ids.append(t.id)
-            if t.status == 'Not Started':
-                not_started_count += 1
-            elif t.status == 'In Progress':
-                in_progress_count += 1
-            elif t.status == 'Under Review':
-                under_review_count += 1
-            elif t.status == 'Delayed':
-                delayed_count += 1
-            elif t.status == 'Completed':
-                completed_count += 1
             if t.responsible_person_id and t.responsible_person_id not in members_by_id:
                 members_by_id[t.responsible_person_id] = t.responsible_person
 
-        context['all_count'] = len(all_tasks)
-        context['not_started_count'] = not_started_count
-        context['in_progress_count'] = in_progress_count
-        context['under_review_count'] = under_review_count
-        context['delayed_count'] = delayed_count
-        context['completed_count'] = completed_count
+        context['all_count'] = counts['all_count']
+        context['not_started_count'] = counts['not_started_count']
+        context['in_progress_count'] = counts['in_progress_count']
+        context['under_review_count'] = counts['under_review_count']
+        context['delayed_count'] = counts['delayed_count']
+        context['completed_count'] = counts['completed_count']
 
         member_id = self.request.GET.get('member')
         selected_member_id = int(member_id) if member_id and member_id.isdigit() else None
@@ -1557,6 +1544,7 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
             Paragraph("Remarks", header_cell_left),
         ]
         task_data = [task_headers]
+        from apps.projects.services.status import task_effective_status
         for idx, task in enumerate(project.tasks.all(), 1):
             task_data.append([
                 Paragraph(pdf_text(str(idx)), cell_style),
@@ -1564,7 +1552,7 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
                 Paragraph(pdf_text(task.responsible_person.full_name if task.responsible_person else "—"), cell_left),
                 Paragraph(pdf_text(str(task.planned_start) if task.planned_start else "—"), cell_style),
                 Paragraph(pdf_text(str(task.planned_finish) if task.planned_finish else "—"), cell_style),
-                Paragraph(pdf_text(task.get_status_display()), cell_style),
+                Paragraph(pdf_text(task_effective_status(task)), cell_style),
                 Paragraph(pdf_text(task.remarks or "—"), cell_left),
             ])
         task_table = Table(task_data, colWidths=[25, 140, 95, 55, 55, 60, 100], repeatRows=1)
@@ -2054,7 +2042,8 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
         if project_id:
             qs = qs.filter(project_id=project_id)
         if status:
-            qs = qs.filter(status=status)
+            from apps.projects.services.status import effective_status_expression
+            qs = qs.annotate(eff_status=effective_status_expression()).filter(eff_status=status)
         if date_start:
             qs = qs.filter(planned_start__gte=date_start)
         if date_end:
@@ -2079,14 +2068,13 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
         for proj, proj_tasks in project_groups.items():
             completed = sum(1 for t in proj_tasks if t.status == 'Completed')
             total = len(proj_tasks)
-            percent = int((completed / total) * 100) if total > 0 else 0
             proj_tasks.sort(key=lambda x: x.order)
             project_list.append({
                 'project': proj,
                 'tasks': proj_tasks,
                 'total_tasks': total,
                 'completed_tasks': completed,
-                'progress_percent': percent
+                'progress_percent': proj.progress_percent
             })
 
         project_list.sort(key=lambda x: x['project'].name)

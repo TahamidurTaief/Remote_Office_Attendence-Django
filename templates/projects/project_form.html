@@ -228,17 +228,16 @@
                     {% endfor %}
                 </c-select>
 
-                <c-input
-                    name="progress_percent"
-                    type="number"
-                    label="Progress (%)"
-                    value="{{ form.progress_percent.value|default:0 }}"
-                    required="true"
-                    error="{{ form.progress_percent.errors.0|default:'' }}"
-                    min="0"
-                    max="100"
-                    extra_class="sm:col-span-3">
-                </c-input>
+                <div class="sm:col-span-3 flex flex-col justify-center gap-2">
+                    <c-progress-bar value="{{ object.progress_percent|default:0 }}" label="Calculated Progress" size="md"></c-progress-bar>
+                    <c-checkbox
+                        name="status_locked"
+                        id="id_status_locked"
+                        label="Lock manual status"
+                        checked="{% if form.status_locked.value %}true{% endif %}"
+                        extra_class="min-h-[40px]">
+                    </c-checkbox>
+                </div>
 
                 {% if not object and form.task_template %}
                 <c-select
