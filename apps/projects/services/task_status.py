@@ -21,6 +21,8 @@ def apply_task_status(task, status, actor=None, *, save=True, skip_recalculate=F
             task.progress_percent = 0
             task.pending_progress_percent = None
             task.pending_employee_note = ''
+        elif status in ('In Progress', 'Delayed') and (task.progress_percent or 0) >= 100:
+            task.progress_percent = 50
 
     if skip_recalculate:
         task._skip_recalculate = True
