@@ -30,13 +30,6 @@
                 </c-tab-button>
 
                 <c-tab-button
-                    label="Zone Schedule Matrix"
-                    icon="layers"
-                    active_condition="activeViewMode === 'zones'"
-                    @click="activeViewMode = 'zones'">
-                </c-tab-button>
-
-                <c-tab-button
                     label="Timeline Bars"
                     icon="bar-chart-2"
                     active_condition="activeViewMode === 'bars'"
@@ -85,15 +78,14 @@
         {# Monthly Timeline Legend #}
         <div x-show="activeViewMode === 'monthly'" class="pt-2.5 flex items-center justify-between gap-3 text-[11px] text-gray-500 dark:text-gray-400 border-t border-gray-50 dark:border-slate-800/60 flex-wrap">
             <div class="flex items-center gap-2.5 flex-wrap">
-                <span class="text-[10px] font-bold uppercase text-gray-400">Master Schedule:</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#156082] inline-block shadow-2xs"></span>Pre-Construction</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#E97132] inline-block shadow-2xs"></span>Import Products Order</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#0F9ED5] inline-block shadow-2xs"></span>Engineering & Approvals</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#80397B] inline-block shadow-2xs"></span>Installation Work</span>
-                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#DC2626] inline-block shadow-2xs"></span>Testing & Commissioning</span>
+                <span class="text-[10px] font-bold uppercase text-gray-400">Status:</span>
+                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#156082] inline-block shadow-2xs"></span>Not Started</span>
+                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#0F9ED5] inline-block shadow-2xs"></span>In Progress</span>
+                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#196B24] inline-block shadow-2xs"></span>Completed</span>
+                <span class="flex items-center gap-1"><span class="w-3 h-2.5 rounded-xs bg-[#DC2626] inline-block shadow-2xs"></span>Delayed</span>
             </div>
             <div class="text-[10px] text-gray-400 font-mono">
-                Source: GANTT CHART (2).xlsx &bull; 21 Months / 42 Half-Month Stages
+                <span x-text="monthlyRangeLabel"></span> &bull; <span x-text="monthlyMonthCount"></span> Months / <span x-text="monthlySlotCount"></span> Half-Month Stages
             </div>
         </div>
 
@@ -122,13 +114,35 @@
         </div>
     </c-card>
 
-    {# ── VIEW MODE 1: Monthly Master Timeline (GANTT CHART (2).xlsx) ────── #}
-    <div x-show="activeViewMode === 'monthly'" class="space-y-4">
+    {% if tasks_count == 0 %}
+    <c-card padding="lg">
+        <c-empty-state icon="calendar" title="No scheduled tasks yet" description="Add a task to this project or import a Gantt schedule to view the timeline.">
+            <c-button href="{% url 'projects:project_task_add' project.pk %}" variant="primary" icon="plus" label="Add task" extra_class="min-h-[40px] mt-1"></c-button>
+        </c-empty-state>
+    </c-card>
+    {% else %}
+    {# ── VIEW MODE 1: Monthly Master Timeline ────────────────────────── #}
+    <div x-show="activeViewMode === 'monthly'" class="space-y-4 hidden md:block">
         <c-gantt-monthly-matrix></c-gantt-monthly-matrix>
     </div>
 
-    {# ── VIEW MODE 2: Excel Planner Matrix (PROJECT SCHEDULE GANTT CHART.xlsx) ── #}
-    <div x-show="activeViewMode === 'planner'" class="space-y-4">
+    {# ── VIEW MODE 2: Excel Planner Matrix (60-day window) ───────────── #}
+    <div x-show="activeViewMode === 'planner'" class="space-y-4 hidden md:block">
+        {% if planner_has_prev or planner_has_next %}
+        <div class="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
+            <span class="font-mono">
+                Showing {{ planner_start_date|date:'d M Y' }} &ndash; {{ planner_end_date|date:'d M Y' }}
+            </span>
+            <div class="flex items-center gap-2">
+                {% if planner_has_prev %}
+                <c-button href="?planner_offset={{ planner_prev_offset }}" variant="secondary" size="sm" icon="chevron-left" label="Prev 60 Days" extra_class="min-h-[40px]"></c-button>
+                {% endif %}
+                {% if planner_has_next %}
+                <c-button href="?planner_offset={{ planner_next_offset }}" variant="secondary" size="sm" icon_right="chevron-right" label="Next 60 Days" extra_class="min-h-[40px]"></c-button>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
         <c-gantt-planner-matrix></c-gantt-planner-matrix>
     </div>
 
@@ -185,9 +199,9 @@
         </c-card>
     </div>
 
-    {# ── Mobile: Compact Task Timeline ────────────────────────────────── #}
+    {# ── Mobile: Compact Task Timeline (shown on small screens for all modes) ── #}
     <div class="md:hidden space-y-2.5">
-        <template x-for="task in filteredTasks" :key="task.id">
+        <template x-for="task in filteredTasks" :key="'mob-'+task.id">
             <c-gantt-mobile-card></c-gantt-mobile-card>
         </template>
 
@@ -242,10 +256,7 @@
     </c-card>
     </div>
 
-    {# ── VIEW MODE 3: Zone Schedule Matrix ────────────────────────────── #}
-    <div x-show="activeViewMode === 'zones'" class="space-y-4">
-        <c-gantt-zone-matrix></c-gantt-zone-matrix>
-    </div>
+    {% endif %}
 
 </c-page-container>
 
@@ -263,15 +274,15 @@ function ganttChart() {
         monthlySlots: payload.monthlySlots || [],
         monthlyMonths: payload.monthlyMonths || [],
         monthlyPhases: payload.monthlyPhases || [],
+        monthlyRangeLabel: payload.monthlyRangeLabel || '',
+        monthlyMonthCount: payload.monthlyMonthCount || 0,
+        monthlySlotCount: payload.monthlySlotCount || 0,
         activeMonthlyPhase: 'all',
         todayPct: payload.todayPct ?? null,
         totalDays: payload.totalDays ?? 0,
         activeFilter: 'all',
         plannerDays: payload.plannerDays || [],
         plannerTasks: payload.plannerTasks || [],
-        zoneStages: payload.zoneStages || [],
-        zoneRows: payload.zoneRows || [],
-        projectMilestones: payload.projectMilestones || [],
 
         init() {
             this.$nextTick(() => {
@@ -308,15 +319,6 @@ function ganttChart() {
                 });
             });
             return deps;
-        },
-
-        get zoneSubHeaders() {
-            const list = [];
-            (this.zoneStages || []).forEach(stage => {
-                list.push({ stage, type: 'start', label: 'START' });
-                list.push({ stage, type: 'end', label: 'END' });
-            });
-            return list;
         },
 
         cellStateTitle(state) {

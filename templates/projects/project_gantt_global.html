@@ -1,0 +1,59 @@
+{% load static %}
+<c-app-shell page_title="Project Gantt Schedules | FieldTrack" active_href="{% url 'projects:project_gantt_global' %}">
+    <c-slot name="sidebar">
+        <c-sidebar active_href="{% url 'projects:project_gantt_global' %}"></c-sidebar>
+    </c-slot>
+
+    <c-page-container>
+        <c-page-header title="Project Gantt Schedules" subtitle="Select a project to view its live Gantt timeline and task schedule">
+            <c-slot name="actions">
+                <c-button href="{% url 'projects:project_list' %}" variant="secondary" size="sm" icon="folder-kanban" label="All Projects" extra_class="min-h-[40px]"></c-button>
+            </c-slot>
+        </c-page-header>
+
+        {% if projects %}
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% for project in projects %}
+            <c-card padding="md" extra_class="flex flex-col justify-between gap-4">
+                <div class="space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <h3 class="text-sm font-semibold text-gray-900 dark:text-white truncate">{{ project.name }}</h3>
+                            <p class="text-xs text-gray-500 dark:text-gray-400 truncate">
+                                {{ project.client_name|default:"—" }}
+                                {% if project.branch %} &bull; {{ project.branch.name }}{% endif %}
+                            </p>
+                        </div>
+                        <c-badge variant="{% if project.status == 'Completed' %}success{% elif project.status == 'Delayed' %}danger{% elif project.status == 'In Progress' %}info{% else %}neutral{% endif %}" size="sm" label="{{ project.status }}"></c-badge>
+                    </div>
+
+                    <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                        <span>{{ project.start_date|date:"d M Y"|default:"—" }} &ndash; {{ project.completion_date|date:"d M Y"|default:"—" }}</span>
+                        <span class="font-mono font-medium">{{ project.task_count }} task{{ project.task_count|pluralize }}</span>
+                    </div>
+
+                    <c-progress-bar value="{{ project.progress_percent|default:0 }}" label="Overall Progress" size="sm"></c-progress-bar>
+                </div>
+
+                <div class="pt-2 border-t border-gray-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <c-button href="{% url 'projects:project_detail' project.pk %}" variant="ghost" size="sm" label="Details" extra_class="min-h-[40px]"></c-button>
+                    <c-button href="{% url 'projects:project_gantt' project.pk %}" variant="primary" size="sm" icon="bar-chart-2" label="Open Gantt" extra_class="min-h-[40px]"></c-button>
+                </div>
+            </c-card>
+            {% endfor %}
+        </div>
+
+        {% if is_paginated %}
+        <div class="pt-2">
+            <c-pagination :page_obj="page_obj"></c-pagination>
+        </div>
+        {% endif %}
+        {% else %}
+        <c-card padding="lg">
+            <c-empty-state icon="bar-chart-2" title="No projects available" description="You do not have access to any projects yet, or no projects have been created.">
+                <c-button href="{% url 'projects:project_list' %}" variant="primary" label="Go to Projects" extra_class="min-h-[40px] mt-1"></c-button>
+            </c-empty-state>
+        </c-card>
+        {% endif %}
+    </c-page-container>
+</c-app-shell>

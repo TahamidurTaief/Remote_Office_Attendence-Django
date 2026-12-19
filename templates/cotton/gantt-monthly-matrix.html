@@ -1,34 +1,18 @@
 {% comment %} c-gantt-monthly-matrix component
-   Renders the exact 21-Month Bi-Weekly visual Gantt chart timeline matching 'GANTT CHART (2).xlsx'.
-   Features 42 half-month slots across 21 months, 32 authentic activities, phase groups,
-   custom theme-colored span bars, and embedded badges ('PSI', 'DG SECT', 'FULL PROJECT', 'DG').
+   Renders the bi-weekly monthly Gantt chart timeline from the project's real ProjectTask rows.
 {% endcomment %}
 <div class="space-y-4">
-  {# Phase quick filter & summary bar #}
+  {# Summary bar #}
   <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] text-gray-600 dark:text-gray-300">
     <div class="flex items-center gap-1.5 flex-wrap">
-      <span class="text-[10px] font-bold uppercase text-gray-400 dark:text-gray-500">Filter Phase:</span>
-      <button type="button"
-              class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors"
-              :class="activeMonthlyPhase === 'all' ? 'bg-[#1F497D] text-white font-semibold' : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700'"
-              @click="activeMonthlyPhase = 'all'">
-        All Phases (32)
-      </button>
-      <template x-for="phase in monthlyPhases" :key="phase.name">
-        <button type="button"
-                class="px-2.5 py-1 rounded-md text-[11px] font-medium transition-colors"
-                :class="activeMonthlyPhase === phase.name ? 'bg-[#1F497D] text-white font-semibold' : 'bg-gray-100 dark:bg-slate-800 text-gray-700 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-slate-700'"
-                @click="activeMonthlyPhase = phase.name">
-          <span x-text="phase.name"></span>
-          <span class="text-[10px] opacity-75" x-text="'(' + phase.task_count + ')'"></span>
-        </button>
-      </template>
+      <span class="text-[10px] font-bold uppercase text-gray-400 dark:text-gray-500">Tasks:</span>
+      <span class="text-[11px] font-semibold text-gray-800 dark:text-gray-200" x-text="filteredMonthlyTasks.length + ' scheduled'"></span>
     </div>
 
     <div class="flex items-center gap-3 text-[11px] font-mono text-gray-500 dark:text-gray-400">
-      <span>Timeline: <strong class="text-gray-800 dark:text-gray-200">May 2024 &ndash; Jan 2026</strong></span>
+      <span>Timeline: <strong class="text-gray-800 dark:text-gray-200" x-text="monthlyRangeLabel"></strong></span>
       <span>&bull;</span>
-      <span>Total: <strong class="text-gray-800 dark:text-gray-200">21 Months (42 Slots)</strong></span>
+      <span>Total: <strong class="text-gray-800 dark:text-gray-200" x-text="monthlyMonthCount + ' Months (' + monthlySlotCount + ' Slots)'"></strong></span>
     </div>
   </div>
 
@@ -112,27 +96,12 @@
 
   {# Visual Timeline Legend #}
   <c-card padding="sm">
-    <div class="flex items-center justify-between gap-4 flex-wrap text-[11px] text-gray-600 dark:text-gray-400">
-      <div class="flex items-center gap-3 flex-wrap">
-        <span class="text-[10px] font-bold uppercase text-gray-400">Theme Legend:</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#156082] inline-block shadow-2xs"></span>Pre-Construction</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#E97132] inline-block shadow-2xs"></span>Procurement (Heavy Equipment)</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#196B24] inline-block shadow-2xs"></span>Piping, Duct & Terminals</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#0F9ED5] inline-block shadow-2xs"></span>Engineering & Drawings</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#80397B] inline-block shadow-2xs"></span>Pipeline & Duct Install</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#4EA72E] inline-block shadow-2xs"></span>Equipment Installation</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#3B82F6] inline-block shadow-2xs"></span>Electrical Connections</span>
-        <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#DC2626] inline-block shadow-2xs"></span>Testing & Commissioning</span>
-      </div>
-
-      <div class="flex items-center gap-2">
-        <span class="px-1.5 py-0.5 rounded-xs bg-gray-100 dark:bg-slate-800 text-[10px] font-mono border border-gray-200 dark:border-slate-700">
-          PSI: Pre-Shipment Inspection
-        </span>
-        <span class="px-1.5 py-0.5 rounded-xs bg-gray-100 dark:bg-slate-800 text-[10px] font-mono border border-gray-200 dark:border-slate-700">
-          DG: Diesel Generator Sector
-        </span>
-      </div>
+    <div class="flex items-center gap-3 flex-wrap text-[11px] text-gray-600 dark:text-gray-400">
+      <span class="text-[10px] font-bold uppercase text-gray-400">Legend:</span>
+      <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#156082] inline-block shadow-2xs"></span>Not Started</span>
+      <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#0F9ED5] inline-block shadow-2xs"></span>In Progress</span>
+      <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#196B24] inline-block shadow-2xs"></span>Completed</span>
+      <span class="flex items-center gap-1.5"><span class="w-3 h-2.5 rounded-xs bg-[#DC2626] inline-block shadow-2xs"></span>Delayed</span>
     </div>
   </c-card>
 </div>

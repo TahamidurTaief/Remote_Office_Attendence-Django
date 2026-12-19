@@ -2715,6 +2715,7 @@ class ProjectGanttView(RoleRequiredMixin, View):
         monthly_slots = []
         monthly_tasks = []
         monthly_phases = []
+        monthly_range_label = f"{chart_start.strftime('%b %Y')} – {chart_end.strftime('%b %Y')}"
 
         if tasks:
             cursor = chart_start.replace(day=1)
@@ -2809,12 +2810,28 @@ class ProjectGanttView(RoleRequiredMixin, View):
                 {'name': 'Project Schedule', 'task_count': len(monthly_tasks), 'color': 'text-sky-700 dark:text-sky-400'}
             ]
 
-        # ── 2. Daily Planner Matrix Dataset (from real scoped tasks) ──
+        # ── 2. Daily Planner Matrix Dataset (capped at 60 days per page) ──
+        planner_window = 60
+        try:
+            planner_offset = max(0, int(request.GET.get('planner_offset', 0)))
+        except (TypeError, ValueError):
+            planner_offset = 0
+        if planner_offset >= total_days:
+            planner_offset = max(0, ((total_days - 1) // planner_window) * planner_window)
+
+        planner_start_date = chart_start + timedelta(days=planner_offset)
+        window_days = min(planner_window, max(1, total_days - planner_offset))
+        planner_end_date = planner_start_date + timedelta(days=window_days - 1)
+        planner_has_prev = planner_offset > 0
+        planner_prev_offset = max(0, planner_offset - planner_window)
+        planner_has_next = (planner_offset + window_days) < total_days
+        planner_next_offset = planner_offset + planner_window
+
         planner_days = []
-        for i in range(60):
-            d = chart_start + timedelta(days=i)
+        for i in range(window_days):
+            d = planner_start_date + timedelta(days=i)
             planner_days.append({
-                'day_num': i + 1,
+                'day_num': planner_offset + i + 1,
                 'weekday': d.strftime('%a').upper(),
                 'date_str': d.strftime('%d-%b'),
                 'iso': d.isoformat(),
@@ -2872,18 +2889,6 @@ class ProjectGanttView(RoleRequiredMixin, View):
                 'cells': cells,
             })
 
-        # ── 3. Work / Zone Schedule Matrix (milestones from real scoped tasks) ──
-        zone_stages = []
-        zone_rows = []
-        project_milestones = [
-            {
-                'name': t.activity,
-                'date': (t.planned_finish or t.planned_start).strftime('%d-%b-%Y')
-                if (t.planned_finish or t.planned_start) else '—',
-            }
-            for t in tasks if t.is_milestone
-        ]
-
         gantt_payload = {
             'allTasks': gantt_tasks,
             'rulerMonths': ruler_months,
@@ -2891,16 +2896,17 @@ class ProjectGanttView(RoleRequiredMixin, View):
             'monthlySlots': monthly_slots,
             'monthlyMonths': monthly_months,
             'monthlyPhases': monthly_phases,
+            'monthlyRangeLabel': monthly_range_label,
+            'monthlyMonthCount': len(monthly_months),
+            'monthlySlotCount': len(monthly_slots),
             'plannerDays': planner_days,
             'plannerTasks': planner_tasks,
-            'zoneStages': zone_stages,
-            'zoneRows': zone_rows,
-            'projectMilestones': project_milestones,
             'todayPct': today_pct,
             'totalDays': total_days,
         }
         context = {
             'project': project,
+            'tasks_count': len(tasks),
             'gantt_payload': gantt_payload,
             'gantt_tasks_json': json.dumps(gantt_tasks),
             'chart_start': chart_start,
@@ -2908,8 +2914,38 @@ class ProjectGanttView(RoleRequiredMixin, View):
             'today': today,
             'today_pct': today_pct,
             'total_days': total_days,
+            'planner_offset': planner_offset,
+            'planner_start_date': planner_start_date,
+            'planner_end_date': planner_end_date,
+            'planner_has_prev': planner_has_prev,
+            'planner_prev_offset': planner_prev_offset,
+            'planner_has_next': planner_has_next,
+            'planner_next_offset': planner_next_offset,
         }
         return render(request, 'projects/project_gantt.html', context)
+
+
+class ProjectGanttGlobalView(RoleRequiredMixin, ListView):
+    """Global Gantt hub listing scoped projects with links to each project's Gantt."""
+    required_permission = 'projects.view'
+    action_type = 'view'
+    model = Project
+    template_name = 'projects/project_gantt_global.html'
+    context_object_name = 'projects'
+    paginate_by = 24
+
+    def get_queryset(self):
+        from django.db.models import Count, Q
+        base_qs = Project.objects.select_related('branch', 'project_type').annotate(
+            task_count=Count('tasks', distinct=True),
+            completed_task_count=Count('tasks', filter=Q(tasks__status='Completed'), distinct=True),
+        ).order_by('-updated_at', '-id')
+        return get_scoped_project_queryset(
+            self.request.user,
+            codename='projects.view',
+            action='view',
+            base_qs=base_qs,
+        )
 
 
 class ProjectGanttExportView(RoleRequiredMixin, View):

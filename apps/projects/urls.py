@@ -67,6 +67,7 @@ urlpatterns = [
 
     # Gantt Chart (G2), Export & Excel Import
     path('<int:pk>/gantt/', views.ProjectGanttView.as_view(), name='project_gantt'),
+    path('gantt/', views.ProjectGanttGlobalView.as_view(), name='project_gantt_global'),
     path('<int:pk>/gantt/export/', views.ProjectGanttExportView.as_view(), name='project_gantt_export'),
     path('<int:pk>/gantt/import/', views.ProjectGanttImportView.as_view(), name='project_gantt_import'),
     path('<int:pk>/gantt/import/<uuid:batch_id>/', views.ProjectGanttImportPreviewView.as_view(), name='project_gantt_import_preview'),
