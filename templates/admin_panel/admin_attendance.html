@@ -183,10 +183,13 @@
                     <!-- Photo -->
                     <td>
                         {% if att.photo %}
-                        <img src="{{ att.photo.url }}"
+                        <img src="{{ att.photo_thumb.url }}"
+                             loading="lazy"
+                             data-photo-url="{{ att.photo.url }}"
+                             data-photo-title="{{ att.employee.full_name }} — Attendance Photo"
                              class="w-8 h-8 rounded object-cover cursor-pointer hover:scale-105 transition-transform border"
                              style="border-color:var(--border)"
-                             @click="$dispatch('open-modal', {id: 'photo-modal-{{ att.id }}'})">
+                             @click="$dispatch('open-photo-modal', { url: $el.dataset.photoUrl, title: $el.dataset.photoTitle })">
                         {% else %}
                         <span class="text-[11px]" style="color:var(--text-muted)">—</span>
                         {% endif %}
@@ -261,21 +264,44 @@
 
 </div>
 
-{# ── Photo Zoom Modals (Cotton Component Modals) ─────────────────────────── #}
-{% for att in attendances %}
-{% if att.photo %}
-<c-modal id="photo-modal-{{ att.id }}" title="{{ att.employee.full_name }} — Attendance Photo" size="md">
-    <div class="flex items-center justify-center p-2 bg-gray-900 rounded-md">
-        <img src="{{ att.photo.url }}" class="max-h-[60vh] max-w-full object-contain rounded">
+{# ── Shared Photo Zoom Modal ───────────────────────────────────────────── #}
+<div x-data="{ open: false, photoUrl: '', photoTitle: '' }"
+     @open-photo-modal.window="photoUrl = $event.detail.url; photoTitle = $event.detail.title; open = true; if (window.SoundFX) SoundFX.playModalOpen(); $nextTick(() => { if (window.lucide) lucide.createIcons(); })"
+     @keydown.escape.window="if (open) { open = false; if (window.SoundFX) SoundFX.playModalClose(); }">
+    <div x-show="open"
+         x-transition:enter="transition ease-out duration-200"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         @click="open = false; if (window.SoundFX) SoundFX.playModalClose();"
+         class="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-slate-900/40 dark:bg-slate-950/60 backdrop-blur-xs select-none"
+         x-cloak>
+        <div class="ft-modal ft-modal-md w-full sm:max-w-lg max-h-[100dvh] sm:max-h-[90vh] rounded-t-2xl sm:rounded-xl shadow-2xl flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+             @click.stop>
+            <div class="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 shrink-0">
+                <h3 class="text-[13px] font-semibold text-slate-800 dark:text-slate-100 truncate" x-text="photoTitle"></h3>
+                <button type="button"
+                        @click="open = false; if (window.SoundFX) SoundFX.playModalClose();"
+                        class="min-h-[44px] min-w-[44px] sm:min-h-[28px] sm:min-w-[28px] p-2 sm:p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+                        aria-label="Close modal">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+            <div class="p-4 sm:p-5 overflow-y-auto overflow-x-hidden flex-1 select-text">
+                <div class="flex items-center justify-center p-2 bg-gray-900 rounded-md">
+                    <img :src="photoUrl" :alt="photoTitle" class="max-h-[60vh] max-w-full object-contain rounded">
+                </div>
+            </div>
+            <div class="sticky bottom-0 px-4 sm:px-5 py-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-2 shrink-0 bg-slate-50 dark:bg-slate-800/80 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] sm:pb-3 rounded-b-none sm:rounded-b-xl">
+                <button type="button" @click="open = false; if (window.SoundFX) SoundFX.playModalClose();" class="ft-btn ft-btn-secondary ft-btn-sm">
+                    Close
+                </button>
+            </div>
+        </div>
     </div>
-    <c-slot name="footer">
-        <button type="button" @click="$dispatch('close-modal', {id: 'photo-modal-{{ att.id }}'})" class="ft-btn ft-btn-secondary ft-btn-sm">
-            Close
-        </button>
-    </c-slot>
-</c-modal>
-{% endif %}
-{% endfor %}
+</div>
 
 <div id="modal-container" @open-modal.window="$nextTick(() => { const m = document.getElementById($event.detail.id); if (m) m.__x.$data.open = true; })"></div>
 
