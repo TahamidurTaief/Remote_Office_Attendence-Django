@@ -679,6 +679,9 @@ def save_location(request):
 @require_POST
 def save_mandatory_location(request):
     """Saves mandatory employee location when they access the dashboard"""
+    if not check_role(request.user):
+        return JsonResponse({'success': False, 'error': 'Unauthorized role.'}, status=403)
+
     employee = get_employee(request.user)
     if not employee:
         return JsonResponse({'success': False, 'error': 'Employee profile not found.'}, status=404)
@@ -690,10 +693,22 @@ def save_mandatory_location(request):
     except (json.JSONDecodeError, ValueError):
         data = request.POST
 
-    sync_uuid = data.get('sync_uuid')
+    from apps.attendance.transaction_service import (
+        AttendanceTransactionError,
+        _validate_sync_uuid,
+        parse_and_validate_coordinates,
+        validate_location_capture_time,
+    )
+    try:
+        sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+    except AttendanceTransactionError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=exc.status_code)
+
     if sync_uuid:
         existing = EmployeeLocationSync.objects.filter(sync_uuid=sync_uuid).first()
         if existing:
+            if existing.employee_id != employee.pk:
+                return JsonResponse({'success': False, 'error': 'Invalid idempotency key for this employee.'}, status=400)
             request.session['location_approved'] = True
             return JsonResponse({'success': True})
 
@@ -705,11 +720,6 @@ def save_mandatory_location(request):
     else:
         synced_at = None
 
-    from apps.attendance.transaction_service import (
-        AttendanceTransactionError,
-        parse_and_validate_coordinates,
-        validate_location_capture_time,
-    )
     try:
         lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
             data.get('latitude'),

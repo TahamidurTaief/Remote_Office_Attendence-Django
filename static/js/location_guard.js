@@ -169,6 +169,64 @@
             window.addEventListener('request-location-check', () => {
                 this.requestLocation(true);
             });
+            window.addEventListener('pagehide', () => {
+                this.stopWatch();
+            });
+            document.addEventListener('visibilitychange', () => {
+                if (document.visibilityState === 'hidden') {
+                    this.stopWatch();
+                } else if (document.visibilityState === 'visible') {
+                    if (this.isReady || this.state === 'granted') {
+                        this.startWatch();
+                    }
+                }
+            });
+        },
+
+        startWatch() {
+            if (this.watchId !== null || !navigator.geolocation || this.isInsecureLan()) {
+                return;
+            }
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+                return;
+            }
+            this.watchId = navigator.geolocation.watchPosition(
+                (newPos) => {
+                    const newRawAcc = Number(newPos.coords.accuracy);
+                    const newAcc = (Number.isFinite(newRawAcc) && newRawAcc > 0) ? newRawAcc : null;
+                    const newTs = (Number.isFinite(newPos.timestamp) && newPos.timestamp > 0)
+                        ? newPos.timestamp
+                        : Date.now();
+                    this.currentPosition = {
+                        latitude: newPos.coords.latitude,
+                        longitude: newPos.coords.longitude,
+                        accuracy: newAcc,
+                        timestamp: newTs,
+                        capturedAt: new Date(newTs).toISOString()
+                    };
+                    try {
+                        localStorage.setItem('ft_last_position', JSON.stringify(this.currentPosition));
+                    } catch(e) {}
+                    window.dispatchEvent(new CustomEvent('location:ready', {
+                        detail: this.currentPosition
+                    }));
+                },
+                (watchErr) => {
+                    console.debug('[LocationGuard Watcher]', watchErr);
+                },
+                { enableHighAccuracy: false, maximumAge: 30000 }
+            );
+        },
+
+        stopWatch() {
+            if (this.watchId !== null) {
+                try {
+                    if (navigator.geolocation) {
+                        navigator.geolocation.clearWatch(this.watchId);
+                    }
+                } catch (e) {}
+                this.watchId = null;
+            }
         },
 
         isInsecureLan() {
@@ -375,35 +433,8 @@
                 this.syncMandatoryLocation(this.currentPosition);
             }
 
-            // Continuously watch position
-            if (!this.watchId) {
-                this.watchId = navigator.geolocation.watchPosition(
-                    (newPos) => {
-                        const newRawAcc = Number(newPos.coords.accuracy);
-                        const newAcc = (Number.isFinite(newRawAcc) && newRawAcc > 0) ? newRawAcc : null;
-                        const newTs = (Number.isFinite(newPos.timestamp) && newPos.timestamp > 0)
-                            ? newPos.timestamp
-                            : Date.now();
-                        this.currentPosition = {
-                            latitude: newPos.coords.latitude,
-                            longitude: newPos.coords.longitude,
-                            accuracy: newAcc,
-                            timestamp: newTs,
-                            capturedAt: new Date(newTs).toISOString()
-                        };
-                        try {
-                            localStorage.setItem('ft_last_position', JSON.stringify(this.currentPosition));
-                        } catch(e) {}
-                        window.dispatchEvent(new CustomEvent('location:ready', {
-                            detail: this.currentPosition
-                        }));
-                    },
-                    (watchErr) => {
-                        console.debug('[LocationGuard Watcher]', watchErr);
-                    },
-                    { enableHighAccuracy: false, maximumAge: 30000 }
-                );
-            }
+            // Continuously watch position while page is visible
+            this.startWatch();
 
             if (notify && window.showToast) {
                 const accMsg = accuracy !== null ? `±${Math.round(accuracy)}m accuracy` : 'accuracy unavailable';
@@ -566,10 +597,30 @@
                 return;
             }
 
-            const capturedAt = coords.capturedAt || new Date(
-                (Number.isFinite(coords.timestamp) && coords.timestamp > 0) ? coords.timestamp : Date.now()
-            ).toISOString();
-            const eventTime = new Date(Math.max(Date.parse(capturedAt) || Date.now(), Date.now())).toISOString();
+            const nowMs = Date.now();
+            const rawTs = Number(coords.timestamp);
+            const parsedCap = coords.capturedAt ? Date.parse(coords.capturedAt) : NaN;
+            const fixMs = (Number.isFinite(rawTs) && rawTs > 0)
+                ? rawTs
+                : (Number.isFinite(parsedCap) && parsedCap > 0 ? parsedCap : NaN);
+            // Only send if fix is younger than 60s
+            if (!Number.isFinite(fixMs) || (nowMs - fixMs) >= 60000) {
+                return;
+            }
+
+            const LAST_SENT_KEY = 'ft_mandatory_loc_last_sent_at';
+            const MIN_INTERVAL_MS = 10 * 60 * 1000;
+            try {
+                const lastSentRaw = localStorage.getItem(LAST_SENT_KEY);
+                const lastSentMs = lastSentRaw ? Number(lastSentRaw) : 0;
+                if (Number.isFinite(lastSentMs) && lastSentMs > 0 && (nowMs - lastSentMs) < MIN_INTERVAL_MS) {
+                    return;
+                }
+                localStorage.setItem(LAST_SENT_KEY, String(nowMs));
+            } catch (e) {}
+
+            const capturedAt = coords.capturedAt || new Date(fixMs).toISOString();
+            const eventTime = new Date(Math.max(fixMs, nowMs)).toISOString();
 
             const payload = {
                 latitude: lat,
@@ -581,6 +632,7 @@
 
             fetch('/attendance/save-location-mandatory/', {
                 method: 'POST',
+                credentials: 'same-origin',
                 headers: {
                     'Content-Type': 'application/json',
                     'X-CSRFToken': csrfToken

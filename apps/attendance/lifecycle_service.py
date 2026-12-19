@@ -340,7 +340,20 @@ class AttendanceLifecycleService:
 
     @staticmethod
     def save_location(user, post_data):
-        sync_uuid = post_data.get('sync_uuid')
+        from apps.attendance.transaction_service import (
+            AttendanceTransactionError,
+            _validate_sync_uuid,
+            parse_and_validate_coordinates,
+            validate_location_capture_time,
+        )
+        from apps.attendance.views import get_employee
+        from apps.attendance.schedule_utils import get_current_active_session_info
+
+        try:
+            sync_uuid = _validate_sync_uuid(post_data.get('sync_uuid'))
+        except AttendanceTransactionError as exc:
+            raise AttendanceLifecycleError(str(exc), exc.status_code)
+
         if sync_uuid:
             existing_loc = AttendanceLocation.objects.filter(sync_uuid=sync_uuid, event='auto_track').first()
             if existing_loc:
@@ -356,24 +369,17 @@ class AttendanceLifecycleService:
         if client_time:
             event_time = client_time
             synced_at = timezone.now()
-            today = timezone.localdate(client_time)
         else:
             event_time = timezone.now()
             synced_at = None
-            today = timezone.localdate()
 
-        try:
-            employee = user.employee_profile
-        except Exception:
+        employee = get_employee(user)
+        if not employee:
             raise AttendanceLifecycleError('Employee profile not found.', 404)
 
-        # Lock checks for active attendance
-        active_attendance = Attendance.objects.filter(
-            employee=employee,
-            attendance_type='check_in',
-            check_out_time__isnull=True,
-            is_expired=False
-        ).order_by('-check_in_time').first()
+        # Attach only to the current active session resolved via get_current_active_session_info
+        session_info = get_current_active_session_info(employee, now=event_time)
+        active_attendance = session_info.get('active_session')
 
         if not active_attendance:
             return {
@@ -382,11 +388,6 @@ class AttendanceLifecycleService:
                 'stop_tracking': True
             }
 
-        from apps.attendance.transaction_service import (
-            AttendanceTransactionError,
-            parse_and_validate_coordinates,
-            validate_location_capture_time,
-        )
         try:
             lat, lng, accuracy, is_gps_missing = parse_and_validate_coordinates(
                 post_data.get('latitude'),
