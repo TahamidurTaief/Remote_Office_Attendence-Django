@@ -141,6 +141,12 @@ if DEBUG:
 
 ROOT_URLCONF = 'fieldtrack.urls'
 
+_TEMPLATE_LOADERS = [
+    'django_cotton.cotton_loader.Loader',
+    'django.template.loaders.filesystem.Loader',
+    'django.template.loaders.app_directories.Loader',
+]
+
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
@@ -148,10 +154,8 @@ TEMPLATES = [
         'APP_DIRS': False,
         'OPTIONS': {
             'loaders': [
-                'django_cotton.cotton_loader.Loader',
-                'django.template.loaders.filesystem.Loader',
-                'django.template.loaders.app_directories.Loader',
-            ],
+                ('django.template.loaders.cached.Loader', _TEMPLATE_LOADERS),
+            ] if not DEBUG else _TEMPLATE_LOADERS,
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',
