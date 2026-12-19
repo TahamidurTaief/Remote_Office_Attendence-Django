@@ -1010,6 +1010,7 @@ class WizardStep2Form(forms.ModelForm):
 
     weekly_holiday_policy = forms.ChoiceField(
         choices=WEEKLY_HOLIDAY_CHOICES,
+        initial='Friday, Saturday',
         required=False,
         widget=forms.Select(attrs={'class': SELECT_INPUT}),
     )
