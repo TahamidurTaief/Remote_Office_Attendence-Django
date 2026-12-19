@@ -380,3 +380,32 @@ class LocationEvidenceValidationTests(TestCase):
                 self.assertNotIn("acc || 0", src, msg=rel)
                 self.assertNotIn("acc || '0'", src, msg=rel)
                 self.assertNotIn("doCheckout(0, 0, 0", src, msg=rel)
+
+    def test_6_location_capture_time_allows_up_to_120s_and_rejects_stale(self):
+        """validate_location_capture_time accepts fixes up to 120s old and rejects >120s."""
+        from apps.attendance.transaction_service import validate_location_capture_time
+
+        with patch("django.utils.timezone.now", return_value=FROZEN_NOW), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            captured_90s = (FROZEN_NOW - timedelta(seconds=90)).isoformat()
+            parsed = validate_location_capture_time(captured_90s, FROZEN_NOW)
+            self.assertIsNotNone(parsed)
+
+            ci = AttendanceTransactionService.check_in(
+                self.user,
+                {
+                    "latitude": 23.8103,
+                    "longitude": 90.4125,
+                    "accuracy": 25,
+                    "location_captured_at": captured_90s,
+                },
+                validate_photo=False,
+            )
+            self.assertTrue(ci["success"])
+
+            captured_121s = (FROZEN_NOW - timedelta(seconds=121)).isoformat()
+            with self.assertRaises(AttendanceTransactionError) as cm:
+                validate_location_capture_time(captured_121s, FROZEN_NOW)
+            self.assertEqual(cm.exception.status_code, 400)
+            self.assertIn("120s", str(cm.exception))

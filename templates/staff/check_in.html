@@ -828,7 +828,7 @@
     const btn = document.getElementById('submit-action-btn');
     if (!btn) return;
     {% if active_session %}
-      if (isGpsReady) {
+      if (isGpsReady && (isPhotoReady || !photoRequired)) {
         btn.disabled = false;
         btn.className = 'w-full mt-4 py-3 px-4 rounded-xl font-bold text-white text-sm bg-red-600 hover:bg-red-700 active:scale-98 transition-all flex items-center justify-center gap-2 shadow-sm whitespace-nowrap cursor-pointer';
       } else {
@@ -851,19 +851,23 @@
   // 7. Form Submission
   async function acquireFreshLocationOnSubmit(btn, defaultBtnHtml) {
     btn.disabled = true;
-    btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Getting location...';
+    btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Getting GPS...';
     if (window.lucide) lucide.createIcons();
 
     if (window.LocationGuard && typeof window.LocationGuard.acquireFreshFix === 'function') {
       const fixRes = await window.LocationGuard.acquireFreshFix({
         maxAccuracyMeters: 100,
         targetAccuracyMeters: 50,
-        maxDurationMs: 15000
+        maxDurationMs: 10000
       });
       if (fixRes && fixRes.ok && fixRes.coords) {
-        locationCapturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
+        const lat = Number(fixRes.coords.latitude);
+        const lng = Number(fixRes.coords.longitude);
+        const acc = Number(fixRes.coords.accuracy);
+        const capturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
+        locationCapturedAt = capturedAt;
         handleLocationSuccess({ coords: fixRes.coords, timestamp: fixRes.coords.timestamp });
-        return true;
+        return { lat, lng, acc: acc.toFixed(1), capturedAt };
       }
       btn.disabled = false;
       btn.innerHTML = defaultBtnHtml;
@@ -875,29 +879,35 @@
       } else {
         window.LocationGuard.showModal('unavailable');
       }
-      return false;
+      return null;
     }
 
     if (!navigator.geolocation) {
       btn.disabled = false;
       btn.innerHTML = defaultBtnHtml;
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
-      return false;
+      return null;
     }
 
     try {
       const pos = await requestPosition({
         enableHighAccuracy: true,
-        timeout: 15000,
+        timeout: 10000,
         maximumAge: 0
       });
       if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
         throw new Error('GPS accuracy out of bounds');
       }
       const sampleTs = (Number.isFinite(pos.timestamp) && pos.timestamp > 0) ? pos.timestamp : Date.now();
-      locationCapturedAt = new Date(sampleTs).toISOString();
+      const capturedAt = new Date(sampleTs).toISOString();
+      locationCapturedAt = capturedAt;
       handleLocationSuccess(pos);
-      return true;
+      return {
+        lat: Number(pos.coords.latitude),
+        lng: Number(pos.coords.longitude),
+        acc: Number(pos.coords.accuracy).toFixed(1),
+        capturedAt
+      };
     } catch (err) {
       btn.disabled = false;
       btn.innerHTML = defaultBtnHtml;
@@ -906,7 +916,7 @@
         const reason = (err && err.code === 1) ? 'denied' : 'unavailable';
         window.LocationGuard.showModal(reason);
       }
-      return false;
+      return null;
     }
   }
 
@@ -920,15 +930,16 @@
     if (btn.disabled) return;
 
     const defaultBtnHtml = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
-    const gotFreshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
-    if (!gotFreshFix) return;
+    const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
+    if (!freshFix) return;
 
-    const lat = document.getElementById('id_latitude').value;
-    const lng = document.getElementById('id_longitude').value;
-    const acc = document.getElementById('id_accuracy').value;
-    const hasCoords = lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
-    const hasAcc = acc !== '' && Number.isFinite(Number(acc)) && Number(acc) > 0;
-    if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
+    const lat = freshFix.lat;
+    const lng = freshFix.lng;
+    const acc = freshFix.acc;
+    const capturedAt = freshFix.capturedAt;
+    const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+    const hasAcc = Number.isFinite(Number(acc)) && Number(acc) > 0;
+    if (!isGpsReady || !hasCoords || !hasAcc || !capturedAt) {
       if (window.showToast) showToast('Fresh GPS location is required to check in. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
       btn.disabled = false;
@@ -943,7 +954,7 @@
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
-    const locMs = Date.parse(locationCapturedAt) || 0;
+    const locMs = Date.parse(capturedAt) || 0;
     activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
@@ -963,7 +974,7 @@
             submission_mode: 'offline',
             is_offline_queued: true,
             client_event_time: clientEventTime,
-            location_captured_at: locationCapturedAt,
+            location_captured_at: capturedAt,
             photo: photoBase64 || null
           }).then(() => {
             if (window.showToast) showToast('Offline check-in saved locally. Will sync when back online.', 'info');
@@ -1007,7 +1018,7 @@
     formData.append('submission_mode', 'online');
     formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
-    formData.append('location_captured_at', locationCapturedAt);
+    formData.append('location_captured_at', capturedAt);
     if (officeConfig.branch_id !== null && officeConfig.branch_id !== undefined) {
       formData.append('expected_branch_id', officeConfig.branch_id);
     }
@@ -1100,19 +1111,25 @@
   }
 
   async function submitCheckOut() {
+    if (photoRequired && !isPhotoReady) {
+      if (window.showToast) showToast('Please capture an attendance photo first', 'warning');
+      return;
+    }
+
     const btn = document.getElementById('submit-action-btn');
     if (btn.disabled) return;
 
     const defaultBtnHtml = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
-    const gotFreshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
-    if (!gotFreshFix) return;
+    const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
+    if (!freshFix) return;
 
-    const lat = document.getElementById('id_latitude').value;
-    const lng = document.getElementById('id_longitude').value;
-    const acc = document.getElementById('id_accuracy').value;
-    const hasCoords = lat !== '' && lng !== '' && Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
-    const hasAcc = acc !== '' && Number.isFinite(Number(acc)) && Number(acc) > 0;
-    if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
+    const lat = freshFix.lat;
+    const lng = freshFix.lng;
+    const acc = freshFix.acc;
+    const capturedAt = freshFix.capturedAt;
+    const hasCoords = Number.isFinite(Number(lat)) && Number.isFinite(Number(lng));
+    const hasAcc = Number.isFinite(Number(acc)) && Number(acc) > 0;
+    if (!isGpsReady || !hasCoords || !hasAcc || !capturedAt) {
       if (window.showToast) showToast('Fresh GPS location is required to check out. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
       btn.disabled = false;
@@ -1126,7 +1143,7 @@
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
-    const locMs = Date.parse(locationCapturedAt) || 0;
+    const locMs = Date.parse(capturedAt) || 0;
     activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
@@ -1147,7 +1164,7 @@
             submission_mode: 'offline',
             is_offline_queued: true,
             client_event_time: clientEventTime,
-            location_captured_at: locationCapturedAt,
+            location_captured_at: capturedAt,
             photo: photoBase64 || null
           };
           if (targetSessionId !== null) {
@@ -1210,7 +1227,7 @@
     formData.append('submission_mode', 'online');
     formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
-    formData.append('location_captured_at', locationCapturedAt);
+    formData.append('location_captured_at', capturedAt);
     if (officeConfig.branch_id !== null && officeConfig.branch_id !== undefined) {
       formData.append('expected_branch_id', officeConfig.branch_id);
     }

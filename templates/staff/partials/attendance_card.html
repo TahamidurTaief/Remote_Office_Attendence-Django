@@ -393,7 +393,7 @@
                         const fixRes = await window.LocationGuard.acquireFreshFix({
                             maxAccuracyMeters: 100,
                             targetAccuracyMeters: 50,
-                            maxDurationMs: 15000
+                            maxDurationMs: 10000
                         });
                         if (fixRes && fixRes.ok && fixRes.coords) {
                             const capturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
@@ -434,7 +434,7 @@
                             }
                             resetCheckoutBtn();
                         },
-                        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+                        { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
                     );
                 }
 

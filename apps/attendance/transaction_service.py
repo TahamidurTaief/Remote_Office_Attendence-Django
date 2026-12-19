@@ -88,7 +88,7 @@ def parse_and_validate_coordinates(lat_val, lng_val, accuracy_val=None, allow_mi
     return lat, lng, acc, False
 
 
-def validate_location_capture_time(captured_at_raw, event_time, max_age_seconds=60):
+def validate_location_capture_time(captured_at_raw, event_time, max_age_seconds=120):
     """
     Validates optional location_captured_at ISO8601 timestamp against the punch event_time
     (preserving offline capture-to-event comparison rather than upload time).
