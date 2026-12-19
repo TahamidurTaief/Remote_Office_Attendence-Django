@@ -255,7 +255,7 @@ class TimeCorrectnessPatchTests(TestCase):
 
         with patch("django.utils.timezone.now", return_value=utc_morning), \
              patch("apps.attendance.transaction_service.notify_admins"):
-            with self.assertNumQueries(29):
+            with self.assertNumQueries(27):
                 AttendanceTransactionService.check_in(
                     self.user,
                     {

@@ -412,7 +412,17 @@ class AttendanceTransactionService:
 
         saved_photo_name = None
         with transaction.atomic():
-            emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
+            emp_locked = (
+                EmployeeProfile.objects.select_related(
+                    'master_employee',
+                    'master_employee__branch',
+                    'master_employee__branch__schedule',
+                    'branch',
+                    'branch__schedule',
+                )
+                .select_for_update(of=('self',))
+                .get(pk=employee.pk)
+            )
             if not emp_locked.is_active:
                 raise AttendanceTransactionError('Employee profile is inactive.', 403)
 
@@ -751,7 +761,17 @@ class AttendanceTransactionService:
                 raise AttendanceTransactionError('Invalid check-in dependency reference.', 400)
 
         with transaction.atomic():
-            emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
+            emp_locked = (
+                EmployeeProfile.objects.select_related(
+                    'master_employee',
+                    'master_employee__branch',
+                    'master_employee__branch__schedule',
+                    'branch',
+                    'branch__schedule',
+                )
+                .select_for_update(of=('self',))
+                .get(pk=employee.pk)
+            )
             if not emp_locked.is_active:
                 raise AttendanceTransactionError('Employee profile is inactive.', 403)
 
@@ -981,7 +1001,17 @@ class AttendanceTransactionService:
 
         saved_photo_name = None
         with transaction.atomic():
-            emp_locked = EmployeeProfile.objects.select_for_update().get(pk=employee.pk)
+            emp_locked = (
+                EmployeeProfile.objects.select_related(
+                    'master_employee',
+                    'master_employee__branch',
+                    'master_employee__branch__schedule',
+                    'branch',
+                    'branch__schedule',
+                )
+                .select_for_update(of=('self',))
+                .get(pk=employee.pk)
+            )
             if not emp_locked.is_active:
                 raise AttendanceTransactionError('Employee profile is inactive.', 403)
 

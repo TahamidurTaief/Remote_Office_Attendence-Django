@@ -117,6 +117,9 @@ def create_branch_schedule(sender, instance, created, **kwargs):
                 ]
             }
         )
+        # Do not leave the default schedule pinned on instance's OneToOne cache in case
+        # the caller immediately updates OfficeSchedule via update_or_create(branch=instance).
+        instance._state.fields_cache.pop('schedule', None)
 
 @receiver(post_save, sender=Branch)
 def clear_branch_cache_on_save(sender, instance, **kwargs):

@@ -25,7 +25,13 @@ from apps.attendance.transaction_service import AttendanceTransactionService
 from apps.branches.models import Branch, OfficeSchedule
 from apps.employees.models import Employee, EmployeeProfile
 from apps.leave.models import LeaveBalance, LeaveType
-from apps.payroll.models import EmployeeSalaryAssignment, PayrollRun, SalaryStructure
+from apps.payroll.models import (
+    EmployeeSalaryAssignment,
+    PayrollRun,
+    SalaryComponent,
+    SalaryStructure,
+    SalaryStructureComponent,
+)
 from apps.payroll.services import PayrollService
 
 User = get_user_model()
@@ -102,6 +108,17 @@ class CoverageCompletenessIntegrationTests(TestCase):
             joined_date=datetime(2026, 10, 1).date(),
         )
         sal_struct = SalaryStructure.objects.create(name="Standard")
+        basic_comp = SalaryComponent.objects.create(
+            name="Basic",
+            code="BASIC",
+            type="earning",
+        )
+        SalaryStructureComponent.objects.create(
+            salary_structure=sal_struct,
+            salary_component=basic_comp,
+            value_type="percentage",
+            value=decimal.Decimal("100.00"),
+        )
         EmployeeSalaryAssignment.objects.create(
             employee=cls.m1,
             salary_structure=sal_struct,
