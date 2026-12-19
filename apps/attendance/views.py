@@ -475,6 +475,8 @@ def live_locations(request):
             attendance_id=OuterRef('latest_session_id'),
             event='check_in',
             is_expired=False,
+            latitude__isnull=False,
+            longitude__isnull=False,
         ).order_by('-timestamp', '-id').values('id')[:1]
     )
 
@@ -546,7 +548,7 @@ def live_locations(request):
             source = 'sync'
             location_state = 'stale'
 
-        if not chosen:
+        if not chosen or chosen.latitude is None or chosen.longitude is None:
             continue
 
         result.append({
@@ -1316,7 +1318,9 @@ def employee_timeline(request):
     from apps.attendance.models import AttendanceLocation
     locations = AttendanceLocation.objects.filter(
         attendance__employee=selected_employee,
-        attendance__date=target_date
+        attendance__date=target_date,
+        latitude__isnull=False,
+        longitude__isnull=False,
     ).order_by('timestamp')
     
     context = {

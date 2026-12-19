@@ -30,6 +30,8 @@ class AttendanceLifecycleService:
             raise AttendanceLifecycleError('Missing required fields.', 400)
 
         attendance = get_object_or_404(Attendance, pk=attendance_id, employee=employee)
+        if not attendance.check_in_time:
+            raise AttendanceLifecycleError('Cannot submit forgot-checkout for a session without check-in time.', 400)
         if attendance.check_out_time:
             raise AttendanceLifecycleError('Session already checked out.', 400)
 
@@ -73,6 +75,8 @@ class AttendanceLifecycleService:
         is_manager, is_hr = check_approval_permissions(user, req.attendance.employee)
         if not (is_manager or is_hr):
             raise AttendanceLifecycleError('You do not have permission to approve/reject this request.', 403)
+        if not user.is_superuser and req.attendance.employee.user_id == user.id:
+            raise AttendanceLifecycleError('You cannot approve or reject your own forgot-checkout request.', 403)
 
         if req.status not in ['pending_manager', 'pending_hr']:
             raise AttendanceLifecycleError('This request has already been processed.', 400)
@@ -102,26 +106,30 @@ class AttendanceLifecycleService:
                     raise AttendanceLifecycleError('Only HR/Admin can perform HR approval.', 403)
 
                 with transaction.atomic():
-                    req.status = 'approved'
-                    req.reviewed_by_hr = user
-                    req.save()
+                    req = ForgotCheckoutRequest.objects.select_for_update().get(pk=req.pk)
+                    if req.status != 'pending_hr':
+                        raise AttendanceLifecycleError('This request has already been processed.', 400)
 
-                    attendance = req.attendance
-                    old_ci = attendance.check_in_time
-                    old_co = attendance.check_out_time
-                    old_status = attendance.status
+                    attendance = Attendance.objects.select_for_update().get(pk=req.attendance_id)
+                    if attendance.check_out_time is not None:
+                        raise AttendanceLifecycleError('Session already checked out.', 400)
+                    if not attendance.check_in_time:
+                        raise AttendanceLifecycleError('Session has no check-in time.', 400)
+                    if req.check_out_time <= attendance.check_in_time:
+                        raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
+                    if req.check_out_time > timezone.now():
+                        raise AttendanceLifecycleError('Check-out time cannot be in the future.', 400)
 
-                    attendance.check_out_time = req.check_out_time
                     duration = req.check_out_time - attendance.check_in_time
                     diff_hours = duration.total_seconds() / 3600.0
-                    if diff_hours < 0 or diff_hours > 999.99:
+                    if diff_hours > 999.99:
                         raise AttendanceLifecycleError('Session duration exceeds system limits (999.99 hours).', 400)
 
                     from apps.attendance.services import find_overlapping_session, recalculate_session
                     overlap = find_overlapping_session(
                         attendance.employee,
                         attendance.check_in_time,
-                        attendance.check_out_time,
+                        req.check_out_time,
                         exclude_pk=attendance.pk,
                     )
                     if overlap is not None:
@@ -130,14 +138,23 @@ class AttendanceLifecycleService:
                             400,
                         )
 
+                    old_ci = attendance.check_in_time
+                    old_co = attendance.check_out_time
+                    old_status = attendance.status
+
+                    attendance.check_out_time = req.check_out_time
                     recalculate_session(attendance)
                     attendance.save()
+
+                    req.status = 'approved'
+                    req.reviewed_by_hr = user
+                    req.save()
 
                     AttendanceLocation.objects.create(
                         attendance=attendance,
                         event='check_out',
-                        latitude=0.0,
-                        longitude=0.0,
+                        latitude=None,
+                        longitude=None,
                         address='Checked out via approved forgot-checkout request',
                         accuracy=None,
                         timestamp=req.check_out_time,
@@ -196,7 +213,15 @@ class AttendanceLifecycleService:
         except ValueError:
             raise AttendanceLifecycleError('Invalid datetime format.', 400)
 
-        if proposed_check_in and proposed_check_out and proposed_check_out <= proposed_check_in:
+        now = timezone.now()
+        if proposed_check_in and proposed_check_in > now:
+            raise AttendanceLifecycleError('Check-in time cannot be in the future.', 400)
+        if proposed_check_out and proposed_check_out > now:
+            raise AttendanceLifecycleError('Check-out time cannot be in the future.', 400)
+
+        effective_in = proposed_check_in or attendance.check_in_time
+        effective_out = proposed_check_out or attendance.check_out_time
+        if effective_in and effective_out and effective_out <= effective_in:
             raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
 
         if AttendanceCorrectionRequest.objects.filter(attendance=attendance, status='pending').exists():
@@ -228,6 +253,8 @@ class AttendanceLifecycleService:
         is_manager, is_hr = check_approval_permissions(user, req.attendance.employee)
         if not is_manager and not is_hr:
             raise AttendanceLifecycleError('You do not have permission to process this request.', 403)
+        if not user.is_superuser and req.attendance.employee.user_id == user.id:
+            raise AttendanceLifecycleError('You cannot approve or reject your own attendance correction request.', 403)
 
         if req.status != 'pending':
             raise AttendanceLifecycleError('This request has already been processed.', 400)
@@ -240,26 +267,37 @@ class AttendanceLifecycleService:
             return {'success': True, 'message': 'Request rejected.', 'status': 'rejected'}
 
         elif action == 'approve':
-            with transaction.atomic():
-                req.status = 'approved'
-                req.reviewed_by = user
-                req.reviewed_at = timezone.now()
-                req.save()
+            from zoneinfo import ZoneInfo
+            bd_tz = ZoneInfo('Asia/Dhaka')
 
-                attendance = req.attendance
+            with transaction.atomic():
+                req = AttendanceCorrectionRequest.objects.select_for_update().get(pk=req.pk)
+                if req.status != 'pending':
+                    raise AttendanceLifecycleError('This request has already been processed.', 400)
+
+                attendance = Attendance.objects.select_for_update().get(pk=req.attendance_id)
                 old_ci = attendance.check_in_time
                 old_co = attendance.check_out_time
                 old_status = attendance.status
 
                 if req.check_in_time:
                     attendance.check_in_time = req.check_in_time
+                    attendance.date = timezone.localdate(req.check_in_time, bd_tz)
                 if req.check_out_time:
                     attendance.check_out_time = req.check_out_time
                 if req.note:
                     attendance.note = req.note
 
-                if attendance.check_in_time and attendance.check_out_time and attendance.check_out_time <= attendance.check_in_time:
-                    raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
+                now = timezone.now()
+                if attendance.check_in_time and attendance.check_in_time > now:
+                    raise AttendanceLifecycleError('Check-in time cannot be in the future.', 400)
+                if attendance.check_out_time and attendance.check_out_time > now:
+                    raise AttendanceLifecycleError('Check-out time cannot be in the future.', 400)
+                if attendance.check_in_time and attendance.check_out_time:
+                    if attendance.check_out_time <= attendance.check_in_time:
+                        raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
+                    if (attendance.check_out_time - attendance.check_in_time).total_seconds() > 24 * 3600:
+                        raise AttendanceLifecycleError('Session duration cannot exceed 24 hours.', 400)
 
                 from apps.attendance.services import find_overlapping_session, recalculate_session
                 if attendance.check_in_time:
@@ -277,6 +315,11 @@ class AttendanceLifecycleService:
 
                 recalculate_session(attendance)
                 attendance.save()
+
+                req.status = 'approved'
+                req.reviewed_by = user
+                req.reviewed_at = timezone.now()
+                req.save()
 
                 AttendanceAuditLog.objects.create(
                     attendance=attendance,
@@ -303,6 +346,8 @@ class AttendanceLifecycleService:
         is_manager, is_hr = check_approval_permissions(user, attendance.employee)
         if not is_manager and not is_hr:
             raise AttendanceLifecycleError('You do not have permission to approve/reject overtime.', 403)
+        if not user.is_superuser and attendance.employee.user_id == user.id:
+            raise AttendanceLifecycleError('You cannot approve or reject your own overtime request.', 403)
 
         if attendance.ot_status != 'pending':
             raise AttendanceLifecycleError('Overtime is not in pending status.', 400)

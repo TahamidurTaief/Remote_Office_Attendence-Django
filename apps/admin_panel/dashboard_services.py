@@ -296,7 +296,9 @@ def get_manager_dashboard_data(user):
         is_expired=False
     )
     data['live_locations'] = AttendanceLocation.objects.filter(
-        attendance__in=active_sessions
+        attendance__in=active_sessions,
+        latitude__isnull=False,
+        longitude__isnull=False,
     ).select_related('attendance', 'attendance__employee').order_by('-timestamp')[:10]
 
     # Today's Timeline

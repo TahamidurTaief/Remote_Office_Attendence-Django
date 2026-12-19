@@ -131,9 +131,13 @@
                         </td>
                         <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ loc.timestamp|time:"h:i A" }}</td>
                         <td class="px-6 py-2.5 whitespace-nowrap text-right text-sm">
+                            {% if loc.latitude is not None and loc.longitude is not None %}
                             <c-button href="https://www.google.com/maps/dir/?api=1&destination={{ loc.latitude }},{{ loc.longitude }}"
                                       size="sm" icon="navigation" label="Direction" 
                                       extra_class="!bg-[#4285F4] hover:!bg-[#3367D6] !text-white" ></c-button>
+                            {% else %}
+                            <span class="text-xs text-gray-400">No coordinates</span>
+                            {% endif %}
                         </td>
                     </tr>
                     {% empty %}
@@ -156,7 +160,11 @@
                     <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Check-in Location</p>
                     <div class="bg-gray-50 rounded-xl p-4 border border-slate-150">
                         <p class="text-sm text-gray-800 mb-1 font-medium">{{ first_location.address|default:"Address not available" }}</p>
+                        {% if first_location.latitude is not None and first_location.longitude is not None %}
                         <p class="text-xs text-gray-500 font-mono">{{ first_location.latitude }}, {{ first_location.longitude }}</p>
+                        {% else %}
+                        <p class="text-xs text-gray-400 font-mono">Coordinates unavailable</p>
+                        {% endif %}
                         <p class="text-xs text-slate-400 mt-1">{% if first_location.accuracy is not None %}Accuracy: ±{{ first_location.accuracy|floatformat:0 }}m{% else %}Accuracy unavailable{% endif %}</p>
                     </div>
                 </div>
@@ -168,7 +176,11 @@
                     <p class="text-xs font-semibold text-gray-500 uppercase tracking-wider mb-2">Check-out Location</p>
                     <div class="bg-gray-50 rounded-xl p-4 border border-slate-150">
                         <p class="text-sm text-gray-800 mb-1 font-medium">{{ last_location.address|default:"Address not available" }}</p>
+                        {% if last_location.latitude is not None and last_location.longitude is not None %}
                         <p class="text-xs text-gray-500 font-mono">{{ last_location.latitude }}, {{ last_location.longitude }}</p>
+                        {% else %}
+                        <p class="text-xs text-gray-400 font-mono">Coordinates unavailable</p>
+                        {% endif %}
                         <p class="text-xs text-slate-400 mt-1">{% if last_location.accuracy is not None %}Accuracy: ±{{ last_location.accuracy|floatformat:0 }}m{% else %}Accuracy unavailable{% endif %}</p>
                     </div>
                 </div>
