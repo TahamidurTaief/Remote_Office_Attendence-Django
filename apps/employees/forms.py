@@ -523,6 +523,13 @@ class EmployeeEditForm(forms.ModelForm):
 from apps.employees.models import Employee, Department, Designation, EmployeeStatus, EmploymentHistory
 
 class EmployeeMasterForm(forms.ModelForm):
+    is_project_manager = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': CHECKBOX_INPUT}),
+        label="Project Manager",
+        help_text="Allow this employee to be assigned as Project Manager on projects."
+    )
+
     class Meta:
         model = Employee
         fields = [
@@ -601,6 +608,15 @@ class EmployeeMasterForm(forms.ModelForm):
         else:
             self.fields['designation'].queryset = Designation.objects.filter(is_active=True)
 
+        if self.instance and self.instance.pk:
+            from apps.employees.models import EmployeeProfile
+            profile = getattr(self.instance, 'legacy_profile', None)
+            if not profile and self.instance.user_id:
+                profile = EmployeeProfile.objects.filter(user_id=self.instance.user_id).first()
+            if profile:
+                self.fields['is_project_manager'].initial = profile.is_project_manager
+                self.initial['is_project_manager'] = profile.is_project_manager
+
     def clean(self):
         cleaned_data = super().clean()
         manager = cleaned_data.get('reporting_manager')
@@ -647,6 +663,13 @@ class EmployeeMasterForm(forms.ModelForm):
         if commit and instance.user:
             from django.utils import timezone
             from apps.employees.models import EmployeeProfile
+            has_pm_role = (
+                UserRoleAssignment.objects.filter(
+                    user=instance.user, role__code='project_manager', role__is_active=True
+                ).exists()
+                or instance.user.role == 'project_manager'
+            )
+            is_pm = bool(self.cleaned_data.get('is_project_manager')) or has_pm_role
             profile = getattr(instance, 'legacy_profile', None)
             if not profile:
                 profile = getattr(instance.user, 'employee_profile', None)
@@ -658,8 +681,12 @@ class EmployeeMasterForm(forms.ModelForm):
                     full_name=instance.get_full_name(),
                     phone=instance.phone or instance.user.phone or f"+8801000000{instance.pk}",
                     joined_date=instance.joined_date or timezone.localdate(),
-                    branch=instance.branch
+                    branch=instance.branch,
+                    is_project_manager=is_pm,
                 )
+            elif profile.is_project_manager != is_pm:
+                profile.is_project_manager = is_pm
+                profile.save(update_fields=['is_project_manager'])
         if commit and instance.pk:
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
             pm = self.cleaned_data.get('payment_method') or 'bank'
@@ -1412,6 +1439,11 @@ class WizardStep4Form(forms.Form):
         widget=forms.CheckboxInput(attrs={'class': CHECKBOX_INPUT}),
         label="Require Multi-Factor Authentication (MFA)"
     )
+    is_project_manager = forms.BooleanField(
+        required=False,
+        widget=forms.CheckboxInput(attrs={'class': CHECKBOX_INPUT}),
+        label="Project Manager"
+    )
     custom_permissions = forms.CharField(required=False, widget=forms.HiddenInput())
 
     def __init__(self, *args, employee=None, actor=None, **kwargs):
@@ -1438,6 +1470,10 @@ class WizardStep4Form(forms.Form):
             self.initial['login_phone'] = u.phone or employee.phone or ''
             self.fields['data_scope'].initial = employee.data_scope
             self.fields['mfa_required'].initial = employee.mfa_required
+            profile = getattr(employee, 'legacy_profile', None) or getattr(u, 'employee_profile', None)
+            if profile:
+                self.fields['is_project_manager'].initial = profile.is_project_manager
+                self.initial['is_project_manager'] = profile.is_project_manager
             assigned_role_ids = list(UserRoleAssignment.objects.filter(user=employee.user).values_list('role_id', flat=True))
             if not assigned_role_ids and employee.user.role:
                 role_match = assignable_qs.filter(code=employee.user.role).first()
@@ -1645,7 +1681,7 @@ class WizardStep4Form(forms.Form):
         profile = getattr(self.employee, 'legacy_profile', None)
         if not profile:
             profile = getattr(user, 'employee_profile', None)
-        is_pm_role = _has_project_manager_role(roles)
+        is_pm_role = bool(cleaned_data.get('is_project_manager')) or _has_project_manager_role(roles)
         if not profile:
             EmployeeProfile.objects.create(
                 user=user,

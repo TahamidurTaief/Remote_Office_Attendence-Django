@@ -194,8 +194,9 @@
         </c-select>
       </div>
 
-      <div class="flex items-center gap-2 pt-6">
-        <c-checkbox name="mfa_required" id="id_mfa_required" label="Require Multi-Factor Authentication (MFA)" checked="{% if form.mfa_required.value %}true{% endif %}"></c-checkbox>
+      <div class="flex flex-col justify-center gap-2 pt-4">
+        <c-checkbox name="mfa_required" id="id_mfa_required" label="Require Multi-Factor Authentication (MFA)" checked="{% if form.mfa_required.value %}true{% endif %}" extra_class="min-h-[40px]"></c-checkbox>
+        <c-checkbox name="is_project_manager" id="id_is_project_manager" label="Project Manager (Can manage projects)" checked="{% if form.is_project_manager.value %}true{% endif %}" extra_class="min-h-[40px]"></c-checkbox>
       </div>
     </div>
 

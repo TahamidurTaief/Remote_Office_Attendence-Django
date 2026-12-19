@@ -16,6 +16,14 @@
             <form method="post" action="{% url 'employees:master_edit' form.instance.pk %}" class="space-y-6">
                 {% csrf_token %}
 
+                {% if not form.instance.user %}
+                <c-alert
+                    variant="warning"
+                    title="No Login Account Linked"
+                    message="This employee does not have a login user yet and cannot be added to projects until a login account is linked."
+                ></c-alert>
+                {% endif %}
+
                 {% if form.non_field_errors %}
                 <div class="p-3 bg-rose-50 border border-rose-200 text-rose-700 text-sm rounded-xl">
                     {% for err in form.non_field_errors %}{{ err }} {% endfor %}
@@ -113,6 +121,15 @@
                             <c-select label="LINK AUTH ACCOUNT (CUSTOMUSER)" name="user" value="{{ form.user.value|default:'' }}" is_django_form="true" error="{{ form.user.errors.0 }}" help="Optional. Link to enable user login when status allows.">
                                 {{ form.user }}
                             </c-select>
+                        </div>
+                        <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
+                            <c-checkbox
+                                name="is_project_manager"
+                                id="id_is_project_manager"
+                                label="Project Manager (Allow this employee to be assigned as Project Manager on projects)"
+                                checked="{% if form.is_project_manager.value %}true{% endif %}"
+                                extra_class="min-h-[40px]"
+                            ></c-checkbox>
                         </div>
                         <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
                             <c-input label="REASON FOR CHANGES (LOGGED IN EMPLOYMENT HISTORY)" name="change_reason" placeholder="e.g. Promotion, Transfer, Annual Status Review..." ></c-input>

@@ -422,10 +422,21 @@ class WizardDraftManager:
             profile = getattr(employee, 'legacy_profile', None)
             if not profile and employee.user:
                 profile = getattr(employee.user, 'employee_profile', None)
+            has_pm_role = False
+            if employee.user:
+                from apps.accounts.rbac_models import UserRoleAssignment
+                has_pm_role = (
+                    UserRoleAssignment.objects.filter(
+                        user=employee.user, role__code='project_manager', role__is_active=True
+                    ).exists()
+                    or employee.user.role == 'project_manager'
+                )
             if profile:
                 profile.is_active = True
                 profile.full_name = employee.get_full_name()
                 profile.branch = employee.branch
+                if has_pm_role:
+                    profile.is_project_manager = True
                 profile.save()
             elif employee.user:
                 from apps.employees.models import EmployeeProfile
@@ -437,7 +448,8 @@ class WizardDraftManager:
                     phone=employee.phone or employee.user.phone or f"+8801000000{employee.pk}",
                     joined_date=employee.joined_date or timezone.localdate(),
                     branch=employee.branch,
-                    is_active=True
+                    is_active=True,
+                    is_project_manager=has_pm_role,
                 )
 
             log_audit(

@@ -52,6 +52,7 @@ class ProjectForm(forms.ModelForm):
 
     def __init__(self, *args, user=None, **kwargs):
         super().__init__(*args, **kwargs)
+        from django.db.models import Q
         from apps.employees.models import EmployeeProfile
         if user is not None and not getattr(user, 'is_superuser', False):
             from apps.attendance.scoping import get_scoped_employee_queryset
@@ -63,13 +64,39 @@ class ProjectForm(forms.ModelForm):
         active_managers = active_employees.filter(
             is_project_manager=True
         )
-        self.fields['project_managers'].queryset = active_managers
-        self.fields['site_engineers'].queryset = active_employees
-        self.fields['project_members'].queryset = active_employees
-        
-        self.fields['project_managers'].label_from_instance = lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
-        self.fields['site_engineers'].label_from_instance = lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
-        self.fields['project_members'].label_from_instance = lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
+        active_employee_ids = set(active_employees.values_list('pk', flat=True))
+        active_manager_ids = set(active_managers.values_list('pk', flat=True))
+
+        if self.instance and self.instance.pk:
+            existing_pm_ids = set(self.instance.project_managers.values_list('pk', flat=True))
+            existing_se_ids = set(self.instance.site_engineers.values_list('pk', flat=True))
+            existing_member_ids = set(self.instance.project_members.values_list('pk', flat=True))
+            self.fields['project_managers'].queryset = EmployeeProfile.objects.filter(
+                Q(pk__in=active_manager_ids) | Q(pk__in=existing_pm_ids)
+            ).distinct().order_by('full_name')
+            self.fields['site_engineers'].queryset = EmployeeProfile.objects.filter(
+                Q(pk__in=active_employee_ids) | Q(pk__in=existing_se_ids)
+            ).distinct().order_by('full_name')
+            self.fields['project_members'].queryset = EmployeeProfile.objects.filter(
+                Q(pk__in=active_employee_ids) | Q(pk__in=existing_member_ids)
+            ).distinct().order_by('full_name')
+        else:
+            self.fields['project_managers'].queryset = active_managers
+            self.fields['site_engineers'].queryset = active_employees
+            self.fields['project_members'].queryset = active_employees
+
+        self.fields['project_managers'].label_from_instance = (
+            lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
+            + (" (inactive)" if (not obj.is_active or obj.pk not in active_manager_ids) else "")
+        )
+        self.fields['site_engineers'].label_from_instance = (
+            lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
+            + (" (inactive)" if (not obj.is_active or obj.pk not in active_employee_ids) else "")
+        )
+        self.fields['project_members'].label_from_instance = (
+            lambda obj: f"{obj.full_name} ({obj.designation or 'No Designation'})"
+            + (" (inactive)" if (not obj.is_active or obj.pk not in active_employee_ids) else "")
+        )
         
         self.fields['system_type'].required = False
         self.fields['hvac_capacity_tr'].required = False
@@ -179,21 +206,28 @@ class ProjectTaskForm(TaskStatusProgressMixin, forms.ModelForm):
                 )
             ).distinct().order_by('full_name')
             if team_qs.exists():
-                self.fields['responsible_person'].queryset = team_qs
+                base_qs = team_qs
             elif user is not None and not getattr(user, 'is_superuser', False):
                 from apps.attendance.scoping import get_scoped_employee_queryset
-                self.fields['responsible_person'].queryset = get_scoped_employee_queryset(
+                base_qs = get_scoped_employee_queryset(
                     user, permission_code='projects.edit', action='edit'
                 ).order_by('full_name')
             else:
-                self.fields['responsible_person'].queryset = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+                base_qs = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
         elif user is not None and not getattr(user, 'is_superuser', False):
             from apps.attendance.scoping import get_scoped_employee_queryset
-            self.fields['responsible_person'].queryset = get_scoped_employee_queryset(
+            base_qs = get_scoped_employee_queryset(
                 user, permission_code='projects.edit', action='edit'
             ).order_by('full_name')
         else:
-            self.fields['responsible_person'].queryset = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+            base_qs = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+
+        current_rp_id = self.instance.responsible_person_id if (self.instance and self.instance.pk) else None
+        if current_rp_id:
+            base_qs = EmployeeProfile.objects.filter(
+                Q(pk__in=base_qs.values('pk')) | Q(pk=current_rp_id)
+            ).distinct().order_by('full_name')
+        self.fields['responsible_person'].queryset = base_qs
 
         self.fields['points'].required = False
         self.fields['employee_note'].required = False
@@ -223,6 +257,20 @@ class ProjectTaskForm(TaskStatusProgressMixin, forms.ModelForm):
             self.add_error('actual_finish', 'Actual finish cannot be before actual start.')
 
         return cleaned_data
+
+    def save(self, commit=True):
+        task = super().save(commit=commit)
+        if commit and task.project_id and task.responsible_person_id:
+            proj = task.project
+            rp_id = task.responsible_person_id
+            is_on_project = (
+                proj.project_managers.filter(pk=rp_id).exists()
+                or proj.site_engineers.filter(pk=rp_id).exists()
+                or proj.project_members.filter(pk=rp_id).exists()
+            )
+            if not is_on_project:
+                proj.project_members.add(task.responsible_person)
+        return task
 
 
 class DailyProgressLogForm(forms.ModelForm):

@@ -59,6 +59,15 @@
         ></c-alert>
         {% endif %}
 
+        {% if not employee.user %}
+        <c-alert
+            variant="warning"
+            title="No Login Account Linked"
+            message="This employee does not have a login account and cannot be added to projects until a login user is created or linked."
+            extra_class="mb-6"
+        ></c-alert>
+        {% endif %}
+
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">
             <!-- Left Column: Reusable profile-card Cotton component -->
             <div class="lg:col-span-1">
