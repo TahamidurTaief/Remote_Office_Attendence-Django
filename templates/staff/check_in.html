@@ -849,7 +849,80 @@
   }
 
   // 7. Form Submission
+  async function acquireFreshLocationOnSubmit(btn, defaultBtnHtml) {
+    btn.disabled = true;
+    btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Getting location...';
+    if (window.lucide) lucide.createIcons();
+
+    if (window.LocationGuard && typeof window.LocationGuard.acquireFreshFix === 'function') {
+      const fixRes = await window.LocationGuard.acquireFreshFix({
+        maxAccuracyMeters: 100,
+        targetAccuracyMeters: 50,
+        maxDurationMs: 15000
+      });
+      if (fixRes && fixRes.ok && fixRes.coords) {
+        locationCapturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
+        handleLocationSuccess({ coords: fixRes.coords, timestamp: fixRes.coords.timestamp });
+        return true;
+      }
+      btn.disabled = false;
+      btn.innerHTML = defaultBtnHtml;
+      if (window.lucide) lucide.createIcons();
+      if (fixRes && fixRes.reason === 'denied') {
+        window.LocationGuard.showModal('denied');
+      } else if (fixRes && fixRes.reason === 'poor_accuracy') {
+        if (window.showToast) showToast(fixRes.message || 'GPS accuracy is too low. Please retry.', 'error');
+      } else {
+        window.LocationGuard.showModal('unavailable');
+      }
+      return false;
+    }
+
+    if (!navigator.geolocation) {
+      btn.disabled = false;
+      btn.innerHTML = defaultBtnHtml;
+      if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
+      return false;
+    }
+
+    try {
+      const pos = await requestPosition({
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0
+      });
+      if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
+        throw new Error('GPS accuracy out of bounds');
+      }
+      const sampleTs = (Number.isFinite(pos.timestamp) && pos.timestamp > 0) ? pos.timestamp : Date.now();
+      locationCapturedAt = new Date(sampleTs).toISOString();
+      handleLocationSuccess(pos);
+      return true;
+    } catch (err) {
+      btn.disabled = false;
+      btn.innerHTML = defaultBtnHtml;
+      if (window.lucide) lucide.createIcons();
+      if (window.LocationGuard) {
+        const reason = (err && err.code === 1) ? 'denied' : 'unavailable';
+        window.LocationGuard.showModal(reason);
+      }
+      return false;
+    }
+  }
+
   async function submitCheckIn() {
+    if (photoRequired && !isPhotoReady) {
+      if (window.showToast) showToast('Please capture an attendance photo first', 'warning');
+      return;
+    }
+
+    const btn = document.getElementById('submit-action-btn');
+    if (btn.disabled) return;
+
+    const defaultBtnHtml = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
+    const gotFreshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
+    if (!gotFreshFix) return;
+
     const lat = document.getElementById('id_latitude').value;
     const lng = document.getElementById('id_longitude').value;
     const acc = document.getElementById('id_accuracy').value;
@@ -858,26 +931,20 @@
     if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
       if (window.showToast) showToast('Fresh GPS location is required to check in. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
-      return;
-    }
-    if (photoRequired && !isPhotoReady) {
-      if (window.showToast) showToast('Please capture an attendance photo first', 'warning');
+      btn.disabled = false;
+      btn.innerHTML = defaultBtnHtml;
       return;
     }
 
-    const btn = document.getElementById('submit-action-btn');
-    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Checking in...';
 
-    // Preserve punch UUID & final punch event timestamp (captured after location sample) across retries
+    // Preserve punch UUID across retries; compute event timestamp from fresh fix
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
-    if (!activePunchEventTime) {
-      const locMs = Date.parse(locationCapturedAt) || 0;
-      activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
-    }
+    const locMs = Date.parse(locationCapturedAt) || 0;
+    activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
 
@@ -1033,6 +1100,13 @@
   }
 
   async function submitCheckOut() {
+    const btn = document.getElementById('submit-action-btn');
+    if (btn.disabled) return;
+
+    const defaultBtnHtml = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
+    const gotFreshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
+    if (!gotFreshFix) return;
+
     const lat = document.getElementById('id_latitude').value;
     const lng = document.getElementById('id_longitude').value;
     const acc = document.getElementById('id_accuracy').value;
@@ -1041,21 +1115,19 @@
     if (!isGpsReady || !hasCoords || !hasAcc || !locationCapturedAt) {
       if (window.showToast) showToast('Fresh GPS location is required to check out. Please acquire GPS fix.', 'error');
       if (window.LocationGuard) window.LocationGuard.showModal('unavailable');
+      btn.disabled = false;
+      btn.innerHTML = defaultBtnHtml;
       return;
     }
 
-    const btn = document.getElementById('submit-action-btn');
-    if (btn.disabled) return;
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Checking out...';
 
     if (!activePunchUuid) {
       activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
     }
-    if (!activePunchEventTime) {
-      const locMs = Date.parse(locationCapturedAt) || 0;
-      activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
-    }
+    const locMs = Date.parse(locationCapturedAt) || 0;
+    activePunchEventTime = new Date(Math.max(Date.now(), locMs)).toISOString();
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
     let targetSessionId = ACTIVE_SESSION_ID;
