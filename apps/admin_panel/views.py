@@ -22,9 +22,11 @@ from apps.accounts.rbac_models import DataScope
 from django.views.generic import TemplateView, ListView, View, FormView, DetailView, CreateView
 from apps.attendance.models import Attendance
 from apps.attendance.schedule_utils import (
+    _get_canonical_branch_id,
     calculate_attendance_status,
     calculate_early_checkout,
     calculate_overtime,
+    filter_employees_by_canonical_branch,
 )
 from apps.employees.models import EmployeeProfile, EmployeeLocationSync
 from apps.branches.models import Branch, OfficeSchedule
@@ -81,10 +83,8 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         profile = getattr(user, 'employee_profile', None)
 
         if not can_view_all and role_name == 'manager':
-            if profile and profile.branch:
-                branch_id = str(profile.branch.id)
-            else:
-                branch_id = None
+            canon_branch_id = _get_canonical_branch_id(profile) if profile else None
+            branch_id = str(canon_branch_id) if canon_branch_id else None
         elif not can_view_all:
             branch_id = None
 
@@ -119,7 +119,7 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         if emp_id:
             queryset = queryset.filter(employee_id=emp_id)
         if branch_id:
-            queryset = queryset.filter(employee__branch_id=branch_id)
+            queryset = filter_employees_by_canonical_branch(queryset, branch_id, prefix='employee__')
         if att_type:
             queryset = queryset.filter(type=att_type)
         if status:
@@ -148,10 +148,8 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         profile = getattr(user, 'employee_profile', None)
 
         if not can_view_all and role_name == 'manager':
-            if profile and profile.branch:
-                branch_id = str(profile.branch.id)
-            else:
-                branch_id = None
+            canon_branch_id = _get_canonical_branch_id(profile) if profile else None
+            branch_id = str(canon_branch_id) if canon_branch_id else None
         elif not can_view_all:
             branch_id = None
 
@@ -164,7 +162,7 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         if emp_id:
             base_qs = base_qs.filter(employee_id=emp_id)
         if branch_id:
-            base_qs = base_qs.filter(employee__branch_id=branch_id)
+            base_qs = filter_employees_by_canonical_branch(base_qs, branch_id, prefix='employee__')
         if att_type:
             base_qs = base_qs.filter(type=att_type)
 
@@ -578,8 +576,8 @@ class SyntheticAttendance:
 
 def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id=None, employee_queryset=None):
     """
-    Computes absent employees for a date or date range.
-    Returns a list of SyntheticAttendance objects representing dates on which active employees were absent.
+    Computes absent and unpunched approved-leave SyntheticAttendance records
+    directly from canonical get_daily_report_data rows.
     """
     today = timezone.localdate()
 
@@ -609,118 +607,54 @@ def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id
     if start_date > end_date:
         start_date, end_date = end_date, start_date
 
-    # Get active employees
-    if employee_queryset is not None:
-        employees = employee_queryset
-    else:
-        employees = EmployeeProfile.objects.filter(is_active=True)
-    if employee_id:
-        employees = employees.filter(id=employee_id)
-    if branch_id:
-        employees = employees.filter(branch_id=branch_id)
-    employees = employees.select_related('branch', 'branch__schedule', 'master_employee')
+    from apps.attendance.reporting_service import get_daily_report_data
 
-    # Get all check-in and field-visit attendance records in the date range
-    attendances = Attendance.objects.filter(
-        date__range=(start_date, end_date),
-        is_expired=False
+    report = get_daily_report_data(
+        start_date=start_date,
+        end_date=end_date,
+        employee_id=employee_id,
+        branch_id=branch_id,
+        employee_queryset=employee_queryset,
     )
-    if employee_queryset is not None:
-        attendances = attendances.filter(employee__in=employee_queryset)
-    if employee_id:
-        attendances = attendances.filter(employee_id=employee_id)
-    if branch_id:
-        attendances = attendances.filter(employee__branch_id=branch_id)
 
-    # Group attendance by employee and date
-    att_by_emp_date = defaultdict(list)
-    for att in attendances:
-        att_by_emp_date[(att.employee_id, att.date)].append(att)
+    on_leave_emp_ids = {
+        row['employee'].id
+        for row in report['rows']
+        if row.get('status') == 'on_leave'
+    }
+    leave_notes = {}
+    if on_leave_emp_ids:
+        for req in LeaveRequest.objects.filter(
+            employee_id__in=on_leave_emp_ids,
+            status='approved',
+            start_date__lte=end_date,
+            end_date__gte=start_date,
+        ).select_related('leave_type'):
+            s_date = max(req.start_date, start_date)
+            e_date = min(req.end_date, end_date)
+            curr = s_date
+            while curr <= e_date:
+                leave_notes[(req.employee_id, curr)] = f"On Leave - {req.leave_type.name}"
+                curr += timedelta(days=1)
 
-    # Fetch approved leave requests in date range
-    leave_requests = LeaveRequest.objects.filter(
-        status='approved',
-        start_date__lte=end_date,
-        end_date__gte=start_date
-    )
-    if employee_queryset is not None:
-        leave_requests = leave_requests.filter(employee__in=employee_queryset)
-    if employee_id:
-        leave_requests = leave_requests.filter(employee_id=employee_id)
-    if branch_id:
-        leave_requests = leave_requests.filter(employee__branch_id=branch_id)
-    leave_requests = leave_requests.select_related('leave_type')
-
-    # Map of (employee_id, date) -> LeaveRequest
-    approved_leaves = {}
-    for req in leave_requests:
-        s_date = max(req.start_date, start_date)
-        e_date = min(req.end_date, end_date)
-        curr = s_date
-        while curr <= e_date:
-            approved_leaves[(req.employee_id, curr)] = req
-            curr += timedelta(days=1)
-
-    # Fetch policies and holidays in bulk
-    from apps.attendance.reporting_service import (
-        OptimizedSchedule,
-        build_employment_eligibility_map,
-        is_date_employed,
-        is_employee_holiday_optimized,
-    )
-    from apps.attendance.models import AttendancePolicy
-    from apps.branches.models import Holiday
-
-    policies = list(AttendancePolicy.objects.all())
-    policies_by_branch = {p.branch_id: p for p in policies if p.branch_id is not None}
-    global_policy = next((p for p in policies if p.branch_id is None), None)
-
-    holidays = list(Holiday.objects.filter(date__gte=start_date, date__lte=end_date))
-    branch_holidays = defaultdict(set)
-    global_holidays = set()
-    for h in holidays:
-        if h.branch_id:
-            branch_holidays[h.branch_id].add(h.date)
-        else:
-            global_holidays.add(h.date)
-    # Loop through each date and find absent employees
     synthetic_records = []
-    curr_date = start_date
-    schedule_cache = {}
-    employees_list = list(employees)
-    eligibility_map = build_employment_eligibility_map(employees_list)
-    for emp in employees_list:
-        schedule_cache[emp.id] = OptimizedSchedule(emp, policies_by_branch, global_policy)
-
-    while curr_date <= end_date:
-        for emp in employees_list:
-            schedule = schedule_cache[emp.id]
-
-            # Skip dates outside documented employment period
-            if not is_date_employed(curr_date, emp, eligibility=eligibility_map.get(emp.id))[0]:
-                continue
-
-            # Skip holidays (weekly offs, branch schedule, and public holidays)
-            if is_employee_holiday_optimized(emp, curr_date, schedule, branch_holidays, global_holidays):
-                continue
-
-            # Don't mark future dates as absent
-            if curr_date > today:
-                continue
-
-            day_atts = att_by_emp_date[(emp.id, curr_date)]
-            has_check_in = any(a.attendance_type == 'check_in' for a in day_atts)
-            has_field_visit = any(a.attendance_type == 'field_visit' for a in day_atts)
-
-            # Check if there is no check_in and no field_visit
-            if not has_check_in and not has_field_visit:
-                req = approved_leaves.get((emp.id, curr_date))
-                if req:
-                    record = SyntheticAttendance(emp, curr_date, status='on_leave', note=f"On Leave - {req.leave_type.name}")
-                else:
-                    record = SyntheticAttendance(emp, curr_date, status='absent', note="Absent")
-                synthetic_records.append(record)
-        curr_date += timedelta(days=1)
+    for row in report['rows']:
+        emp = row['employee']
+        curr_date = row['date']
+        day_calc = row.get('day_calc') or {}
+        if day_calc.get('schedule_state') == 'pending_shift':
+            continue
+        if row.get('is_absent') and row.get('status') == 'absent':
+            synthetic_records.append(SyntheticAttendance(emp, curr_date, status='absent', note="Absent"))
+        elif row.get('status') == 'on_leave':
+            synthetic_records.append(
+                SyntheticAttendance(
+                    emp,
+                    curr_date,
+                    status='on_leave',
+                    note=leave_notes.get((emp.id, curr_date), "On Leave"),
+                )
+            )
 
     # Sort: employee name ascending, date descending
     synthetic_records.sort(key=lambda x: x.employee.full_name)
@@ -742,7 +676,7 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
     if employee_id:
         employees = employees.filter(id=employee_id)
     if branch_id:
-        employees = employees.filter(branch_id=branch_id)
+        employees = filter_employees_by_canonical_branch(employees, branch_id)
     employees = {emp.id: emp for emp in employees.select_related('branch', 'branch__schedule', 'master_employee', 'user')}
 
     valid_employee_ids = list(employees.keys())
@@ -796,15 +730,17 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
     if leave_type_id:
         leave_requests = leave_requests.filter(leave_type_id=leave_type_id)
 
+    from apps.attendance.schedule_utils import get_branch_schedule, resolve_employee_holiday
+
     schedule_cache = {}
     for req in leave_requests:
         emp = employees.get(req.employee_id)
         if not emp:
             continue
 
-        if emp.branch_id not in schedule_cache:
-            schedule_cache[emp.branch_id] = _get_employee_schedule(emp)
-        schedule = schedule_cache[emp.branch_id]
+        if emp.id not in schedule_cache:
+            schedule_cache[emp.id] = get_branch_schedule(emp)
+        schedule = schedule_cache[emp.id]
 
         s_date = req.start_date
         if d_from:
@@ -814,7 +750,6 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
         if d_to:
             e_date = min(e_date, d_to)
 
-        from apps.attendance.schedule_utils import resolve_employee_holiday
         curr = s_date
         while curr <= e_date:
             if not resolve_employee_holiday(emp, curr, schedule=schedule):
@@ -835,30 +770,14 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
     return deductions
 
 
-def _get_employee_schedule(employee):
-    from apps.attendance.schedule_utils import DynamicSchedule
-    return DynamicSchedule(employee)
-
-
-def _get_working_day_set(schedule):
-    from apps.attendance.schedule_utils import get_working_day_set
-    return get_working_day_set(schedule)
-
-
-def _get_working_days(year, month, schedule=None):
-    from apps.attendance.schedule_utils import get_monthly_working_days
-    return get_monthly_working_days(year, month, schedule=schedule)
-
-
 def _build_calendar_weeks(year, month, att_by_date=None, schedule=None, leave_dates=None, day_calcs=None, employee=None):
     """
     Build calendar week rows for a month.
     Uses canonical employee-day calculation if day_calcs is provided or calculates consistently.
     Colors: green=on_time, amber=late, red=absent, purple=field_visit_only, blue=on_leave, gray=holiday/off_day, future=future
     """
-    from apps.attendance.schedule_utils import get_working_day_set
+    from apps.attendance.schedule_utils import resolve_employee_holiday
     cal_mod.setfirstweekday(cal_mod.SATURDAY)
-    working_day_set = get_working_day_set(schedule)
     weeks = []
     today = timezone.localdate()
     for week in cal_mod.monthcalendar(year, month):
@@ -882,8 +801,8 @@ def _build_calendar_weeks(year, month, att_by_date=None, schedule=None, leave_da
                 })
             else:
                 day_atts = att_by_date.get(d, []) if att_by_date else []
-                from apps.attendance.reporting_service import calculate_employee_day, is_employee_holiday_optimized
-                is_hol = is_employee_holiday_optimized(employee, d, schedule) if employee else (cal_mod.day_name[d.weekday()].lower() not in working_day_set)
+                from apps.attendance.reporting_service import calculate_employee_day
+                is_hol = resolve_employee_holiday(employee, d, schedule=schedule)
                 is_ol = bool(leave_dates and d in leave_dates)
                 dc = calculate_employee_day(employee, d, day_atts, schedule=schedule, is_holiday=is_hol, is_on_leave=is_ol, today=today)
                 row.append({
@@ -920,10 +839,8 @@ def _filter_qs_by_request(qs, request, scoped_employees=None):
         profile = getattr(request.user, 'employee_profile', None)
 
         if not can_view_all and role_name == 'manager':
-            if profile and profile.branch:
-                branch = str(profile.branch.id)
-            else:
-                branch = None
+            canon_branch_id = _get_canonical_branch_id(profile) if profile else None
+            branch = str(canon_branch_id) if canon_branch_id else None
         elif not can_view_all:
             branch = None
 
@@ -937,7 +854,7 @@ def _filter_qs_by_request(qs, request, scoped_employees=None):
     if emp:
         qs = qs.filter(employee_id=emp)
     if branch:
-        qs = qs.filter(employee__branch_id=branch)
+        qs = filter_employees_by_canonical_branch(qs, branch, prefix='employee__')
     return qs
 
 
@@ -1099,10 +1016,20 @@ class DailyReportView(AdminRequiredMixin, View):
 
     def get(self, request):
         date_str = request.GET.get('date', '')
+        date_from_str = request.GET.get('date_from', '') or date_str
+        date_to_str = request.GET.get('date_to', '') or date_str
+        today = timezone.localdate()
+
         try:
-            report_date = datetime.strptime(date_str, '%Y-%m-%d').date()
+            start_date = datetime.strptime(date_from_str, '%Y-%m-%d').date() if date_from_str else today
         except (ValueError, TypeError):
-            report_date = timezone.localdate()
+            start_date = today
+        try:
+            end_date = datetime.strptime(date_to_str, '%Y-%m-%d').date() if date_to_str else start_date
+        except (ValueError, TypeError):
+            end_date = start_date
+        if start_date > end_date:
+            start_date, end_date = end_date, start_date
 
         emp_id       = request.GET.get('employee', '')
         branch_id    = request.GET.get('branch', '')
@@ -1110,7 +1037,7 @@ class DailyReportView(AdminRequiredMixin, View):
         type_param   = request.GET.get('type', '') or request.GET.get('attendance_type', '')
 
         scoped_employees = get_historical_scoped_employee_queryset(
-            request.user, start_date=report_date, end_date=report_date, permission_code='reports.view', action='view'
+            request.user, start_date=start_date, end_date=end_date, permission_code='reports.view', action='view'
         )
 
         eval_res = PermissionEngine.evaluate(request.user, 'reports.view', action_type='view')
@@ -1124,7 +1051,8 @@ class DailyReportView(AdminRequiredMixin, View):
 
         from apps.attendance import reporting_service
         data = reporting_service.get_daily_report_data(
-            report_date=report_date,
+            start_date=start_date,
+            end_date=end_date,
             employee_id=emp_id or None,
             branch_id=branch_id or None,
             employee_queryset=scoped_employees,
@@ -1137,7 +1065,10 @@ class DailyReportView(AdminRequiredMixin, View):
         page_obj = paginator.get_page(page_number)
 
         return render(request, self.template_name, {
-            'report_date':       report_date,
+            'report_date':       start_date,
+            'date_from':         start_date,
+            'date_to':           end_date,
+            'is_date_range':     start_date != end_date,
             'page_obj':          page_obj,
             'rows':              page_obj.object_list,
             'present':           data['present'],
@@ -1213,6 +1144,7 @@ class MonthlyReportView(AdminRequiredMixin, View):
             'year': year, 'month': month,
             'month_name':        cal_mod.month_name[month],
             'working_days':      data['working_days'],
+            'working_days_label': data.get('working_days_label', 'Target days'),
             'month_start':       date(year, month, 1),
             'month_end':         date(year, month, data['days_in_month']),
             'page_obj':          page_obj,
@@ -1296,8 +1228,9 @@ class EmployeeReportView(AdminRequiredMixin, View):
             'day_calcs': {},
         }
 
+        from apps.attendance.schedule_utils import get_employee_weekly_working_days
         schedule = reporting_service.OptimizedSchedule(employee)
-        working_day_set = reporting_service._get_working_day_set(schedule)
+        working_day_set = get_employee_weekly_working_days(employee, schedule=schedule)
 
         cal_mod.setfirstweekday(cal_mod.SATURDAY)
         first_wd = cal_mod.firstweekday()
@@ -1355,6 +1288,7 @@ class EmployeeReportView(AdminRequiredMixin, View):
                 'is_missing_checkout': dc.get('is_missing_checkout', False),
                 'is_incomplete_total': is_incomplete,
                 'needs_review': dc.get('needs_review', False),
+                'needs_time_review': dc.get('needs_time_review', False),
                 'checkout_needs_review': dc.get('checkout_needs_review', False),
                 'has_auto_closed_checkout': dc.get('has_auto_closed_checkout', False),
                 'has_corrected_checkout': dc.get('has_corrected_checkout', False),
@@ -1463,8 +1397,6 @@ class EmployeeDayDetailView(AdminRequiredMixin, View):
         ci_sessions = day_calc.get('check_in_sessions', [])
         fv_list = day_calc.get('field_visits', [])
         ci = ci_sessions[0] if ci_sessions else None
-        ci_loc = next((l for l in ci.locations.all() if l.event == 'check_in'), None) if ci else None
-        co_loc = next((l for l in ci.locations.all() if l.event == 'check_out'), None) if ci else None
 
         resolutions = day_calc.get('session_resolutions', [])
         for idx, s in enumerate(ci_sessions):
@@ -1474,6 +1406,17 @@ class EmployeeDayDetailView(AdminRequiredMixin, View):
             s.checkout_provenance = res.get('provenance', 'open')
             s.formatted_in = format_bd_timestamp(s.check_in_time, with_seconds=True) if s.check_in_time else '—'
             s.formatted_out = format_bd_timestamp(eff_co, with_seconds=True) if eff_co else '—'
+            locs = list(s.locations.all())
+            s.ci_loc = next((l for l in locs if l.event == 'check_in'), None)
+            s.co_loc = next((l for l in locs if l.event == 'check_out'), None)
+
+        ci_loc = ci_sessions[0].ci_loc if ci_sessions else None
+        last_co_session = max(
+            (s for s in ci_sessions if s.effective_check_out_time is not None),
+            key=lambda s: s.effective_check_out_time,
+            default=None,
+        )
+        co_loc = last_co_session.co_loc if last_co_session else None
 
         for fv in fv_list:
             fv.formatted_time = format_bd_timestamp(fv.check_in_time, with_seconds=True) if getattr(fv, 'check_in_time', None) else '—'
@@ -1494,6 +1437,8 @@ class EmployeeDayDetailView(AdminRequiredMixin, View):
             'is_missing_checkout':      bool(day_calc.get('is_missing_checkout', False)),
             'is_incomplete_total':      bool(day_calc.get('is_incomplete_total', False)),
             'needs_review':             needs_review,
+            'needs_time_review':        bool(day_calc.get('needs_time_review', False)),
+            'time_check_sessions':      [s for s in (ci_sessions + fv_list) if getattr(s, 'needs_time_review', False)],
             'checkout_needs_review':    bool(day_calc.get('checkout_needs_review', False)),
             'has_auto_closed_checkout': bool(day_calc.get('has_auto_closed_checkout', False)),
             'has_corrected_checkout':   bool(day_calc.get('has_corrected_checkout', False)),
@@ -1555,7 +1500,7 @@ class LeaveMonthlyReportView(AdminRequiredMixin, View):
         if emp_id:
             employees = employees.filter(id=emp_id)
         if is_global and branch_id:
-            employees = employees.filter(branch_id=branch_id)
+            employees = filter_employees_by_canonical_branch(employees, branch_id)
 
         leave_types = list(LeaveType.objects.all().order_by('name'))
 
@@ -1567,7 +1512,7 @@ class LeaveMonthlyReportView(AdminRequiredMixin, View):
         if emp_id:
             leave_requests_qs = leave_requests_qs.filter(employee_id=emp_id)
         if is_global and branch_id:
-            leave_requests_qs = leave_requests_qs.filter(employee__branch_id=branch_id)
+            leave_requests_qs = filter_employees_by_canonical_branch(leave_requests_qs, branch_id, prefix='employee__')
 
         leave_requests = list(leave_requests_qs)
 
@@ -1733,6 +1678,48 @@ class LeaveEmployeeReportView(AdminRequiredMixin, View):
         })
 
 
+def _build_leave_holiday_context(leave_reqs, employees=None, d_from=None, d_to=None):
+    """Preload Holiday sets and OptimizedSchedule instances for leave export calculations."""
+    from apps.attendance.models import AttendancePolicy
+    from apps.attendance.reporting_service import OptimizedSchedule
+    from apps.branches.models import Holiday
+
+    emp_map = {}
+    for emp in (employees or []):
+        emp_map[emp.id] = emp
+    for req in leave_reqs:
+        if req.employee_id not in emp_map and req.employee:
+            emp_map[req.employee_id] = req.employee
+
+    min_date = d_from
+    max_date = d_to
+    for req in leave_reqs:
+        s_d = max(req.start_date, d_from) if d_from else req.start_date
+        e_d = min(req.end_date, d_to) if d_to else req.end_date
+        if min_date is None or s_d < min_date:
+            min_date = s_d
+        if max_date is None or e_d > max_date:
+            max_date = e_d
+
+    branch_holidays = defaultdict(set)
+    global_holidays = set()
+    if min_date and max_date and min_date <= max_date:
+        for h in Holiday.objects.filter(date__gte=min_date, date__lte=max_date):
+            if h.branch_id:
+                branch_holidays[h.branch_id].add(h.date)
+            else:
+                global_holidays.add(h.date)
+
+    policies = list(AttendancePolicy.objects.all())
+    policies_by_branch = {p.branch_id: p for p in policies if p.branch_id is not None}
+    global_policy = next((p for p in policies if p.branch_id is None), None)
+    schedule_map = {
+        eid: OptimizedSchedule(emp, policies_by_branch, global_policy)
+        for eid, emp in emp_map.items()
+    }
+    return branch_holidays, global_holidays, schedule_map
+
+
 class ExportLeaveReportCSVView(AdminRequiredMixin, View):
     required_permission = 'reports.export'
     action_type = 'export'
@@ -1754,7 +1741,9 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
         scope = get_effective_leave_scope(request.user, permission_code='reports.export')
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
-        qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related('employee', 'employee__branch', 'leave_type', 'reviewed_by').order_by('-start_date')
+        qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type', 'reviewed_by'
+        ).order_by('-start_date')
 
         if date_from:
             qs = qs.filter(end_date__gte=date_from)
@@ -1763,7 +1752,7 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
         if emp_id:
             qs = qs.filter(employee_id=emp_id)
         if is_global and branch_id:
-            qs = qs.filter(employee__branch_id=branch_id)
+            qs = filter_employees_by_canonical_branch(qs, branch_id, prefix='employee__')
         if status:
             qs = qs.filter(status=status)
         if leave_type_id:
@@ -1792,7 +1781,13 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
             except ValueError:
                 pass
 
-        for idx, req in enumerate(qs, 1):
+        leave_reqs = list(qs)
+        branch_holidays, global_holidays, schedule_map = _build_leave_holiday_context(
+            leave_reqs, d_from=d_from, d_to=d_to
+        )
+        from apps.attendance.schedule_utils import count_employee_working_days
+
+        for idx, req in enumerate(leave_reqs, 1):
             rev_by = req.reviewed_by.get_full_name() or req.reviewed_by.email if req.reviewed_by else '—'
             branch = req.employee.branch.name if req.employee.branch else '—'
 
@@ -1800,9 +1795,14 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
             s_date = max(req.start_date, d_from) if d_from else req.start_date
             e_date = min(req.end_date, d_to) if d_to else req.end_date
 
-            # Calculate working leave days inside range via canonical schedule_utils
-            from apps.attendance.schedule_utils import count_employee_working_days
-            days_count = count_employee_working_days(req.employee, s_date, e_date)
+            days_count = count_employee_working_days(
+                req.employee,
+                s_date,
+                e_date,
+                schedule=schedule_map.get(req.employee_id),
+                branch_holidays=branch_holidays,
+                global_holidays=global_holidays,
+            )
 
             writer.writerow([
                 idx,
@@ -1841,7 +1841,9 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
         scope = get_effective_leave_scope(request.user, permission_code='reports.export')
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
-        qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related('employee', 'employee__branch', 'leave_type').order_by('-start_date')
+        qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type'
+        ).order_by('-start_date')
 
         if date_from:
             qs = qs.filter(end_date__gte=date_from)
@@ -1850,7 +1852,7 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
         if emp_id:
             qs = qs.filter(employee_id=emp_id)
         if is_global and branch_id:
-            qs = qs.filter(employee__branch_id=branch_id)
+            qs = filter_employees_by_canonical_branch(qs, branch_id, prefix='employee__')
         if status:
             qs = qs.filter(status=status)
         if leave_type_id:
@@ -1889,12 +1891,24 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
             except ValueError:
                 pass
 
-        for idx, req in enumerate(qs, 1):
+        leave_reqs = list(qs)
+        branch_holidays, global_holidays, schedule_map = _build_leave_holiday_context(
+            leave_reqs, d_from=d_from, d_to=d_to
+        )
+        from apps.attendance.schedule_utils import count_employee_working_days
+
+        for idx, req in enumerate(leave_reqs, 1):
             s_date = max(req.start_date, d_from) if d_from else req.start_date
             e_date = min(req.end_date, d_to) if d_to else req.end_date
 
-            from apps.attendance.schedule_utils import count_employee_working_days
-            days_count = count_employee_working_days(req.employee, s_date, e_date)
+            days_count = count_employee_working_days(
+                req.employee,
+                s_date,
+                e_date,
+                schedule=schedule_map.get(req.employee_id),
+                branch_holidays=branch_holidays,
+                global_holidays=global_holidays,
+            )
 
             data.append([
                 str(idx),
@@ -1962,18 +1976,26 @@ def export_leave_monthly_xlsx(request):
     scope = get_effective_leave_scope(request.user, permission_code='reports.export')
     is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
-    base_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export').filter(is_active=True).select_related('branch').order_by('full_name')
+    base_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export').filter(
+        is_active=True
+    ).select_related('branch', 'branch__schedule', 'master_employee').order_by('full_name')
     employees = base_employees
     if emp_id:
         employees = employees.filter(id=emp_id)
     if is_global and branch_id:
-        employees = employees.filter(branch_id=branch_id)
+        employees = filter_employees_by_canonical_branch(employees, branch_id)
+    employees_list = list(employees)
 
     leave_types = list(LeaveType.objects.all().order_by('name'))
     base_leave_requests = get_scoped_leave_requests(request.user, permission_code='reports.export').filter(
         start_date__lte=month_end, end_date__gte=month_start
-    ).select_related('employee', 'leave_type')
-    leave_requests = base_leave_requests
+    ).select_related('employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type')
+    leave_requests = list(base_leave_requests)
+
+    branch_holidays, global_holidays, schedule_map = _build_leave_holiday_context(
+        leave_requests, employees=employees_list, d_from=month_start, d_to=month_end
+    )
+    from apps.attendance.schedule_utils import count_employee_working_days
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -1994,16 +2016,27 @@ def export_leave_monthly_xlsx(request):
         cell.fill = PatternFill(start_color='4F46E5', end_color='4F46E5', fill_type='solid')
         cell.alignment = Alignment(horizontal='center', vertical='center')
 
-    for idx, emp in enumerate(employees, 1):
+    for idx, emp in enumerate(employees_list, 1):
         emp_reqs = [r for r in leave_requests if r.employee_id == emp.id]
         approved_reqs = [r for r in emp_reqs if r.status == 'approved']
         pending_reqs = [r for r in emp_reqs if r.status in ['pending', 'manager_approved']]
+        emp_sched = schedule_map.get(emp.id)
 
         row_data = [idx, emp.full_name, emp.employee_id, emp.branch.name if emp.branch else '—']
         emp_approved_days = 0
         for lt in leave_types:
             type_reqs = [r for r in approved_reqs if r.leave_type_id == lt.id]
-            days = sum((min(r.end_date, month_end) - max(r.start_date, month_start)).days + 1 for r in type_reqs)
+            days = sum(
+                count_employee_working_days(
+                    emp,
+                    max(r.start_date, month_start),
+                    min(r.end_date, month_end),
+                    schedule=emp_sched,
+                    branch_holidays=branch_holidays,
+                    global_holidays=global_holidays,
+                )
+                for r in type_reqs
+            )
             row_data.append(days)
             emp_approved_days += days
 
@@ -2859,7 +2892,7 @@ def get_monthly_grid_data(request):
     if employee_id:
         scoped_employees = scoped_employees.filter(id=employee_id)
     if branch_id:
-        scoped_employees = scoped_employees.filter(branch_id=branch_id)
+        scoped_employees = filter_employees_by_canonical_branch(scoped_employees, branch_id)
 
     return reporting_service.get_monthly_report_data(
         year=year,
@@ -3452,7 +3485,7 @@ class ExpiredDataView(AdminRequiredMixin, ListView):
         if emp_id:
             queryset = queryset.filter(employee_id=emp_id)
         if branch_id:
-            queryset = queryset.filter(employee__branch_id=branch_id)
+            queryset = filter_employees_by_canonical_branch(queryset, branch_id, prefix='employee__')
 
         return queryset.order_by('-expired_at', '-date')
 
@@ -4382,6 +4415,7 @@ class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Cr
         return AdminAttendanceForm
 
     def form_valid(self, form):
+        from apps.attendance.models import AttendanceAuditLog
         from apps.attendance.services import recalculate_session
 
         instance = form.save(commit=False)
@@ -4389,6 +4423,19 @@ class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Cr
             instance.attendance_type = 'check_in'
         recalculate_session(instance)
         instance.save()
+
+        AttendanceAuditLog.objects.create(
+            attendance=instance,
+            action='admin_create',
+            old_check_in_time=None,
+            old_check_out_time=None,
+            old_status='',
+            new_check_in_time=instance.check_in_time,
+            new_check_out_time=instance.check_out_time,
+            new_status=instance.status,
+            reason=f"Admin created Attendance #{instance.pk}",
+            changed_by=self.request.user,
+        )
 
         log_audit(
             actor=self.request.user,
@@ -4430,6 +4477,7 @@ class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Up
 
         instance = form.save(commit=False)
         recalculate_session(instance)
+        instance.needs_time_review = False
         instance.save()
 
         AttendanceAuditLog.objects.create(
@@ -4462,6 +4510,49 @@ class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Up
         if self.request.headers.get('HX-Request') == 'true':
             return self.render_to_response(self.get_context_data(form=form), status=422)
         return super().form_invalid(form)
+
+
+class ApproveTimeCheckView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
+    required_permission = 'attendance.edit'
+    action_type = 'edit'
+    codename = 'attendance.edit'
+
+    def post(self, request, pk):
+        from apps.attendance.models import AttendanceActivityLog, AttendanceAuditLog
+
+        attendance = get_object_or_404(Attendance, pk=pk)
+        attendance.needs_time_review = False
+        attendance.save(update_fields=['needs_time_review'])
+
+        AttendanceAuditLog.objects.create(
+            attendance=attendance,
+            action='time_check_approved',
+            old_check_in_time=attendance.check_in_time,
+            old_check_out_time=attendance.check_out_time,
+            old_status=attendance.status,
+            new_check_in_time=attendance.check_in_time,
+            new_check_out_time=attendance.check_out_time,
+            new_status=attendance.status,
+            reason=f"HR approved Time Check flag for Attendance #{attendance.pk}",
+            changed_by=request.user,
+        )
+        AttendanceActivityLog.objects.create(
+            employee=attendance.employee,
+            action='time_check_approved',
+            description=f"Time Check approved by HR for {attendance.date.strftime('%d/%m/%Y')}",
+        )
+        log_audit(
+            actor=request.user,
+            action='attendance_time_check_approved',
+            target=attendance,
+            summary=f"Approved Time Check for {attendance.employee.full_name} on {attendance.date}",
+            ip=request.META.get('REMOTE_ADDR'),
+        )
+        if request.headers.get('HX-Request') == 'true':
+            response = HttpResponse()
+            response['HX-Refresh'] = 'true'
+            return response
+        return redirect(request.META.get('HTTP_REFERER') or 'admin_panel:reports_daily')
 
 
 class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):

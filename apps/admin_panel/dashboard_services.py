@@ -582,7 +582,7 @@ def get_admin_dashboard_data(user, request=None):
     pending_corrections = AttendanceCorrectionRequest.objects.filter(status='pending').count()
     data['pending_approvals_count'] = pending_leaves + pending_expenses + pending_corrections + pending_ot
 
-    # 2. Expense Category breakdown
+    # Expense Category breakdown
     expenses_by_cat = Expense.objects.filter(status='approved').values('category__name').annotate(total=Sum('amount')).order_by('-total')
     category_labels = []
     category_values = []
@@ -591,5 +591,9 @@ def get_admin_dashboard_data(user, request=None):
         category_values.append(float(ec['total']))
     data['expense_category_labels'] = category_labels
     data['expense_category_values'] = category_values
+
+    # Daily attendance jobs health & coverage missing days
+    from apps.attendance.coverage_service import get_daily_attendance_job_health
+    data.update(get_daily_attendance_job_health(today=today))
 
     return data

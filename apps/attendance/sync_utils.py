@@ -3,6 +3,7 @@ from django.conf import settings
 from django.utils import timezone
 
 DEFAULT_MAX_FUTURE_SKEW_SECONDS = 300
+DEFAULT_CLOCK_SKEW_REVIEW_SECONDS = 600
 
 
 class ClientTimeValidationError(ValueError):
@@ -16,6 +17,40 @@ def get_max_future_skew_seconds():
         return max(0, int(raw))
     except (TypeError, ValueError):
         return DEFAULT_MAX_FUTURE_SKEW_SECONDS
+
+
+def get_clock_skew_review_threshold_seconds():
+    """Return configured threshold (seconds) above which client/server time gap flags an attendance review."""
+    minutes_raw = getattr(settings, 'ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_MINUTES', None)
+    if minutes_raw is not None:
+        try:
+            return max(0, int(float(minutes_raw) * 60))
+        except (TypeError, ValueError):
+            pass
+    raw = getattr(settings, 'ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS', DEFAULT_CLOCK_SKEW_REVIEW_SECONDS)
+    try:
+        return max(0, int(raw))
+    except (TypeError, ValueError):
+        return DEFAULT_CLOCK_SKEW_REVIEW_SECONDS
+
+
+def detect_clock_skew(client_time, server_time):
+    """Return (is_flagged, gap_seconds, threshold_seconds) comparing client_time and server_time."""
+    threshold = get_clock_skew_review_threshold_seconds()
+    if client_time is None or server_time is None:
+        return False, 0, threshold
+    c_utc = (
+        client_time.astimezone(datetime.timezone.utc)
+        if timezone.is_aware(client_time)
+        else timezone.make_aware(client_time, datetime.timezone.utc)
+    )
+    s_utc = (
+        server_time.astimezone(datetime.timezone.utc)
+        if timezone.is_aware(server_time)
+        else timezone.make_aware(server_time, datetime.timezone.utc)
+    )
+    gap_seconds = int(abs((s_utc - c_utc).total_seconds()))
+    return gap_seconds > threshold, gap_seconds, threshold
 
 
 def validate_client_time(client_time_str, max_age_seconds=259200, max_future_skew_seconds=None):

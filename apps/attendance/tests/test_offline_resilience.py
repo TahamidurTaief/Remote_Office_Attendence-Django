@@ -423,3 +423,34 @@ function createCacheStorage() {
                 timeout=30,
             )
             self.assertEqual(proc.returncode, 0, msg=f"Node SW harness failed:\n{proc.stderr}\n{proc.stdout}")
+
+    def test_9_test_media_root_isolated_from_repo_media_dir(self):
+        import io
+        from pathlib import Path
+        from unittest.mock import patch
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image as PILImage
+        from apps.attendance.models import Attendance
+        from apps.attendance.transaction_service import AttendanceTransactionService
+
+        repo_media = Path(settings.BASE_DIR, "media").resolve()
+        active_media = Path(settings.MEDIA_ROOT).resolve()
+        self.assertNotEqual(active_media, repo_media)
+        self.assertFalse(active_media.is_relative_to(repo_media))
+
+        buf = io.BytesIO()
+        PILImage.new("RGB", (8, 8), color=(0, 128, 255)).save(buf, format="JPEG")
+        photo = SimpleUploadedFile("probe.jpg", buf.getvalue(), content_type="image/jpeg")
+
+        with patch("apps.attendance.transaction_service.notify_admins"):
+            res = AttendanceTransactionService.check_in(
+                self.user,
+                {"latitude": 23.81, "longitude": 90.41, "accuracy": 15},
+                photo=photo,
+                validate_photo=True,
+            )
+        att = Attendance.objects.get(pk=res["session_id"])
+        stored_path = Path(att.photo.path).resolve()
+        self.assertTrue(stored_path.is_relative_to(active_media))
+        self.assertFalse(stored_path.is_relative_to(repo_media))
+        self.assertTrue(stored_path.exists())

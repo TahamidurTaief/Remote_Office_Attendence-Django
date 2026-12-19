@@ -5,6 +5,7 @@ from zoneinfo import ZoneInfo
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.admin_panel.forms import AdminAttendanceForm, ManualAttendanceForm
 from apps.attendance.lifecycle_service import AttendanceLifecycleService
@@ -14,6 +15,7 @@ from apps.attendance.models import (
     AttendanceCorrectionRequest,
     ForgotCheckoutRequest,
 )
+from apps.attendance.reporting_service import get_daily_report_data, get_monthly_report_data
 from apps.attendance.services import recalculate_session
 from apps.branches.models import Branch, OfficeSchedule
 from apps.employees.models import Employee, EmployeeProfile, EmployeeStatus
@@ -129,6 +131,26 @@ class AdminAttendanceAndRecalcTests(TestCase):
                 "ot_status": "none",
             })
             self.assertFalse(f_over.is_valid(), msg=over_out)
+
+        # 5. AdminAttendanceForm preserves user full datetimes without overriding check_in/check_out date
+        f_full = AdminAttendanceForm(data={
+            "employee": self.emp.pk,
+            "date": "2026-12-19",
+            "check_in_time": "2026-12-20T00:30",
+            "check_out_time": "2026-12-20T04:30",
+            "type": "office",
+            "status": "on_time",
+            "ot_status": "none",
+        })
+        self.assertTrue(f_full.is_valid(), f_full.errors)
+        self.assertEqual(
+            f_full.cleaned_data["check_in_time"],
+            datetime(2026, 12, 20, 0, 30, tzinfo=BD_TZ),
+        )
+        self.assertEqual(
+            f_full.cleaned_data["check_out_time"],
+            datetime(2026, 12, 20, 4, 30, tzinfo=BD_TZ),
+        )
 
     def test_2_recalculate_session_fields_and_first_session_late_rule(self):
         """recalculate_session sets Decimal total_hours, early/OT, first-session-only late status, and clears on None."""
@@ -386,3 +408,55 @@ class AdminAttendanceAndRecalcTests(TestCase):
         self.assertEqual(att.overtime_minutes, 0)
         self.assertEqual(att.ot_status, "none")
         self.assertEqual(att.status, "late")
+
+    def test_6_auto_closed_session_admin_overnight_edit_reflects_in_reports_and_audit(self):
+        """Editing an auto-closed session to overnight 22:00->02:00 creates admin_edit audit and updates reports."""
+        from unittest.mock import patch
+
+        self.client.force_login(self.admin)
+        d = date(2026, 12, 17)
+        auto_out = datetime(2026, 12, 17, 23, 59, 59, tzinfo=BD_TZ)
+        att = Attendance.objects.create(
+            employee=self.emp,
+            date=d,
+            attendance_type="check_in",
+            type="office",
+            check_in_time=datetime(2026, 12, 17, 22, 0, tzinfo=BD_TZ),
+            check_out_time=auto_out,
+            total_hours=decimal.Decimal("2.00"),
+            status="late",
+            note="[Auto-closed: unclosed session from 17/12/2026]",
+        )
+
+        resp = self.client.post(
+            reverse("admin_panel:attendance_edit", kwargs={"pk": att.pk}),
+            data={
+                "employee": self.emp.pk,
+                "date": "2026-12-17",
+                "check_in_time": "2026-12-17T22:00",
+                "check_out_time": "2026-12-18T02:00",
+                "type": "office",
+                "status": "late",
+                "ot_status": "none",
+            },
+        )
+        self.assertEqual(resp.status_code, 302)
+        att.refresh_from_db()
+        self.assertEqual(att.check_out_time, datetime(2026, 12, 18, 2, 0, tzinfo=BD_TZ))
+        self.assertEqual(att.total_hours, decimal.Decimal("4.00"))
+
+        audit = AttendanceAuditLog.objects.filter(attendance=att, action="admin_edit").first()
+        self.assertIsNotNone(audit)
+        self.assertEqual(audit.old_check_out_time, auto_out)
+        self.assertEqual(audit.new_check_out_time, datetime(2026, 12, 18, 2, 0, tzinfo=BD_TZ))
+
+        frozen = datetime(2026, 12, 20, 12, 0, tzinfo=BD_TZ)
+        with patch("django.utils.timezone.now", return_value=frozen):
+            daily_row = get_daily_report_data(report_date=d, employee_id=self.emp.id)["rows"][0]
+            self.assertEqual(daily_row["check_out_time_str"], "02:00:00 AM")
+            self.assertEqual(daily_row["total_hours"], 4.0)
+            self.assertEqual(daily_row["checkout_provenance"], "corrected")
+
+            monthly_row = get_monthly_report_data(2026, 12, employee_id=self.emp.id)["rows"][0]
+            self.assertEqual(monthly_row["day_calcs"][d]["check_out_time_str"], "02:00:00 AM")
+            self.assertEqual(monthly_row["day_calcs"][d]["total_hours"], 4.0)

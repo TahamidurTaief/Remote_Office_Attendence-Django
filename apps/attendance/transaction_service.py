@@ -5,10 +5,12 @@ import datetime
 import decimal
 from django.utils import timezone
 from django.db import transaction
+from django.db.models import Q
 from apps.attendance.models import Attendance, AttendanceLocation
 from zoneinfo import ZoneInfo
 from apps.attendance.sync_utils import (
     ClientTimeValidationError,
+    detect_clock_skew,
     get_max_future_skew_seconds,
     parse_and_validate_client_time,
     validate_client_time,
@@ -175,6 +177,65 @@ def _resolve_punch_event_timing(data, offline_queued=None):
 
     today = timezone.localdate(event_time, BD_TZ)
     return event_time, client_time, synced_at, today
+
+
+def _record_clock_skew_review(attendance, employee, user, event_kind, client_time, server_time):
+    """
+    When |server_time - client_time| exceeds the configurable review threshold, flag
+    attendance.needs_time_review=True (without silently shifting timestamps) and record
+    both timestamps on AttendanceAuditLog and AttendanceActivityLog.
+    """
+    if client_time is None or server_time is None:
+        return False
+
+    flagged, gap_seconds, threshold_seconds = detect_clock_skew(client_time, server_time)
+    if not flagged:
+        return False
+
+    from apps.attendance.models import AttendanceActivityLog, AttendanceAuditLog
+
+    if not getattr(attendance, 'needs_time_review', False):
+        attendance.needs_time_review = True
+        if getattr(attendance, 'pk', None):
+            attendance.save(update_fields=['needs_time_review'])
+
+    c_utc = client_time.astimezone(datetime.timezone.utc) if timezone.is_aware(client_time) else timezone.make_aware(client_time, datetime.timezone.utc)
+    s_utc = server_time.astimezone(datetime.timezone.utc) if timezone.is_aware(server_time) else timezone.make_aware(server_time, datetime.timezone.utc)
+    c_local = timezone.localtime(c_utc, BD_TZ).strftime('%Y-%m-%d %I:%M:%S %p')
+    s_local = timezone.localtime(s_utc, BD_TZ).strftime('%Y-%m-%d %I:%M:%S %p')
+
+    try:
+        AttendanceAuditLog.objects.create(
+            attendance=attendance,
+            action='time_check_flag',
+            old_check_in_time=attendance.check_in_time,
+            old_check_out_time=attendance.check_out_time,
+            old_status=attendance.status,
+            new_check_in_time=attendance.check_in_time,
+            new_check_out_time=attendance.check_out_time,
+            new_status=attendance.status,
+            reason=(
+                f"Clock skew on {event_kind}: client_event_time={c_utc.isoformat()} ({c_local}), "
+                f"server_time={s_utc.isoformat()} ({s_local}), gap={gap_seconds}s > threshold={threshold_seconds}s"
+            ),
+            changed_by=user,
+        )
+    except Exception:
+        logger.warning("Failed to write AttendanceAuditLog for time_check_flag on Attendance#%s", getattr(attendance, 'pk', None))
+
+    try:
+        _safe_create_with_seq_retry(
+            AttendanceActivityLog,
+            employee=employee,
+            action='time_check_flag',
+            description=(
+                f"Time Check flagged on {event_kind}: client={c_local}, "
+                f"server={s_local} (gap {gap_seconds}s > {threshold_seconds}s)"
+            ),
+        )
+    except Exception:
+        pass
+    return True
 
 
 def _safe_notify_admins(employee, notif_type, location=''):
@@ -484,8 +545,8 @@ class AttendanceTransactionService:
             )
 
             shift_snapshot_kwargs = {}
+            win = resolve_checkout_window(event_time, employee=emp_locked)
             if getattr(policy, 'shift_lifecycle_enforced', False):
-                win = resolve_checkout_window(event_time, employee=emp_locked)
                 if win['resolved']:
                     shift_snapshot_kwargs = {
                         'shift_date': win['shift_date'],
@@ -495,6 +556,8 @@ class AttendanceTransactionService:
                         'checkout_deadline_at': win['checkout_deadline_at'],
                         'shift_policy_version': policy.shift_policy_version,
                     }
+            elif win['resolved'] and win.get('is_overnight'):
+                shift_snapshot_kwargs = {'shift_date': win['shift_date']}
 
             if active_session:
                 if sync_uuid and str(active_session.sync_uuid) == str(sync_uuid):
@@ -656,9 +719,10 @@ class AttendanceTransactionService:
                     warning_msg = " [POLICY EXCEPTION: Holiday attendance not allowed]"
                     note = f"{note}{warning_msg}".strip()
             else:
+                eff_shift_date = shift_snapshot_kwargs.get('shift_date') or today
                 first_checkin_today = Attendance.objects.filter(
+                    Q(shift_date=eff_shift_date) | Q(shift_date__isnull=True, date=eff_shift_date),
                     employee=emp_locked,
-                    date=today,
                     attendance_type='check_in',
                     is_expired=False
                 ).order_by('check_in_time').first()
@@ -745,6 +809,15 @@ class AttendanceTransactionService:
                     )
                 except Exception:
                     pass
+
+                _record_clock_skew_review(
+                    attendance,
+                    emp_locked,
+                    user,
+                    'check_in',
+                    client_time,
+                    synced_at or timezone.now(),
+                )
 
                 return {
                     'success': True,
@@ -979,10 +1052,11 @@ class AttendanceTransactionService:
 
             from .schedule_utils import get_branch_schedule, apply_daily_overtime_shares, calculate_early_checkout
             schedule = get_branch_schedule(emp_locked)
-            attendance.is_early_checkout = calculate_early_checkout(event_time, schedule, attendance.date)
+            session_date = attendance.shift_date or attendance.date
+            attendance.is_early_checkout = calculate_early_checkout(event_time, schedule, session_date)
             apply_daily_overtime_shares(
                 emp_locked,
-                attendance.date,
+                session_date,
                 schedule=schedule,
                 target_session=attendance,
                 save_siblings=True,
@@ -1030,6 +1104,15 @@ class AttendanceTransactionService:
                     )
                 except Exception:
                     pass
+
+                _record_clock_skew_review(
+                    attendance,
+                    emp_locked,
+                    user,
+                    'check_out',
+                    client_time,
+                    synced_at or timezone.now(),
+                )
 
                 return {
                     'success': True,
@@ -1166,6 +1249,15 @@ class AttendanceTransactionService:
                     )
                 except Exception:
                     pass
+
+                _record_clock_skew_review(
+                    attendance,
+                    emp_locked,
+                    user,
+                    'field_visit',
+                    client_time,
+                    synced_at or timezone.now(),
+                )
 
                 return {
                     'success': True,

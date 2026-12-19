@@ -19,6 +19,27 @@ TEXTAREA_INPUT = (
     "placeholder:text-gray-400 resize-none"
 )
 
+def _validate_attendance_session_window(employee, check_in, check_out, exclude_pk=None):
+    """Shared validation for session ordering, 24h cap, and interval overlap."""
+    if check_in and check_out:
+        if check_out <= check_in:
+            raise forms.ValidationError("Check-out time must be after check-in time.")
+        if (check_out - check_in).total_seconds() > 24 * 3600:
+            raise forms.ValidationError("Session duration cannot exceed 24 hours.")
+    if employee and check_in:
+        from apps.attendance.services import find_overlapping_session
+        overlap = find_overlapping_session(
+            employee,
+            check_in,
+            check_out,
+            exclude_pk=exclude_pk,
+        )
+        if overlap is not None:
+            raise forms.ValidationError(
+                f"Session overlaps with existing attendance record #{overlap.pk}."
+            )
+
+
 class ManualAttendanceForm(forms.ModelForm):
     admin_override_reason = forms.CharField(
         widget=forms.Textarea(attrs={'rows': 2, 'class': TEXTAREA_INPUT}),
@@ -43,23 +64,12 @@ class ManualAttendanceForm(forms.ModelForm):
         employee = cleaned_data.get('employee')
         check_in = cleaned_data.get('check_in_time')
         check_out = cleaned_data.get('check_out_time')
-        if check_in and check_out:
-            if check_out <= check_in:
-                raise forms.ValidationError("Check-out time must be after check-in time.")
-            if (check_out - check_in).total_seconds() > 24 * 3600:
-                raise forms.ValidationError("Session duration cannot exceed 24 hours.")
-        if employee and check_in:
-            from apps.attendance.services import find_overlapping_session
-            overlap = find_overlapping_session(
-                employee,
-                check_in,
-                check_out,
-                exclude_pk=getattr(self.instance, 'pk', None),
-            )
-            if overlap is not None:
-                raise forms.ValidationError(
-                    f"Session overlaps with existing attendance record #{overlap.pk}."
-                )
+        _validate_attendance_session_window(
+            employee,
+            check_in,
+            check_out,
+            exclude_pk=getattr(self.instance, 'pk', None),
+        )
         return cleaned_data
 
 
@@ -144,54 +154,40 @@ class AdminAttendanceForm(forms.ModelForm):
         employee = cleaned_data.get('employee') or getattr(self.instance, 'employee', None)
         active_tz = timezone.get_current_timezone()
 
-        if date and check_in:
+        if check_in:
             local_in = timezone.localtime(check_in, active_tz) if timezone.is_aware(check_in) else check_in
-            if local_in.date() != date or timezone.is_naive(check_in):
+            if date and local_in.year == 1900:
                 combined = datetime.datetime.combine(date, local_in.time())
                 check_in = timezone.make_aware(combined, active_tz)
-                cleaned_data['check_in_time'] = check_in
+            elif timezone.is_naive(check_in):
+                check_in = timezone.make_aware(local_in, active_tz)
+            else:
+                check_in = local_in
+            cleaned_data['check_in_time'] = check_in
 
-        if date and check_out:
+        if check_out:
             local_out = timezone.localtime(check_out, active_tz) if timezone.is_aware(check_out) else check_out
             local_in = (
                 (timezone.localtime(check_in, active_tz) if timezone.is_aware(check_in) else check_in)
                 if check_in else None
             )
-            next_day = date + datetime.timedelta(days=1)
-
-            if local_out.year == 1900:
+            if date and local_out.year == 1900:
+                next_day = date + datetime.timedelta(days=1)
                 target_date = next_day if (local_in is not None and local_out.time() < local_in.time()) else date
                 combined = datetime.datetime.combine(target_date, local_out.time())
                 check_out = timezone.make_aware(combined, active_tz)
+            elif timezone.is_naive(check_out):
+                check_out = timezone.make_aware(local_out, active_tz)
             else:
-                if local_out.date() not in (date, next_day):
-                    if local_in is not None and local_out.date() < date:
-                        raise forms.ValidationError("Check-out time must be after check-in time.")
-                    raise forms.ValidationError("Check-out time must be on the attendance date or the next day (within 24 hours).")
-                if timezone.is_naive(check_out):
-                    check_out = timezone.make_aware(local_out, active_tz)
-                else:
-                    check_out = local_out
+                check_out = local_out
             cleaned_data['check_out_time'] = check_out
 
-        if check_in and check_out:
-            if check_out <= check_in:
-                raise forms.ValidationError("Check-out time must be after check-in time.")
-            if (check_out - check_in).total_seconds() > 24 * 3600:
-                raise forms.ValidationError("Session duration cannot exceed 24 hours.")
-
-        if employee and check_in:
-            from apps.attendance.services import find_overlapping_session
-            overlap = find_overlapping_session(
-                employee,
-                check_in,
-                check_out,
-                exclude_pk=getattr(self.instance, 'pk', None),
-            )
-            if overlap is not None:
-                raise forms.ValidationError(
-                    f"Session overlaps with existing attendance record #{overlap.pk}."
-                )
+        _validate_attendance_session_window(
+            employee,
+            check_in,
+            check_out,
+            exclude_pk=getattr(self.instance, 'pk', None),
+        )
 
         return cleaned_data
 

@@ -144,6 +144,7 @@ class AttendanceLifecycleService:
 
                     attendance.check_out_time = req.check_out_time
                     recalculate_session(attendance)
+                    attendance.needs_time_review = False
                     attendance.save()
 
                     req.status = 'approved'
@@ -314,6 +315,7 @@ class AttendanceLifecycleService:
                         )
 
                 recalculate_session(attendance)
+                attendance.needs_time_review = False
                 attendance.save()
 
                 req.status = 'approved'

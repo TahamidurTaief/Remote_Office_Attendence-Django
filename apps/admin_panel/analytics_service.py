@@ -13,6 +13,7 @@ from apps.attendance.reporting_service import (
     calculate_employee_day,
     is_employee_holiday_optimized,
 )
+from apps.attendance.schedule_utils import filter_employees_by_canonical_branch
 from apps.attendance.scoping import get_scoped_employee_queryset
 from apps.branches.models import Branch, Holiday, OfficeSchedule
 from apps.employees.models import Department, EmployeeProfile
@@ -92,6 +93,10 @@ class _AttLite:
         "is_expired",
         "note",
         "expired_at",
+        "shift_date",
+        "shift_start_time",
+        "shift_end_time",
+        "checkout_deadline_at",
     )
 
     def __init__(
@@ -109,6 +114,10 @@ class _AttLite:
         is_expired,
         note="",
         expired_at=None,
+        shift_date=None,
+        shift_start_time=None,
+        shift_end_time=None,
+        checkout_deadline_at=None,
     ):
         self.id = id
         self.employee_id = employee_id
@@ -123,6 +132,10 @@ class _AttLite:
         self.is_expired = is_expired
         self.note = note or ""
         self.expired_at = expired_at
+        self.shift_date = shift_date
+        self.shift_start_time = shift_start_time
+        self.shift_end_time = shift_end_time
+        self.checkout_deadline_at = checkout_deadline_at
 
 
 def _parse_date(val):
@@ -605,7 +618,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
     if selected_branch:
         try:
             b_pk = int(selected_branch)
-            filtered_qs = filtered_qs.filter(Q(branch_id=b_pk) | Q(master_employee__branch_id=b_pk))
+            filtered_qs = filter_employees_by_canonical_branch(filtered_qs, b_pk)
         except ValueError:
             filtered_qs = filtered_qs.none()
 
@@ -782,9 +795,9 @@ def get_attendance_analytics(user, params=None, role_variant=None):
 
     att_rows = (
         Attendance.objects.filter(
+            Q(shift_date__gte=dr["prev_start_date"], shift_date__lte=dr["end_date"])
+            | Q(shift_date__isnull=True, date__gte=dr["prev_start_date"], date__lte=dr["end_date"]),
             employee_id__in=emp_ids,
-            date__gte=dr["prev_start_date"],
-            date__lte=dr["end_date"],
         )
         .values_list(
             "id",
@@ -800,13 +813,17 @@ def get_attendance_analytics(user, params=None, role_variant=None):
             "is_expired",
             "note",
             "expired_at",
+            "shift_date",
+            "shift_start_time",
+            "shift_end_time",
+            "checkout_deadline_at",
         )
         .order_by("date", "check_in_time")
     )
     auto_closed_lites = []
     for row in att_rows:
         att_lite = _AttLite(*row)
-        att_map[(row[1], row[2])].append(att_lite)
+        att_map[(row[1], att_lite.shift_date or att_lite.date)].append(att_lite)
         if att_lite.note and "auto-closed" in att_lite.note.lower():
             auto_closed_lites.append(att_lite)
 
@@ -963,7 +980,7 @@ def _apply_employee_filters(qs, selected_branch, selected_dept):
     if selected_branch:
         try:
             b_pk = int(selected_branch)
-            qs = qs.filter(Q(branch_id=b_pk) | Q(master_employee__branch_id=b_pk))
+            qs = filter_employees_by_canonical_branch(qs, b_pk)
         except ValueError:
             qs = qs.none()
 

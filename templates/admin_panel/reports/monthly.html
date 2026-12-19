@@ -116,7 +116,7 @@
 
     <!-- Summary KPI Row -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-4">
-      <c-kpi-widget title="Working Days" value="{{ working_days }}" label="Target days" icon="calendar" color="teal"></c-kpi-widget>
+      <c-kpi-widget title="Working Days" value="{{ working_days }}" label="{{ working_days_label|default:'Target days' }}" icon="calendar" color="teal"></c-kpi-widget>
       <c-kpi-widget title="Total Present" value="{{ total_present }}" label="Present days" icon="user-check" color="success"></c-kpi-widget>
       <c-kpi-widget title="Total Absent" value="{{ total_absent }}" label="Absent days" icon="user-x" color="rose"></c-kpi-widget>
       <c-kpi-widget title="Total Leave" value="{{ total_on_leave }}" label="Approved leaves" icon="plane" color="sky"></c-kpi-widget>
@@ -155,6 +155,11 @@
                         <div>
                           <p class="font-semibold text-slate-800 dark:text-slate-200 text-xs">{{ row.employee.full_name }}</p>
                           <p class="text-2xs text-slate-400 mt-0.5">{{ row.employee.department }} ({{ row.employee.employee_id }})</p>
+                          {% if row.needs_time_review %}
+                            <div class="mt-1">
+                              <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
+                            </div>
+                          {% endif %}
                           {% if row.leave_balances %}
                             <div class="text-[9px] text-slate-500 mt-1 flex flex-wrap gap-1 max-w-xs">
                               {% for bal in row.leave_balances %}

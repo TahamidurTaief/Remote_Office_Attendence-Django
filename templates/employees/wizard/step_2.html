@@ -69,11 +69,15 @@
     </div>
 
     <div>
-      <c-select name="shift" id="id_shift" label="Shift Schedule" value="{{ form.shift.value|default:'' }}" error="{{ form.shift.errors.0 }}">
-        {% for val, label in form.shift.field.choices %}
-          <option value="{{ val }}" {% if form.shift.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </c-select>
+      <c-shift-select
+        name="shift"
+        id="id_shift"
+        label="Shift Schedule"
+        :value="form.shift.value"
+        :choices="form.shift.field.choices"
+        error="{{ form.shift.errors.0 }}"
+        help="Branch schedule follow — leave blank or choose a shift override."
+      />
     </div>
 
     <div class="md:col-span-2">
@@ -83,7 +87,7 @@
         label="Weekly Holiday Policy"
         :value="form.weekly_holiday_policy.value"
         error="{{ form.weekly_holiday_policy.errors.0 }}"
-        help="Leave unchecked to follow branch or company working days."
+        help="Branch schedule follow — leave unchecked to follow branch working days."
       />
     </div>
   </div>

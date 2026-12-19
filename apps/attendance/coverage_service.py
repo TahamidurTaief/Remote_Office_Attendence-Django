@@ -1,4 +1,5 @@
 import datetime
+from collections import defaultdict
 from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
@@ -8,9 +9,12 @@ from apps.attendance.models import (
     AttendanceActivityLog,
     AttendanceCoverageRecord,
     AttendancePolicy,
+    DailyAttendanceJobRun,
     SyncLog,
 )
 from apps.attendance.reporting_service import BD_TZ, OptimizedSchedule
+from apps.attendance.schedule_utils import resolve_employee_holiday
+from apps.branches.models import Holiday
 from apps.employees.models import EmployeeLocationSync, EmployeeProfile
 
 
@@ -150,3 +154,87 @@ def reconcile_attendance_coverage(target_date, employee_queryset=None, now=None,
                 )
 
     return counts
+
+
+def get_daily_attendance_job_health(today=None):
+    """Return last daily job run status/timestamp and count of past working days missing complete coverage."""
+    ref_today = today or timezone.localdate()
+    yesterday = ref_today - datetime.timedelta(days=1)
+    window_start = ref_today.replace(day=1) if ref_today.day > 1 else (yesterday - datetime.timedelta(days=6))
+
+    employees = list(
+        EmployeeProfile.objects.filter(is_active=True).select_related(
+            "branch", "branch__schedule", "master_employee"
+        )
+    )
+    missing_dates = set()
+    if employees and window_start <= yesterday:
+        emp_ids = [e.id for e in employees]
+        covered_pairs = set(
+            AttendanceCoverageRecord.objects.filter(
+                employee_id__in=emp_ids,
+                date__gte=window_start,
+                date__lte=yesterday,
+                coverage_state__in=("complete", "reconciled_late_offline", "purged_retained"),
+            ).values_list("employee_id", "date")
+        )
+        policies = list(AttendancePolicy.objects.all())
+        policies_by_branch = {p.branch_id: p for p in policies if p.branch_id is not None}
+        global_policy = next((p for p in policies if p.branch_id is None), None)
+
+        branch_holidays = defaultdict(set)
+        global_holidays = set()
+        for h in Holiday.objects.filter(date__gte=window_start, date__lte=yesterday):
+            if h.branch_id:
+                branch_holidays[h.branch_id].add(h.date)
+            else:
+                global_holidays.add(h.date)
+
+        for emp in employees:
+            master = getattr(emp, "master_employee", None)
+            joined = (
+                (master.joined_date if master else None)
+                or emp.joined_date
+                or timezone.localtime(emp.created_at, BD_TZ).date()
+            )
+            emp_start = max(window_start, joined)
+            if emp_start > yesterday:
+                continue
+            schedule = OptimizedSchedule(emp, policies_by_branch, global_policy)
+            day = emp_start
+            while day <= yesterday:
+                if day not in missing_dates and (emp.id, day) not in covered_pairs:
+                    if not resolve_employee_holiday(
+                        emp,
+                        day,
+                        schedule=schedule,
+                        branch_holidays=branch_holidays,
+                        global_holidays=global_holidays,
+                    ):
+                        missing_dates.add(day)
+                day += datetime.timedelta(days=1)
+
+    latest_run = DailyAttendanceJobRun.objects.order_by("-started_at", "-id").first()
+    if latest_run:
+        run_dt = latest_run.completed_at or latest_run.started_at
+        local_dt = timezone.localtime(run_dt, BD_TZ)
+        last_run_display = f"{local_dt.day} {local_dt.strftime('%b %H:%M')}"
+        last_run_status = latest_run.status
+        last_run_error = latest_run.error_message
+    else:
+        run_dt = None
+        last_run_display = "Never"
+        last_run_status = "never"
+        last_run_error = ""
+
+    missing_days_count = len(missing_dates)
+    return {
+        "daily_job_last_run": latest_run,
+        "daily_job_last_run_at": run_dt,
+        "daily_job_last_run_display": last_run_display,
+        "daily_job_status": last_run_status,
+        "daily_job_error": last_run_error,
+        "coverage_missing_days": missing_days_count,
+        "coverage_missing_dates": sorted(missing_dates),
+        "coverage_has_warning": (latest_run is None or last_run_status == "failed" or missing_days_count > 0),
+    }

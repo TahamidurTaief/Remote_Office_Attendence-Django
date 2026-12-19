@@ -335,31 +335,35 @@ class ReportParityChecksTest(TestCase):
             attendance=att, event='check_out', latitude=23.81, longitude=90.41, accuracy=10.0,
             timestamp=self._bd(d, 14, 35, 0),
         )
+        d_work = date(2026, 10, 14)  # Wednesday (working day)
         lt = LeaveType.objects.create(name='Casual', default_days_per_year=10)
         LeaveRequest.objects.create(
-            employee=emp_leave, leave_type=lt, start_date=d, end_date=d, reason='Personal', status='approved'
+            employee=emp_leave, leave_type=lt, start_date=d_work, end_date=d, reason='Personal', status='approved'
         )
 
         with patch('django.utils.timezone.now', return_value=self.frozen_now):
             daily = get_daily_report_data(report_date=d)
             by_id = {r['employee'].employee_id: r for r in daily['rows']}
 
-            # Holiday worker: verified timestamps preserved + Worked on Holiday alongside punctuality
-            # Branch schedule is 09:00 + 15m grace (09:15 AM threshold); 10:05:00 AM is Late (Worked on Holiday)
+            # Holiday worker: verified timestamps preserved; holiday skips late recomputation -> 'Worked on Holiday'
             self.assertTrue(by_id['PAR-004W']['is_present'])
             self.assertEqual(by_id['PAR-004W']['check_in_time_str'], '10:05:00 AM')
             self.assertEqual(by_id['PAR-004W']['check_out_time_str'], '02:35:00 PM')
             self.assertEqual(by_id['PAR-004W']['total_hours'], 4.5)
-            self.assertEqual(by_id['PAR-004W']['status_display'], 'Late (Worked on Holiday)')
+            self.assertEqual(by_id['PAR-004W']['status_display'], 'Worked on Holiday')
+            self.assertFalse(by_id['PAR-004W']['is_late'])
 
-            # Holiday off & On Leave: In/Out are '—' only; status in status_display
+            # Holiday off & leave spanning holiday: on holiday date d, both show Holiday (leave counted only on d_work)
             self.assertEqual(by_id['PAR-004H']['check_in_time_str'], '—')
             self.assertEqual(by_id['PAR-004H']['check_out_time_str'], '—')
             self.assertEqual(by_id['PAR-004H']['status_display'], 'Holiday')
 
             self.assertEqual(by_id['PAR-004L']['check_in_time_str'], '—')
             self.assertEqual(by_id['PAR-004L']['check_out_time_str'], '—')
-            self.assertEqual(by_id['PAR-004L']['status_display'], 'On Leave')
+            self.assertEqual(by_id['PAR-004L']['status_display'], 'Holiday')
+
+            daily_work = get_daily_report_data(report_date=d_work, employee_id=emp_leave.id)
+            self.assertEqual(daily_work['rows'][0]['status_display'], 'On Leave')
 
             # XLSX & Monthly XLSX (In/Out '—' only, no merged status, linked Daily Status sheet) & Monthly CSV parity
             req_xl = self.factory.get(f'/admin-panel/reports/export/excel/?date={d}')
@@ -370,7 +374,7 @@ class ReportParityChecksTest(TestCase):
             self.assertEqual(ws.cell(row=xl_by_id['PAR-004H'], column=6).value, '—')
             self.assertEqual(ws.cell(row=xl_by_id['PAR-004H'], column=9).value, 'Holiday')
             self.assertEqual(ws.cell(row=xl_by_id['PAR-004L'], column=5).value, '—')
-            self.assertEqual(ws.cell(row=xl_by_id['PAR-004L'], column=9).value, 'On Leave')
+            self.assertEqual(ws.cell(row=xl_by_id['PAR-004L'], column=9).value, 'Holiday')
             self.assertIn('Worked on Holiday', ws.cell(row=xl_by_id['PAR-004W'], column=9).value)
 
             req_mxl = self.factory.get('/admin-panel/reports/export/?year=2026&month=10&format=xlsx')

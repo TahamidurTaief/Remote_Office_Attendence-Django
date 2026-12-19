@@ -29,13 +29,16 @@
                     </div>
                     <div>
                         <span class="text-slate-500 dark:text-slate-400 text-xs block">Status</span>
-                        <div class="mt-0.5">
+                        <div class="mt-0.5 flex flex-wrap items-center gap-1.5">
                             {% if needs_review or is_missing_checkout or is_open_session or status == 'late' %}
                             <c-status-pill status="late" :label="status_display" ></c-status-pill>
-                            {% elif status == 'on_time' or status == 'present' %}
+                            {% elif status == 'on_time' or status == 'present' or status == 'holiday_attendance' %}
                             <c-status-pill status="active" :label="status_display" ></c-status-pill>
                             {% else %}
                             <c-status-pill status="inactive" :label="status_display" ></c-status-pill>
+                            {% endif %}
+                            {% if needs_time_review %}
+                            <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
                             {% endif %}
                         </div>
                     </div>
@@ -92,26 +95,45 @@
         <p class="text-xs font-bold text-slate-700 dark:text-slate-300 uppercase tracking-wider mb-2">Sessions ({{ check_in_sessions|length }})</p>
         <div class="space-y-2 text-xs">
             {% for s in check_in_sessions %}
-            <div class="flex items-center justify-between p-2 rounded bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700">
-                <div>
-                    <span class="font-medium text-slate-700 dark:text-slate-300">In: {{ s.formatted_in }}</span>
-                    <span class="mx-1 text-slate-300">|</span>
-                    {% if s.effective_check_out_time %}
-                    <span class="font-medium text-slate-700 dark:text-slate-300">Out: {{ s.formatted_out }}</span>
-                    {% if s.checkout_provenance == 'corrected' %}
-                    <span class="ml-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">(Corrected)</span>
+            <div class="p-2.5 rounded bg-white dark:bg-slate-800 border border-slate-100 dark:border-slate-700 space-y-1.5">
+                <div class="flex items-center justify-between">
+                    <div>
+                        <span class="font-semibold text-slate-500 dark:text-slate-400 mr-1.5">#{{ forloop.counter }}</span>
+                        <span class="font-medium text-slate-700 dark:text-slate-300">In: {{ s.formatted_in }}</span>
+                        <span class="mx-1 text-slate-300">|</span>
+                        {% if s.effective_check_out_time %}
+                        <span class="font-medium text-slate-700 dark:text-slate-300">Out: {{ s.formatted_out }}</span>
+                        {% if s.checkout_provenance == 'corrected' %}
+                        <span class="ml-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">(Corrected)</span>
+                        {% endif %}
+                        {% else %}
+                        <span class="font-semibold text-amber-600 dark:text-amber-400">
+                            {% if s.checkout_provenance == 'ambiguous' %}Ambiguous{% elif s.checkout_provenance == 'auto_closed_only' %}System Closed{% else %}Open{% endif %}
+                        </span>
+                        {% endif %}
+                    </div>
+                    <div>
+                        {% if s.effective_check_out_time and s.total_hours %}
+                        <span class="font-bold text-slate-900 dark:text-slate-100">{{ s.total_hours }}h</span>
+                        {% endif %}
+                    </div>
+                </div>
+                {% if s.ci_loc or s.co_loc %}
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                    {% if s.ci_loc %}
+                    <div class="flex items-center gap-1">
+                        <i data-lucide="map-pin" class="w-3 h-3 text-emerald-500 shrink-0"></i>
+                        <span>In: {{ s.ci_loc.address }}</span>
+                    </div>
                     {% endif %}
-                    {% else %}
-                    <span class="font-semibold text-amber-600 dark:text-amber-400">
-                        {% if s.checkout_provenance == 'ambiguous' %}Ambiguous{% elif s.checkout_provenance == 'auto_closed_only' %}System Closed{% else %}Open{% endif %}
-                    </span>
+                    {% if s.co_loc %}
+                    <div class="flex items-center gap-1">
+                        <i data-lucide="map-pin" class="w-3 h-3 text-blue-500 shrink-0"></i>
+                        <span>Out: {{ s.co_loc.address }}</span>
+                    </div>
                     {% endif %}
                 </div>
-                <div>
-                    {% if s.effective_check_out_time and s.total_hours %}
-                    <span class="font-bold text-slate-900 dark:text-slate-100">{{ s.total_hours }}h</span>
-                    {% endif %}
-                </div>
+                {% endif %}
             </div>
             {% endfor %}
         </div>
@@ -151,6 +173,25 @@
             <span>{{ co_loc.address }}</span>
         </div>
         {% endif %}
+    </c-card>
+    {% endif %}
+
+    {% if needs_time_review and time_check_sessions %}
+    <c-card padding="md" extra_class="mb-4 bg-amber-50/50 dark:bg-amber-950/30 !border-amber-200 dark:!border-amber-800/50">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+                <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
+                <span>Client device time differed from server time beyond the review threshold.</span>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                {% for tc_s in time_check_sessions %}
+                <form method="post" action="{% url 'admin_panel:attendance_approve_time_check' tc_s.pk %}">
+                    {% csrf_token %}
+                    <c-button type="submit" variant="primary" size="sm" label="Approve Time Check{% if time_check_sessions|length > 1 %} #{{ forloop.counter }}{% endif %}" ></c-button>
+                </form>
+                {% endfor %}
+            </div>
+        </div>
     </c-card>
     {% endif %}
 

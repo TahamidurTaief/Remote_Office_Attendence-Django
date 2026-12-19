@@ -13,6 +13,35 @@
       </div>
     </div>
 
+    <!-- Daily Attendance Job & Coverage Status Alert -->
+    {% if daily_job_status == 'failed' %}
+      <c-alert variant="danger" title="Daily Attendance Jobs — Coverage Missing Days Warning">
+        <p class="text-[11px] leading-relaxed">
+          Last run: {{ daily_job_last_run_display }} (Failed), {{ coverage_missing_days }} missing day{{ coverage_missing_days|pluralize }}.
+        </p>
+        {% if daily_job_error %}
+          <p class="text-[11px] leading-relaxed opacity-90">Error: {{ daily_job_error|truncatechars:180 }}</p>
+        {% endif %}
+      </c-alert>
+    {% elif coverage_has_warning %}
+      <c-alert variant="warning" title="Coverage Missing Days Warning">
+        <p class="text-[11px] leading-relaxed">
+          Last run: {{ daily_job_last_run_display }}, {{ coverage_missing_days }} missing day{{ coverage_missing_days|pluralize }}.
+          {% if coverage_missing_days > 0 %}
+            Unreconciled working days may show as Review instead of Absent.
+          {% else %}
+            Schedule daily cron: <code>python manage.py run_daily_attendance_jobs</code>.
+          {% endif %}
+        </p>
+      </c-alert>
+    {% else %}
+      <c-alert variant="success" title="Daily Attendance Jobs">
+        <p class="text-[11px] leading-relaxed">
+          Last run: {{ daily_job_last_run_display }}, {{ coverage_missing_days }} missing day{{ coverage_missing_days|pluralize }}.
+        </p>
+      </c-alert>
+    {% endif %}
+
     <!-- Admin Executive KPI Row -->
     <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
       <c-kpi-widget title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">

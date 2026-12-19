@@ -1,6 +1,7 @@
 import uuid
 from django.db import models
 from django.conf import settings
+from django.utils import timezone
 from apps.employees.models import EmployeeProfile
 from imagekit.models import ImageSpecField, ProcessedImageField
 from imagekit.processors import ResizeToFill, ResizeToFit, Transpose
@@ -102,6 +103,11 @@ class Attendance(models.Model):
     sync_uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
     client_event_time = models.DateTimeField(null=True, blank=True)
     synced_at = models.DateTimeField(null=True, blank=True)
+    needs_time_review = models.BooleanField(
+        default=False,
+        db_index=True,
+        help_text='Flagged when server time and client_event_time differ beyond the configured review threshold',
+    )
     shift_date = models.DateField(null=True, blank=True, db_index=True)
     shift_start_time = models.TimeField(null=True, blank=True)
     shift_end_time = models.TimeField(null=True, blank=True)
@@ -578,3 +584,26 @@ class AttendanceCoverageRecord(models.Model):
 
     def __str__(self):
         return f"{self.employee.full_name} - {self.date}: {self.coverage_state}"
+
+
+class DailyAttendanceJobRun(models.Model):
+    """Tracks executions of run_daily_attendance_jobs (cron/manual)."""
+
+    STATUS_CHOICES = (
+        ('running', 'Running'),
+        ('success', 'Success'),
+        ('failed', 'Failed'),
+    )
+
+    target_date = models.DateField(db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='running')
+    started_at = models.DateTimeField(default=timezone.now, db_index=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    error_message = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['-started_at', '-id']
+
+    def __str__(self):
+        return f"DailyAttendanceJobRun {self.target_date} ({self.status})"
+

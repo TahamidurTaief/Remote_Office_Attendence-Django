@@ -9,7 +9,11 @@
             <c-breadcrumb page1_href="{{ reports_url }}" page1_label="Reports Hub" current="Daily Report" ></c-breadcrumb>
             <h1 class="text-xl font-bold text-slate-800 dark:text-white mt-1 flex items-center gap-2">
                 <i data-lucide="calendar-days" class="w-6 h-6 text-primary"></i>
-                Daily Attendance Report — {{ report_date|date:"F d, Y" }}
+                {% if is_date_range %}
+                    Daily Attendance Report — {{ date_from|date:"M d, Y" }} to {{ date_to|date:"M d, Y" }}
+                {% else %}
+                    Daily Attendance Report — {{ report_date|date:"F d, Y" }}
+                {% endif %}
             </h1>
         </div>
 
@@ -24,7 +28,7 @@
                 <span x-text="excelView ? 'Excel View Active' : 'Excel Grid View'"></span>
             </button>
 
-            <a href="{% url 'admin_panel:reports_export_csv' %}?date={{ report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
+            <a href="{% url 'admin_panel:reports_export_csv' %}?date_from={{ date_from|default:report_date|date:'Y-m-d' }}&date_to={{ date_to|default:report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
                download
                target="_blank"
                onclick="triggerDailyDownload(event, this.href)"
@@ -34,7 +38,7 @@
                 <span>CSV</span>
             </a>
 
-            <a href="{% url 'admin_panel:reports_export_excel' %}?date={{ report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
+            <a href="{% url 'admin_panel:reports_export_excel' %}?date_from={{ date_from|default:report_date|date:'Y-m-d' }}&date_to={{ date_to|default:report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
                download
                target="_blank"
                onclick="triggerDailyDownload(event, this.href)"
@@ -44,7 +48,7 @@
                 <span>Excel</span>
             </a>
 
-            <a href="{% url 'admin_panel:reports_export_pdf' %}?date={{ report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
+            <a href="{% url 'admin_panel:reports_export_pdf' %}?date_from={{ date_from|default:report_date|date:'Y-m-d' }}&date_to={{ date_to|default:report_date|date:'Y-m-d' }}{% if selected_employee %}&employee={{ selected_employee }}{% endif %}{% if selected_branch %}&branch={{ selected_branch }}{% endif %}{% if selected_status %}&status={{ selected_status }}{% endif %}{% if selected_type %}&type={{ selected_type }}{% endif %}"
                download
                target="_blank"
                onclick="triggerDailyDownload(event, this.href)"
@@ -67,7 +71,8 @@
     <!-- Filter Bar Card -->
     <c-card padding="md" extra_class="!overflow-visible z-20">
         <form method="get" class="flex flex-wrap gap-3 items-end">
-            <c-datepicker name="date" label="Report Date" :value="report_date|date:'Y-m-d'" extra_class="w-44" ></c-datepicker>
+            <c-datepicker name="date_from" label="From Date" value="{{ date_from|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
+            <c-datepicker name="date_to" label="To Date" value="{{ date_to|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
             
             <c-select name="employee" label="Employee" :value="selected_employee|default:''" extra_class="w-48">
                 <option value="">All Employees</option>
@@ -113,139 +118,158 @@
         </c-card>
     </div>
 
-    <!-- Attendance Table Card -->
-    <c-card padding="none" extra_class="overflow-hidden">
-        {% if rows %}
-        <div class="overflow-x-auto">
-            <table class="w-full text-left text-xs border-collapse" id="dailyReportTable" :class="excelView ? 'font-mono text-[11px]' : ''">
-                <thead>
-                    <tr class="bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Employee</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Check-in</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Check-out</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700 text-right">Hours</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Type</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Status</th>
-                        <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Location</th>
-                        <th class="px-4 py-3 font-semibold">Actions</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
-                    {% for row in rows %}
-                    <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                        <!-- Employee -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
-                            <div class="flex items-center gap-3">
-                                {% if row.employee.profile_photo %}
-                                <c-avatar :src="row.employee.profile_photo.url" size="sm" ></c-avatar>
-                                {% else %}
-                                <c-avatar :initials="row.employee.full_name|make_list|first" size="sm" ></c-avatar>
-                                {% endif %}
-                                <div>
-                                    <p class="text-sm font-medium text-slate-900 dark:text-white">{{ row.employee.full_name }}</p>
-                                    <p class="text-xs text-slate-400 font-mono">{{ row.employee.employee_id }}</p>
-                                </div>
+    <!-- Attendance Table Card (Cotton Table + Date Column + Date Grouping) -->
+    <div :class="excelView ? 'font-mono text-[11px]' : ''">
+        <c-table id="dailyReportTable" top_scroll="true">
+            {% if rows %}
+            <c-slot name="header">
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Date</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Employee</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Check-in</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Check-out</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700 text-right">Hours</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Type</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Status</th>
+                <th class="px-4 py-3 font-semibold border-r border-slate-200 dark:border-slate-700">Location</th>
+                <th class="px-4 py-3 font-semibold">Actions</th>
+            </c-slot>
+
+            <c-slot name="body">
+                {% for row in rows %}
+                {% ifchanged row.date %}
+                <tr class="bg-slate-50/90 dark:bg-slate-800/60 border-y border-slate-200 dark:border-slate-700" data-date-group="{{ row.date|date:'Y-m-d' }}">
+                    <td colspan="9" class="px-4 py-2">
+                        <div class="flex items-center gap-2">
+                            <c-badge variant="primary" size="md" dot="true" label="{{ row.date|date:'l, d M Y' }}" ></c-badge>
+                        </div>
+                    </td>
+                </tr>
+                {% endifchanged %}
+                <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
+                    <!-- Date -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">
+                        <c-badge variant="neutral" label="{{ row.date|date:'d M Y' }}" ></c-badge>
+                    </td>
+                    <!-- Employee -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
+                        <div class="flex items-center gap-3">
+                            {% if row.employee.profile_photo %}
+                            <c-avatar :src="row.employee.profile_photo.url" size="sm" ></c-avatar>
+                            {% else %}
+                            <c-avatar :initials="row.employee.full_name|make_list|first" size="sm" ></c-avatar>
+                            {% endif %}
+                            <div>
+                                <p class="text-sm font-medium text-slate-900 dark:text-white">{{ row.employee.full_name }}</p>
+                                <p class="text-xs text-slate-400 font-mono">{{ row.employee.employee_id }}</p>
                             </div>
-                        </td>
-                        <!-- Check-in -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
-                            {% if row.check_in_time and row.check_in_time_str %}
-                                {{ row.check_in_time_str }}
-                            {% else %}
-                                <span class="text-slate-400">—</span>
-                            {% endif %}
-                        </td>
-                        <!-- Check-out -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
-                            {% if not row.is_open_session and row.check_out_time and row.check_out_time_str %}
-                                {{ row.check_out_time_str }}
-                            {% else %}
-                                <span class="text-slate-400">—</span>
-                            {% endif %}
-                        </td>
-                        <!-- Hours -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-right font-semibold text-slate-800 dark:text-slate-200">
-                            {% if row.is_incomplete_total %}
-                                {{ row.total_hours|floatformat:2 }}h <span class="text-amber-600 dark:text-amber-400 text-xs font-medium">(Incomplete)</span>
-                            {% elif row.total_hours %}
-                                {{ row.total_hours|floatformat:2 }}h
-                            {% elif row.field_visits %}
-                                <span class="text-purple-600 text-xs font-normal">{{ row.field_visits|length }} visit{{ row.field_visits|length|pluralize }}</span>
-                            {% else %}
-                                <span class="text-slate-400">—</span>
-                            {% endif %}
-                        </td>
-                        <!-- Type -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
-                            {% if row.check_in_sessions and row.field_visits %}
-                            <c-status-pill status="wfh" label="Office / Field" ></c-status-pill>
-                            <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">Field: {{ row.field_visit_time_str }}</div>
-                            {% elif row.check_in_sessions %}
-                            <c-status-pill :status="row.check_in.type" :label="row.check_in.get_type_display" ></c-status-pill>
-                            {% elif row.field_visits %}
-                            <c-status-pill status="wfh" label="Field" ></c-status-pill>
-                            <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">{{ row.field_visit_time_str }}</div>
-                            {% else %}
-                            <span class="text-slate-400 text-xs">—</span>
-                            {% endif %}
-                        </td>
-                        <!-- Status -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
-                            {% if row.needs_review or row.is_missing_checkout or row.is_open_session or row.status == 'history_unavailable' or row.status == 'eligibility_unresolved' %}
-                            <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
-                            {% elif row.status == 'on_time' or row.status == 'present' %}
-                            <c-status-pill status="active" :label="row.status_display" ></c-status-pill>
-                            {% elif row.status == 'absent' %}
-                            <c-status-pill status="inactive" :label="row.status_display" ></c-status-pill>
-                            {% elif row.status == 'on_leave' %}
-                            <c-status-pill status="on_leave" :label="row.status_display" ></c-status-pill>
-                            {% elif row.status == 'holiday' or row.status == 'scheduled' or row.status == 'not_employed' %}
-                            <c-status-pill status="pending" :label="row.status_display" ></c-status-pill>
-                            {% else %}
-                            <c-status-pill :status="row.status" :label="row.status_display" ></c-status-pill>
-                            {% endif %}
-                        </td>
-                        <!-- Location -->
-                        <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-500 max-w-xs truncate">
-                            {% if row.location %}
-                                <span title="{{ row.location.address }}">{{ row.location.address|truncatechars:35 }}</span>
-                            {% else %}
-                                <span class="text-slate-300">—</span>
-                            {% endif %}
-                        </td>
-                        <!-- Actions -->
-                        <td class="px-4 py-3">
-                            {% if row.check_in %}
-                            {% url 'admin_panel:attendance_detail' row.check_in.pk as detail_url %}
-                            <c-button :href="detail_url" variant="primary" size="sm" icon="eye" label="Detail" extra_class="!bg-primary" ></c-button>
-                            {% else %}
-                            {% url 'admin_panel:reports_employee' row.employee.pk as emp_report_url %}
-                            <c-button :href="emp_report_url" variant="secondary" size="sm" icon="user" label="Profile" ></c-button>
-                            {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-                <tfoot>
-                    <tr class="bg-slate-100 dark:bg-slate-800 font-bold border-t border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200">
-                        <td colspan="3" class="px-4 py-2.5 text-right border-r border-slate-200 dark:border-slate-700">Summary Totals:</td>
-                        <td class="px-4 py-2.5 text-right border-r border-slate-200 dark:border-slate-700 text-primary">{{ total_hours }} hrs</td>
-                        <td colspan="4" class="px-4 py-2.5 text-slate-500 font-normal">
-                            Present: {{ present }} | Late: {{ late }} | Absent: {{ absent }} | Field Visits: {{ field_total }}
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-        <div class="p-4 border-t border-slate-200 dark:border-slate-800">
-            <c-pagination :page_obj="page_obj" base_url="?date={{ report_date|date:'Y-m-d' }}&employee={{ selected_employee|default:'' }}&branch={{ selected_branch|default:'' }}&page=" ></c-pagination>
-        </div>
-        {% else %}
-        <div class="py-16">
-            <c-empty-state title="No Attendance Records Found" message="There are no check-in or visit records matching the selected date and filters." icon="calendar-x" ></c-empty-state>
-        </div>
-        {% endif %}
-    </c-card>
+                        </div>
+                    </td>
+                    <!-- Check-in -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                        {% if row.check_in_time and row.check_in_time_str %}
+                            {{ row.check_in_time_str }}
+                        {% else %}
+                            <span class="text-slate-400">—</span>
+                        {% endif %}
+                    </td>
+                    <!-- Check-out -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 font-medium">
+                        {% if not row.is_open_session and row.check_out_time and row.check_out_time_str %}
+                            {{ row.check_out_time_str }}
+                        {% else %}
+                            <span class="text-slate-400">—</span>
+                        {% endif %}
+                    </td>
+                    <!-- Hours -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-right font-semibold text-slate-800 dark:text-slate-200">
+                        {% if row.is_incomplete_total %}
+                            {{ row.total_hours|floatformat:2 }}h <span class="text-amber-600 dark:text-amber-400 text-xs font-medium">(Incomplete)</span>
+                        {% elif row.total_hours %}
+                            {{ row.total_hours|floatformat:2 }}h
+                        {% elif row.field_visits %}
+                            <span class="text-purple-600 text-xs font-normal">{{ row.field_visits|length }} visit{{ row.field_visits|length|pluralize }}</span>
+                        {% else %}
+                            <span class="text-slate-400">—</span>
+                        {% endif %}
+                    </td>
+                    <!-- Type -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
+                        {% if row.check_in_sessions and row.field_visits %}
+                        <c-status-pill status="wfh" label="Office / Field" ></c-status-pill>
+                        <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">Field: {{ row.field_visit_time_str }}</div>
+                        {% elif row.check_in_sessions %}
+                        <c-status-pill :status="row.check_in.type" :label="row.check_in.get_type_display" ></c-status-pill>
+                        {% elif row.field_visits %}
+                        <c-status-pill status="wfh" label="Field" ></c-status-pill>
+                        <div class="text-[11px] text-purple-600 dark:text-purple-400 mt-1">{{ row.field_visit_time_str }}</div>
+                        {% else %}
+                        <span class="text-slate-400 text-xs">—</span>
+                        {% endif %}
+                    </td>
+                    <!-- Status -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
+                        {% if row.needs_review or row.is_missing_checkout or row.is_open_session or row.status == 'history_unavailable' or row.status == 'eligibility_unresolved' %}
+                        <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
+                        {% elif row.status == 'on_time' or row.status == 'present' or row.status == 'holiday_attendance' %}
+                        <c-status-pill status="active" :label="row.status_display" ></c-status-pill>
+                        {% elif row.status == 'absent' %}
+                        <c-status-pill status="inactive" :label="row.status_display" ></c-status-pill>
+                        {% elif row.status == 'on_leave' %}
+                        <c-status-pill status="on_leave" :label="row.status_display" ></c-status-pill>
+                        {% elif row.status == 'not_employed' %}
+                        <c-badge variant="info" dot="true" :label="row.status_display" extra_class="border border-dashed border-indigo-300 dark:border-indigo-700 !bg-indigo-50/70 dark:!bg-indigo-950/40 !text-indigo-600 dark:!text-indigo-300" ></c-badge>
+                        {% elif row.status == 'holiday' or row.status == 'scheduled' %}
+                        <c-status-pill status="pending" :label="row.status_display" ></c-status-pill>
+                        {% else %}
+                        <c-status-pill :status="row.status" :label="row.status_display" ></c-status-pill>
+                        {% endif %}
+                        {% if row.needs_time_review %}
+                        <div class="mt-1">
+                            <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
+                        </div>
+                        {% endif %}
+                    </td>
+                    <!-- Location -->
+                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-slate-500 max-w-xs truncate">
+                        {% if row.location %}
+                            <span title="{{ row.location.address }}">{{ row.location.address|truncatechars:35 }}</span>
+                        {% else %}
+                            <span class="text-slate-300">—</span>
+                        {% endif %}
+                    </td>
+                    <!-- Actions -->
+                    <td class="px-4 py-3">
+                        {% if row.check_in %}
+                        {% url 'admin_panel:attendance_detail' row.check_in.pk as detail_url %}
+                        <c-button :href="detail_url" variant="primary" size="sm" icon="eye" label="Detail" extra_class="!bg-primary" ></c-button>
+                        {% else %}
+                        {% url 'admin_panel:reports_employee' row.employee.pk as emp_report_url %}
+                        <c-button :href="emp_report_url" variant="secondary" size="sm" icon="user" label="Profile" ></c-button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+                <tr class="bg-slate-100 dark:bg-slate-800 font-bold border-t border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200">
+                    <td colspan="4" class="px-4 py-2.5 text-right border-r border-slate-200 dark:border-slate-700">Summary Totals:</td>
+                    <td class="px-4 py-2.5 text-right border-r border-slate-200 dark:border-slate-700 text-primary">{{ total_hours }} hrs</td>
+                    <td colspan="4" class="px-4 py-2.5 text-slate-500 font-normal">
+                        Present: {{ present }} | Late: {{ late }} | Absent: {{ absent }} | Field Visits: {{ field_total }}
+                    </td>
+                </tr>
+            </c-slot>
+
+            <c-slot name="pagination">
+                <div class="w-full px-3">
+                    <c-pagination :page_obj="page_obj" base_url="?date_from={{ date_from|default:report_date|date:'Y-m-d' }}&date_to={{ date_to|default:report_date|date:'Y-m-d' }}&employee={{ selected_employee|default:'' }}&branch={{ selected_branch|default:'' }}&page=" ></c-pagination>
+                </div>
+            </c-slot>
+            {% else %}
+            <c-slot name="empty">
+                <c-empty-state title="No Attendance Records Found" message="There are no check-in or visit records matching the selected date and filters." icon="calendar-x" ></c-empty-state>
+            </c-slot>
+            {% endif %}
+        </c-table>
+    </div>
 </div>
 
 <script>
@@ -254,12 +278,14 @@
       event.stopPropagation();
     }
     try {
-      const dateInput = document.querySelector('input[name="date"]');
+      const dateFromInput = document.querySelector('input[name="date_from"]');
+      const dateToInput = document.querySelector('input[name="date_to"]');
       const empInput = document.querySelector('select[name="employee"]');
       const branchInput = document.querySelector('select[name="branch"]');
 
       let url = new URL(fallbackUrl, window.location.origin);
-      if (dateInput && dateInput.value) url.searchParams.set('date', dateInput.value);
+      if (dateFromInput && dateFromInput.value) url.searchParams.set('date_from', dateFromInput.value);
+      if (dateToInput && dateToInput.value) url.searchParams.set('date_to', dateToInput.value);
       if (empInput && empInput.value) url.searchParams.set('employee', empInput.value);
       if (branchInput && branchInput.value) url.searchParams.set('branch', branchInput.value);
 

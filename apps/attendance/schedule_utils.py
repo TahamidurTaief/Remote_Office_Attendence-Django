@@ -159,6 +159,22 @@ def _get_canonical_branch_id(employee):
     return getattr(employee, 'branch_id', None)
 
 
+def filter_employees_by_canonical_branch(qs, branch_id, prefix=''):
+    """Filter an EmployeeProfile (prefix='') or related queryset (prefix='employee__') by canonical branch."""
+    if not branch_id:
+        return qs
+    return qs.filter(
+        Q(**{f'{prefix}master_employee__branch_id': branch_id})
+        | (
+            (
+                Q(**{f'{prefix}master_employee__isnull': True})
+                | Q(**{f'{prefix}master_employee__branch_id__isnull': True})
+            )
+            & Q(**{f'{prefix}branch_id': branch_id})
+        )
+    )
+
+
 class DynamicSchedule:
     def __init__(self, employee):
         self.employee = employee
@@ -311,39 +327,26 @@ def is_employee_holiday(employee, target_date):
     return resolve_employee_holiday(employee, target_date, schedule=schedule)
 
 
-def get_working_day_set(schedule=None):
+def get_employee_weekly_working_days(employee, schedule=None):
     """
-    Canonical working-day name set for a schedule (or first configured OfficeSchedule,
-    falling back to Saturday-Thursday).
+    Return the set of canonical lowercase weekday names on which `employee` works,
+    delegating all 7 weekdays to `resolve_employee_holiday` (ignoring date-specific holidays).
     """
-    if schedule is not None:
-        return {day.lower() for day in (schedule.working_days or [])}
-    from apps.branches.models import OfficeSchedule
-    try:
-        first_schedule = OfficeSchedule.objects.first()
-        if first_schedule and first_schedule.working_days:
-            return {day.lower() for day in first_schedule.working_days}
-    except Exception:
-        pass
-    return {'saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday'}
-
-
-def get_monthly_working_days(year, month, schedule=None):
-    """
-    Count working days in (year, month) using `get_working_day_set(schedule)`.
-    """
-    import calendar as cal_mod
-    cal_mod.setfirstweekday(cal_mod.SATURDAY)
-    working_day_set = get_working_day_set(schedule)
-    count = 0
-    first_wd = cal_mod.firstweekday()
-    for week in cal_mod.monthcalendar(year, month):
-        for idx, day in enumerate(week):
-            if day:
-                actual_weekday = (first_wd + idx) % 7
-                if cal_mod.day_name[actual_weekday].lower() in working_day_set:
-                    count += 1
-    return count
+    from datetime import date as _date
+    resolved_schedule = schedule if schedule is not None else get_branch_schedule(employee)
+    sat_ref = _date(2026, 1, 3)  # Known Saturday
+    working_days = set()
+    for offset in range(7):
+        ref_date = sat_ref + timedelta(days=offset)
+        if not resolve_employee_holiday(
+            employee,
+            ref_date,
+            schedule=resolved_schedule,
+            branch_holidays=set(),
+            global_holidays=set(),
+        ):
+            working_days.add(ref_date.strftime('%A').lower())
+    return working_days
 
 
 def count_employee_working_days(

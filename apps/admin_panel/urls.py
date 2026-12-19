@@ -11,6 +11,7 @@ urlpatterns = [
     path('attendance/', views.AdminAttendanceListView.as_view(), name='attendance_list'),
     path('attendance/create/', views.AdminAttendanceCreateView.as_view(), name='attendance_create'),
     path('attendance/<int:pk>/edit/', views.AdminAttendanceUpdateView.as_view(), name='attendance_edit'),
+    path('attendance/<int:pk>/approve-time-check/', views.ApproveTimeCheckView.as_view(), name='attendance_approve_time_check'),
     path('attendance/<int:pk>/delete/', views.AdminAttendanceDeleteView.as_view(), name='attendance_delete'),
     path('attendance/<int:pk>/detail/', views.AttendanceDetailView.as_view(), name='attendance_detail'),
     path('attendance/<int:pk>/locations/', views.AttendanceLocationsView.as_view(), name='attendance_locations'),

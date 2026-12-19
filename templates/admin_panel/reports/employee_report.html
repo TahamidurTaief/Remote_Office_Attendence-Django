@@ -168,6 +168,7 @@
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-purple-500 inline-block"></span>Field Visit</span>
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-sky-400 inline-block"></span>On Leave</span>
             <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-slate-200 dark:bg-slate-700 inline-block"></span>Off Day</span>
+            <span class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm border border-dashed border-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 inline-block"></span>Not joined</span>
         </div>
 
         <!-- Day headers -->
@@ -190,8 +191,10 @@
                 {% elif cell.color == 'red' %}bg-rose-500/20 dark:bg-rose-500/30 text-rose-600 dark:text-rose-300 hover:bg-rose-500/40
                 {% elif cell.color == 'purple' %}bg-purple-500 text-white hover:bg-purple-600
                 {% elif cell.color == 'blue' %}bg-sky-400 text-slate-900 hover:bg-sky-500
+                {% elif cell.color == 'not_joined' %}border border-dashed border-indigo-300 dark:border-indigo-700 bg-indigo-50/50 dark:bg-indigo-950/30 text-indigo-500 dark:text-indigo-400 cursor-default hover:ring-0
                 {% else %}bg-slate-100 dark:bg-slate-800/80 text-slate-400 dark:text-slate-500 cursor-default hover:ring-0{% endif %}"
-                    {% if not cell.is_weekend %}
+                    {% if cell.color == 'not_joined' %}title="Not joined"{% endif %}
+                    {% if not cell.is_weekend and cell.color != 'not_joined' and cell.color != 'future' %}
                     hx-get="{% url 'admin_panel:reports_employee_day' employee.pk cell.date_str %}"
                     hx-target="#day-detail"
                     hx-swap="innerHTML"
@@ -298,7 +301,7 @@
                 <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 dark:text-slate-400 uppercase">Notes</th>
             </c-slot>
             {% for row in table_rows %}
-            <tr class="{% if row.status == 'absent' %}bg-rose-50/40 dark:bg-rose-950/20{% elif row.status == 'on_leave' %}bg-blue-50/40 dark:bg-blue-950/20{% elif row.is_late %}bg-amber-50/40 dark:bg-amber-950/20{% elif row.is_weekend %}bg-slate-100/60 dark:bg-slate-800/60{% else %}hover:bg-slate-50 dark:hover:bg-slate-800/40{% endif %} transition-colors">
+            <tr class="{% if row.status == 'absent' %}bg-rose-50/40 dark:bg-rose-950/20{% elif row.status == 'on_leave' %}bg-blue-50/40 dark:bg-blue-950/20{% elif row.status == 'not_employed' %}bg-indigo-50/30 dark:bg-indigo-950/20{% elif row.is_late %}bg-amber-50/40 dark:bg-amber-950/20{% elif row.is_weekend %}bg-slate-100/60 dark:bg-slate-800/60{% else %}hover:bg-slate-50 dark:hover:bg-slate-800/40{% endif %} transition-colors">
                 <td class="px-4 py-2.5 font-medium {% if row.is_weekend %}text-slate-400 dark:text-slate-500{% else %}text-slate-900 dark:text-slate-100{% endif %}">
                     {{ row.date|date:"d/m/Y" }}
                 </td>
@@ -371,7 +374,9 @@
                         <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
                     {% elif row.status == 'on_leave' %}
                         <c-status-pill status="on_leave" :label="row.status_display" ></c-status-pill>
-                    {% elif row.status == 'holiday' or row.status == 'scheduled' or row.status == 'not_employed' %}
+                    {% elif row.status == 'not_employed' %}
+                        <c-badge variant="info" dot="true" :label="row.status_display" extra_class="border border-dashed border-indigo-300 dark:border-indigo-700 !bg-indigo-50/70 dark:!bg-indigo-950/40 !text-indigo-600 dark:!text-indigo-300" ></c-badge>
+                    {% elif row.status == 'holiday' or row.status == 'scheduled' %}
                         <c-status-pill status="pending" :label="row.status_display" ></c-status-pill>
                     {% elif row.status == 'absent' %}
                         <c-status-pill status="inactive" :label="row.status_display" ></c-status-pill>
@@ -379,6 +384,11 @@
                         <c-status-pill status="late" :label="row.status_display" ></c-status-pill>
                     {% else %}
                         <c-status-pill status="active" :label="row.status_display" ></c-status-pill>
+                    {% endif %}
+                    {% if row.needs_time_review %}
+                        <div class="mt-1">
+                            <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
+                        </div>
                     {% endif %}
                 </td>
                 <td class="px-4 py-2.5 text-slate-500 dark:text-slate-400 text-xs max-w-[150px] truncate">

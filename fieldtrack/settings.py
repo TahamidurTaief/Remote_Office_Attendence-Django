@@ -1,4 +1,8 @@
+import atexit
 import os
+import shutil
+import sys
+import tempfile
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -267,6 +271,11 @@ ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS = int(
     os.environ.get('ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', '300')
 )
 
+# Clock-skew gap (seconds) between server time and client_event_time that flags an attendance record for review.
+ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS = int(
+    os.environ.get('ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS', '600')
+)
+
 # Maximum hours after shift end that a non-overnight session remains open for normal checkout.
 ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS = int(
     os.environ.get('ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS', '6')
@@ -291,7 +300,13 @@ STORAGES = {
 }
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', str(BASE_DIR / 'media'))).resolve()
+_is_running_tests = 'test' in sys.argv or 'pytest' in sys.modules
+if _is_running_tests:
+    _test_media_dir = tempfile.mkdtemp(prefix='fieldtrack_test_media_')
+    atexit.register(shutil.rmtree, _test_media_dir, ignore_errors=True)
+    MEDIA_ROOT = Path(_test_media_dir).resolve()
+else:
+    MEDIA_ROOT = Path(os.getenv('MEDIA_ROOT', str(BASE_DIR / 'media'))).resolve()
 FILE_UPLOAD_PERMISSIONS = 0o664
 FILE_UPLOAD_DIRECTORY_PERMISSIONS = 0o775
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10 MB
@@ -379,9 +394,6 @@ DEFAULT_TENANT_SLUG = 'signtech'
 
 
 # ── DJANGO DEBUG TOOLBAR CONFIGURATION ───────────────────────────────────────
-
-import sys
-_is_running_tests = 'test' in sys.argv or 'pytest' in sys.modules
 
 ENABLE_DEBUG_TOOLBAR = (
     os.getenv('ENABLE_DEBUG_TOOLBAR', 'True').lower() in ('true', '1', 'yes')

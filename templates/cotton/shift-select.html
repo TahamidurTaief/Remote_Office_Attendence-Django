@@ -1,0 +1,89 @@
+{% comment %} c-shift-select component
+   Props:
+   - name: hidden input name (default "shift")
+   - id: element id prefix (default "id_shift")
+   - label: field label
+   - value: current shift string ('' or 'Day Shift' = Branch schedule follow)
+   - choices: list of (value, label) tuples from form.shift.field.choices
+   - error: error message string
+   - help: optional help text
+   - extra_class: additional wrapper classes
+{% endcomment %}
+<c-vars name="shift" id="id_shift" label="Shift Schedule" value="" choices="" error="" help="Branch schedule follow — leave blank or choose a shift override." extra_class="" />
+
+<div
+  x-data="{
+    initialValue: '{{ value|default:''|escapejs }}',
+    selectedMode: '',
+    customText: '',
+    init() {
+      const presets = Array.from(this.$el.querySelectorAll('select option'))
+        .map(o => o.value)
+        .filter(v => v !== '__custom__');
+      const raw = (this.initialValue || '').trim();
+      if (!raw || raw.toLowerCase() === 'day shift') {
+        this.selectedMode = '';
+        this.customText = '';
+      } else if (presets.includes(raw)) {
+        this.selectedMode = raw;
+        this.customText = '';
+      } else {
+        this.selectedMode = '__custom__';
+        this.customText = raw;
+      }
+      this.$nextTick(() => {
+        const sel = this.$el.querySelector('select');
+        if (sel && sel.value !== this.selectedMode) {
+          sel.value = this.selectedMode;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+      });
+    },
+    onModeChange(val) {
+      this.selectedMode = val;
+      if (val !== '__custom__') {
+        this.customText = '';
+      }
+    },
+    get finalValue() {
+      return this.selectedMode === '__custom__' ? (this.customText || '').trim() : this.selectedMode;
+    }
+  }"
+  @change="if ($event.target.tagName === 'SELECT') onModeChange($event.target.value)"
+  class="space-y-2 {{ extra_class }}"
+>
+  <input
+    type="hidden"
+    name="{{ name }}"
+    id="{{ id }}_value"
+    value="{% if value == 'Day Shift' %}{% else %}{{ value|default:'' }}{% endif %}"
+    :value="finalValue"
+  />
+
+  <c-select
+    name=""
+    id="{{ id }}"
+    label="{{ label }}"
+    value=""
+    error="{{ error }}"
+    help="{% if not error %}{{ help }}{% endif %}"
+  >
+    {% for val, lbl in choices %}
+      <option value="{{ val }}" {% if val == '' and not value or val == '' and value == 'Day Shift' or value == val %}selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+  </c-select>
+
+  <div x-show="selectedMode === '__custom__'" x-cloak class="space-y-1">
+    <label for="{{ id }}_custom" class="block text-[11px] font-medium text-slate-500 dark:text-slate-400">
+      Custom Shift Time Range
+    </label>
+    <input
+      type="text"
+      id="{{ id }}_custom"
+      x-model="customText"
+      placeholder="e.g. Custom Shift (10:00 AM - 07:00 PM)"
+      class="ft-input w-full rounded-[4px] text-[12px] px-[10px] h-[34px] focus:outline-none focus:border-[#1877F2]"
+      style="background: var(--surface); border: 1px solid {% if error %}#ef4444{% else %}var(--border){% endif %}; color: var(--text);"
+    />
+  </div>
+</div>

@@ -15,13 +15,19 @@ from apps.attendance.models import (
     ForgotCheckoutRequest,
 )
 from apps.leave.models import LeaveRequest, LeaveType, LeaveBalance
-from apps.attendance.schedule_utils import get_branch_schedule, parse_time_from_string, parse_shift_times, resolve_employee_holiday
+from apps.attendance.schedule_utils import (
+    filter_employees_by_canonical_branch,
+    get_branch_schedule,
+    parse_shift_times,
+    parse_time_from_string,
+    resolve_employee_holiday,
+)
 
 _EXIT_STATUS_VALUES = {'resigned', 'terminated'}
 _ACTIVE_STATUS_VALUES = {'active', 'probation', 'on leave', 'on_leave', 'suspended'}
 _AUTO_CLOSE_MARKER_RE = re.compile(r'\[?\bauto[- ]closed\b', re.IGNORECASE)
 _CHECKOUT_AUDIT_ACTIONS = {'correction', 'forgot_checkout', 'update', 'override', 'admin_edit'}
-_NON_CHECKOUT_AUDIT_ACTIONS = {'ot_approve', 'ot_reject'}
+_NON_CHECKOUT_AUDIT_ACTIONS = {'ot_approve', 'ot_reject', 'time_check_flag', 'time_check_approved'}
 
 
 def classify_attendance_expiry(att):
@@ -265,16 +271,6 @@ def is_date_employed(target_date, employee, eligibility=None):
     if joined_date is None:
         return False, True
     return True, False
-
-
-def _get_working_day_set(schedule):
-    from apps.attendance.schedule_utils import get_working_day_set
-    return get_working_day_set(schedule)
-
-
-def _get_working_days(year, month, schedule=None):
-    from apps.attendance.schedule_utils import get_monthly_working_days
-    return get_monthly_working_days(year, month, schedule=schedule)
 
 class OptimizedSchedule:
     def __init__(self, employee, policies_by_branch=None, global_policy=None):
@@ -851,21 +847,26 @@ def resolve_employee_day_evidence(
         eligibility_state = 'employed'
 
     is_pending_shift = False
-    if target_date == today and schedule and getattr(schedule, 'office_end_time', None):
-        sync_grace_minutes = int(getattr(settings, 'ATTENDANCE_SYNC_GRACE_MINUTES', 0) or 0)
-        end_dt = datetime.combine(target_date, schedule.office_end_time)
-        if getattr(schedule, 'office_start_time', None) and schedule.office_end_time < schedule.office_start_time:
-            end_dt += timedelta(days=1)
-        end_dt = timezone.make_aware(end_dt, BD_TZ) + timedelta(minutes=sync_grace_minutes)
-        if now < end_dt:
-            is_pending_shift = True
+    if target_date == today and schedule:
+        if getattr(schedule, 'office_end_time', None):
+            sync_grace_minutes = int(getattr(settings, 'ATTENDANCE_SYNC_GRACE_MINUTES', 0) or 0)
+            end_dt = datetime.combine(target_date, schedule.office_end_time)
+            if getattr(schedule, 'office_start_time', None) and schedule.office_end_time < schedule.office_start_time:
+                end_dt += timedelta(days=1)
+            end_dt = timezone.make_aware(end_dt, BD_TZ) + timedelta(minutes=sync_grace_minutes)
+            if now < end_dt:
+                is_pending_shift = True
+        elif getattr(schedule, 'office_start_time', None):
+            start_dt = timezone.make_aware(datetime.combine(target_date, schedule.office_start_time), BD_TZ)
+            if now < start_dt:
+                is_pending_shift = True
 
     if target_date > today:
         schedule_state = 'future'
-    elif is_on_leave:
-        schedule_state = 'approved_leave'
     elif is_holiday:
         schedule_state = 'holiday'
+    elif is_on_leave:
+        schedule_state = 'approved_leave'
     elif is_pending_shift:
         schedule_state = 'pending_shift'
     else:
@@ -909,10 +910,10 @@ def resolve_employee_day_evidence(
         reason_code = 'present_with_ambiguous_expired' if ambiguous_expired else attendance_state
     elif eligibility_state == 'not_employed':
         reason_code = 'not_employed'
-    elif schedule_state == 'approved_leave':
-        reason_code = 'approved_leave'
     elif schedule_state == 'holiday':
         reason_code = 'holiday'
+    elif schedule_state == 'approved_leave':
+        reason_code = 'approved_leave'
     elif eligibility_state == 'unresolved':
         reason_code = 'eligibility_unresolved'
     elif schedule_state == 'pending_shift':
@@ -1037,15 +1038,18 @@ def calculate_employee_day(
     # "Fix Individual late counts: count each employee-day once, not each session."
     # "Sum valid check-in session hours consistently."
     if has_any_attendance:
-        day_has_late = any(a.status == 'late' for a in check_in_sessions)
-        if not day_has_late and check_in_sessions and schedule and hasattr(schedule, 'get_late_threshold'):
-            first_ci = check_in_sessions[0]
-            if first_ci.check_in_time:
-                late_time = schedule.get_late_threshold()
-                ci_time = first_ci.check_in_time
-                ci_local = timezone.localtime(ci_time, BD_TZ).time() if timezone.is_aware(ci_time) else ci_time.time()
-                if ci_local > late_time:
-                    day_has_late = True
+        if is_holiday:
+            day_has_late = False
+        else:
+            day_has_late = any(a.status == 'late' for a in check_in_sessions)
+            if not day_has_late and check_in_sessions and schedule and hasattr(schedule, 'get_late_threshold'):
+                first_ci = check_in_sessions[0]
+                if first_ci.check_in_time:
+                    late_time = schedule.get_late_threshold()
+                    ci_time = first_ci.check_in_time
+                    ci_local = timezone.localtime(ci_time, BD_TZ).time() if timezone.is_aware(ci_time) else ci_time.time()
+                    if ci_local > late_time:
+                        day_has_late = True
 
         if checkout_provenance_map is None:
             provenance_map = build_checkout_provenance_map(check_in_sessions)
@@ -1115,10 +1119,8 @@ def calculate_employee_day(
         else:
             checkout_provenance_display = '—'
 
-        def _format_status_with_context(base_label):
+        def _build_context_tags():
             tags = []
-            if is_holiday:
-                tags.append('Worked on Holiday')
             if checkout_needs_review:
                 tags.append('Missing Checkout - Review' if is_missing_checkout else 'Ambiguous Checkout')
             elif has_auto_closed_checkout:
@@ -1135,9 +1137,18 @@ def calculate_employee_day(
                 )
             elif day_needs_review:
                 tags.append('Review Needed')
+            return tags
+
+        def _format_status_with_context(base_label):
+            tags = _build_context_tags()
             return f"{base_label} ({', '.join(tags)})" if tags else base_label
 
-        if day_has_late:
+        if is_holiday:
+            status = 'holiday_attendance'
+            status_display = _format_status_with_context('Worked on Holiday')
+            monthly_status = 'Worked on Holiday'
+            calendar_color = 'green' if has_check_in else 'purple'
+        elif day_has_late:
             status = 'late'
             status_display = _format_status_with_context('Late')
             monthly_status = 'Late'
@@ -1233,6 +1244,7 @@ def calculate_employee_day(
             'eligibility_unresolved': elig_unresolved or emp_unresolved,
             'history_unavailable': False,
             'needs_review': day_needs_review,
+            'needs_time_review': any(getattr(a, 'needs_time_review', False) for a in (check_in_sessions + field_visits)),
             'checkout_needs_review': checkout_needs_review,
             'has_auto_closed_checkout': has_auto_closed_checkout,
             'eligibility_state': ev['eligibility_state'],
@@ -1250,9 +1262,9 @@ def calculate_employee_day(
             'date': target_date,
             'is_future': False,
             'status': 'not_employed',
-            'status_display': '—',
-            'monthly_status': '—',
-            'calendar_color': 'gray',
+            'status_display': 'Not joined',
+            'monthly_status': 'Not joined',
+            'calendar_color': 'not_joined',
             'is_present': False,
             'is_absent': False,
             'is_late': False,
@@ -1289,7 +1301,51 @@ def calculate_employee_day(
             'field_visits': [],
         }
 
-    # 3. No attendance: Check approved leave (only when employment is resolved)
+    # 3. Holiday / off-day without attendance: Takes precedence over approved leave
+    # "Holiday/off-day without attendance is holiday (never counted as leave or absent)."
+    if is_holiday:
+        return {
+            'date': target_date,
+            'is_future': False,
+            'status': 'holiday',
+            'status_display': 'Holiday',
+            'monthly_status': 'Holiday',
+            'calendar_color': 'gray',
+            'is_present': False,
+            'is_absent': False,
+            'is_late': False,
+            'is_on_leave': False,
+            'is_holiday': True,
+            'is_weekend': True,
+            'present_count': 0,
+            'absent_count': 0,
+            'on_leave_count': 0,
+            'late_count': 0,
+            'field_visit_count': 0,
+            'total_hours': 0.0,
+            'overtime_minutes': 0,
+            'first_arrival': None,
+            'last_departure': None,
+            'is_open_session': False,
+            'is_missing_checkout': False,
+            'has_leave_conflict': False,
+            'history_unavailable': False,
+            'needs_review': False,
+            'eligibility_state': ev['eligibility_state'],
+            'schedule_state': ev['schedule_state'],
+            'attendance_state': ev['attendance_state'],
+            'coverage_state': ev['coverage_state'],
+            'reason_code': ev['reason_code'],
+            'check_in': None,
+            'check_in_time': None,
+            'check_out_time': None,
+            'check_in_time_str': '—',
+            'check_out_time_str': '—',
+            'check_in_sessions': [],
+            'field_visits': [],
+        }
+
+    # 4. No attendance on working day: Check approved leave (only when employment is resolved)
     if is_on_leave and not elig_unresolved:
         return {
             'date': target_date,
@@ -1318,50 +1374,6 @@ def calculate_employee_day(
             'has_leave_conflict': False,
             'eligibility_conflict': False,
             'eligibility_unresolved': False,
-            'history_unavailable': False,
-            'needs_review': False,
-            'eligibility_state': ev['eligibility_state'],
-            'schedule_state': ev['schedule_state'],
-            'attendance_state': ev['attendance_state'],
-            'coverage_state': ev['coverage_state'],
-            'reason_code': ev['reason_code'],
-            'check_in': None,
-            'check_in_time': None,
-            'check_out_time': None,
-            'check_in_time_str': '—',
-            'check_out_time_str': '—',
-            'check_in_sessions': [],
-            'field_visits': [],
-        }
-
-    # 3. Holiday / off-day without attendance: Not absent
-    # "Holiday/off-day without attendance is not absent."
-    if is_holiday:
-        return {
-            'date': target_date,
-            'is_future': False,
-            'status': 'holiday',
-            'status_display': 'Holiday',
-            'monthly_status': 'Holiday',
-            'calendar_color': 'gray',
-            'is_present': False,
-            'is_absent': False,
-            'is_late': False,
-            'is_on_leave': False,
-            'is_holiday': True,
-            'is_weekend': True,
-            'present_count': 0,
-            'absent_count': 0,
-            'on_leave_count': 0,
-            'late_count': 0,
-            'field_visit_count': 0,
-            'total_hours': 0.0,
-            'overtime_minutes': 0,
-            'first_arrival': None,
-            'last_departure': None,
-            'is_open_session': False,
-            'is_missing_checkout': False,
-            'has_leave_conflict': False,
             'history_unavailable': False,
             'needs_review': False,
             'eligibility_state': ev['eligibility_state'],
@@ -1587,8 +1599,9 @@ def get_daily_report_data(
         employees_qs = EmployeeProfile.objects.filter(id=employee_id)
     else:
         employees_qs = EmployeeProfile.objects.filter(
-            Q(is_active=True) |
-            Q(attendances__date__gte=start_date, attendances__date__lte=end_date)
+            Q(is_active=True)
+            | Q(attendances__shift_date__gte=start_date, attendances__shift_date__lte=end_date)
+            | Q(attendances__shift_date__isnull=True, attendances__date__gte=start_date, attendances__date__lte=end_date)
         ).distinct()
 
     employees_qs = employees_qs.select_related(
@@ -1608,7 +1621,7 @@ def get_daily_report_data(
     if employee_id:
         employees_qs = employees_qs.filter(id=employee_id)
     if branch_id:
-        employees_qs = employees_qs.filter(branch_id=branch_id)
+        employees_qs = filter_employees_by_canonical_branch(employees_qs, branch_id)
 
     employees = list(employees_qs)
     target_emp_ids = [e.id for e in employees]
@@ -1645,9 +1658,9 @@ def get_daily_report_data(
 
     attendances = list(
         Attendance.objects.filter(
+            Q(shift_date__gte=start_date, shift_date__lte=end_date)
+            | Q(shift_date__isnull=True, date__gte=start_date, date__lte=end_date),
             employee_id__in=target_emp_ids,
-            date__gte=start_date,
-            date__lte=end_date,
         )
         .select_related('employee', 'employee__branch')
         .prefetch_related('locations')
@@ -1656,7 +1669,8 @@ def get_daily_report_data(
 
     att_map = defaultdict(list)
     for a in attendances:
-        att_map[(a.employee_id, a.date)].append(a)
+        effective_date = a.shift_date or a.date
+        att_map[(a.employee_id, effective_date)].append(a)
 
     date_list = []
     curr = start_date
@@ -1669,11 +1683,18 @@ def get_daily_report_data(
     missing_history_ctx = _build_missing_history_context(target_emp_ids, start_date, end_date, attendances=attendances)
     coverage_map = _build_coverage_map(target_emp_ids, start_date, end_date)
 
+    schedule_by_emp_id = {
+        emp.id: OptimizedSchedule(emp, policies_by_branch, global_policy)
+        for emp in employees
+    }
+
     rows = []
     for d in date_list:
         for emp in employees:
-            schedule = OptimizedSchedule(emp, policies_by_branch, global_policy)
-            is_holiday = is_employee_holiday_optimized(emp, d, schedule, branch_holidays, global_holidays)
+            schedule = schedule_by_emp_id[emp.id]
+            is_holiday = resolve_employee_holiday(
+                emp, d, schedule=schedule, branch_holidays=branch_holidays, global_holidays=global_holidays
+            )
             is_on_leave = d in approved_leaves.get(emp.id, set())
 
             emp_day_atts = att_map.get((emp.id, d), [])
@@ -1737,6 +1758,7 @@ def get_daily_report_data(
                 'eligibility_unresolved': day_calc.get('eligibility_unresolved', False),
                 'history_unavailable': day_calc.get('history_unavailable', False),
                 'needs_review': day_calc.get('needs_review', False),
+                'needs_time_review': day_calc.get('needs_time_review', False),
                 'checkout_needs_review': day_calc.get('checkout_needs_review', False),
                 'has_auto_closed_checkout': day_calc.get('has_auto_closed_checkout', False),
                 'notes': notes,
@@ -1828,9 +1850,10 @@ def get_monthly_report_data(
         employees_qs = EmployeeProfile.objects.filter(id=employee_id)
     else:
         employees_qs = EmployeeProfile.objects.filter(
-            Q(is_active=True) |
-            Q(master_employee__employment_history__field_changed='status', master_employee__employment_history__effective_date__gte=month_start) |
-            Q(attendances__date__gte=month_start, attendances__date__lte=month_end)
+            Q(is_active=True)
+            | Q(master_employee__employment_history__field_changed='status', master_employee__employment_history__effective_date__gte=month_start)
+            | Q(attendances__shift_date__gte=month_start, attendances__shift_date__lte=month_end)
+            | Q(attendances__shift_date__isnull=True, attendances__date__gte=month_start, attendances__date__lte=month_end)
         ).distinct()
 
     employees_qs = employees_qs.select_related(
@@ -1850,7 +1873,7 @@ def get_monthly_report_data(
     if employee_id:
         employees_qs = employees_qs.filter(id=employee_id)
     if branch_id:
-        employees_qs = employees_qs.filter(branch_id=branch_id)
+        employees_qs = filter_employees_by_canonical_branch(employees_qs, branch_id)
     
     employees = list(employees_qs)
     employee_ids = [emp.id for emp in employees]
@@ -1871,15 +1894,16 @@ def get_monthly_report_data(
 
     # 3. Fetch all attendances for the month in one query (ordered deterministically; expiry classified per record)
     att_qs = Attendance.objects.filter(
-        date__gte=month_start,
-        date__lte=month_end,
+        Q(shift_date__gte=month_start, shift_date__lte=month_end)
+        | Q(shift_date__isnull=True, date__gte=month_start, date__lte=month_end),
         employee_id__in=employee_ids,
     ).select_related('employee', 'employee__branch')
     attendances = list(att_qs.order_by('date', 'check_in_time'))
 
     att_by_emp_date = defaultdict(list)
     for att in attendances:
-        att_by_emp_date[(att.employee_id, att.date)].append(att)
+        effective_date = att.shift_date or att.date
+        att_by_emp_date[(att.employee_id, effective_date)].append(att)
 
     checkout_provenance_map = build_checkout_provenance_map(attendances)
     missing_history_ctx = _build_missing_history_context(employee_ids, month_start, month_end, attendances=attendances)
@@ -1902,19 +1926,7 @@ def get_monthly_report_data(
             approved_leaves_map[req.employee_id][curr] = req
             curr += timedelta(days=1)
 
-    # 5. Determine summary schedule for the working days KPI card
-    summary_schedule = None
-    if employee_id and len(employees) > 0:
-        summary_schedule = OptimizedSchedule(employees[0], policies_by_branch, global_policy)
-    elif branch_id:
-        try:
-            summary_schedule = Branch.objects.get(id=branch_id).schedule
-        except (Branch.DoesNotExist, OfficeSchedule.DoesNotExist):
-            summary_schedule = None
-
-    working_days = _get_working_days(year, month, summary_schedule)
-
-    # 6. Compute full-scope KPIs per employee first; materialize heavy detail dicts only for requested page
+    # 5. Compute full-scope KPIs per employee using authoritative resolve_employee_holiday
     eligibility_map = build_employment_eligibility_map(employees)
     display_att_lookup = defaultdict(dict)
     daily_status_lookup = defaultdict(dict)
@@ -1925,11 +1937,18 @@ def get_monthly_report_data(
     for emp in employees:
         schedule = OptimizedSchedule(emp, policies_by_branch, global_policy)
         emp_elig = eligibility_map.get(emp.id)
+        emp_holiday_by_date = {
+            d: resolve_employee_holiday(
+                emp, d, schedule=schedule, branch_holidays=branch_holidays, global_holidays=global_holidays
+            )
+            for d in all_days
+        }
+        emp_month_working_days = sum(1 for d in all_days if not emp_holiday_by_date[d])
         emp_working_days_so_far = sum(
             1 for d in all_days
             if d <= max_date
             and is_date_employed(d, emp, eligibility=emp_elig)[0]
-            and not is_employee_holiday_optimized(emp, d, schedule, branch_holidays, global_holidays)
+            and not emp_holiday_by_date[d]
         )
 
         present_count = 0
@@ -1938,6 +1957,7 @@ def get_monthly_report_data(
         total_ot_minutes = 0
         absent_count = 0
         review_needed_count = 0
+        time_review_count = 0
         unknown_days_count = 0
         holiday_work_count = 0
         on_leave_count = 0
@@ -1951,7 +1971,7 @@ def get_monthly_report_data(
             day_atts = att_by_emp_date.get((emp.id, d), [])
             if any(a.attendance_type == 'check_in' for a in day_atts):
                 has_any_ci = True
-            is_holiday = is_employee_holiday_optimized(emp, d, schedule, branch_holidays, global_holidays)
+            is_holiday = emp_holiday_by_date[d]
             is_on_leave = d in approved_leaves_map.get(emp.id, {})
             is_history_missing = (emp.id, d) in missing_history_ctx['activity_dates']
 
@@ -1980,6 +2000,7 @@ def get_monthly_report_data(
             late_count += day_calc['late_count']
             absent_count += day_calc['absent_count']
             review_needed_count += 1 if day_calc.get('needs_review') else 0
+            time_review_count += 1 if day_calc.get('needs_time_review') else 0
             unknown_days_count += 1 if day_calc.get('history_unavailable') else 0
             on_leave_count += day_calc['on_leave_count']
             field_visit_count += day_calc['field_visit_count']
@@ -2050,6 +2071,8 @@ def get_monthly_report_data(
             'present': present_count,
             'absent': absent_count,
             'review_needed': review_needed_count,
+            'needs_time_review': time_review_count > 0,
+            'time_review_count': time_review_count,
             'unknown_days': unknown_days_count,
             'coverage_complete': is_emp_coverage_complete,
             'eligibility_unresolved': bool(emp_elig and emp_elig.get('unresolved')),
@@ -2065,11 +2088,51 @@ def get_monthly_report_data(
             'att_pct_provisional': provisional_att_pct,
             'att_pct_display': att_pct_display,
             'leave_balances': [],
+            'working_days': emp_month_working_days,
             'daily_statuses': emp_daily_statuses if materialize_all else {},
             'day_calcs': emp_day_calcs if materialize_all else {},
             'schedule': schedule,
             '_emp_elig': emp_elig,
+            '_holiday_by_date': emp_holiday_by_date,
         })
+
+    # Compute Working Days KPI from per-employee resolved holidays
+    emp_wd_counts = [r['working_days'] for r in matching_entries]
+    if emp_wd_counts:
+        unique_wd = set(emp_wd_counts)
+        if len(unique_wd) == 1:
+            working_days = emp_wd_counts[0]
+            working_days_avg = working_days
+            working_days_varies = False
+            working_days_label = 'Target days'
+        else:
+            avg_val = round(sum(emp_wd_counts) / len(emp_wd_counts), 1)
+            working_days_avg = int(avg_val) if avg_val == int(avg_val) else avg_val
+            working_days_varies = True
+            working_days = 'Varies'
+            working_days_label = f'Avg {working_days_avg} ({min(emp_wd_counts)}-{max(emp_wd_counts)} days)'
+    elif branch_id:
+        branch_obj = Branch.objects.filter(id=branch_id).select_related('schedule').first()
+        branch_proxy = type('_BranchProxy', (), {
+            'branch_id': branch_obj.id if branch_obj else int(branch_id),
+            'branch': branch_obj,
+            'master_employee': None,
+        })()
+        branch_sched = OptimizedSchedule(branch_proxy, policies_by_branch, global_policy)
+        working_days = sum(
+            1 for d in all_days
+            if not resolve_employee_holiday(
+                branch_proxy, d, schedule=branch_sched, branch_holidays=branch_holidays, global_holidays=global_holidays
+            )
+        )
+        working_days_avg = working_days
+        working_days_varies = False
+        working_days_label = 'Target days'
+    else:
+        working_days = 0
+        working_days_avg = 0
+        working_days_varies = False
+        working_days_label = 'Target days'
 
     # Full-scope totals across all matching authorized employees (invariant to pagination)
     total_present = sum(r['present'] for r in matching_entries)
@@ -2140,9 +2203,10 @@ def get_monthly_report_data(
             emp_day_calcs = {}
             schedule = row_item['schedule']
             emp_elig = row_item['_emp_elig']
+            holiday_by_date = row_item['_holiday_by_date']
             for d in all_days:
                 day_atts = att_by_emp_date.get((emp.id, d), [])
-                is_holiday = is_employee_holiday_optimized(emp, d, schedule, branch_holidays, global_holidays)
+                is_holiday = holiday_by_date[d]
                 is_on_leave = d in approved_leaves_map.get(emp.id, {})
                 is_history_missing = (emp.id, d) in missing_history_ctx['activity_dates']
                 day_calc = calculate_employee_day(
@@ -2166,6 +2230,7 @@ def get_monthly_report_data(
             row_item['daily_statuses'] = emp_daily_statuses
             row_item['day_calcs'] = emp_day_calcs
         row_item.pop('_emp_elig', None)
+        row_item.pop('_holiday_by_date', None)
 
     if page_obj is not None:
         page_obj.object_list = rows
@@ -2197,4 +2262,7 @@ def get_monthly_report_data(
         'avg_att_pct': avg_att_pct,
         'avg_att_pct_display': avg_att_pct_display,
         'working_days': working_days,
+        'working_days_avg': working_days_avg,
+        'working_days_varies': working_days_varies,
+        'working_days_label': working_days_label,
     }

@@ -97,6 +97,17 @@
                     {{ form.status }}
                 </c-select>
                 <c-input type="date" label="JOINED DATE" name="joined_date" :value="form.joined_date.value|date:'Y-m-d'|default:''" error="{{ form.joined_date.errors.0 }}" ></c-input>
+                <div>
+                    <c-shift-select
+                        name="shift"
+                        id="id_shift"
+                        label="SHIFT SCHEDULE"
+                        :value="form.shift.value"
+                        :choices="form.shift.field.choices"
+                        error="{{ form.shift.errors.0 }}"
+                        help="Branch schedule follow — leave blank or choose a shift override."
+                    />
+                </div>
                 <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
                     <c-weekday-checkbox-group
                         name="weekly_holiday_policy"
@@ -104,7 +115,7 @@
                         label="WEEKLY HOLIDAY POLICY"
                         :value="form.weekly_holiday_policy.value"
                         error="{{ form.weekly_holiday_policy.errors.0 }}"
-                        help="Leave unchecked to follow branch or company working days."
+                        help="Branch schedule follow — leave unchecked to follow branch working days."
                     />
                 </div>
                 <div class="grid-cols-1 md:col-span-2 lg:col-span-3">

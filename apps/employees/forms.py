@@ -53,27 +53,52 @@ WEEKDAY_CHOICES = [
 ]
 
 
-def _normalize_weekday_list(value):
-    from apps.attendance.schedule_utils import parse_weekly_holiday_policy
+def _extract_raw_weekday_tokens(value):
     if not value:
         return []
-    if isinstance(value, (list, tuple)):
-        joined = ','.join(str(v) for v in value if v is not None)
-    else:
-        joined = str(value)
-    return [d.title() for d in parse_weekly_holiday_policy(joined)]
+    items = value if isinstance(value, (list, tuple)) else [value]
+    tokens = []
+    for item in items:
+        if item is None:
+            continue
+        for part in str(item).split(','):
+            cleaned = part.strip()
+            if cleaned:
+                tokens.append(cleaned)
+    return tokens
+
+
+def _parse_and_validate_weekdays(value):
+    from apps.attendance.schedule_utils import _WEEKDAY_ALIASES
+    tokens = _extract_raw_weekday_tokens(value)
+    normalized = []
+    invalid = []
+    for token in tokens:
+        canonical = _WEEKDAY_ALIASES.get(token.lower())
+        if canonical:
+            title_day = canonical.title()
+            if title_day not in normalized:
+                normalized.append(title_day)
+        else:
+            invalid.append(token)
+    return normalized, invalid
+
+
+def _normalize_weekday_list(value):
+    normalized, _ = _parse_and_validate_weekdays(value)
+    return normalized
 
 
 class WeekdayCheckboxSelectMultiple(forms.CheckboxSelectMultiple):
-    """Renders weekday checkboxes via Cotton weekday-checkbox-group and parses comma/list inputs."""
+    """Renders weekday checkboxes via Cotton weekday-checkbox-group and preserves raw tokens for validation."""
 
     def format_value(self, value):
         return _normalize_weekday_list(value)
 
     def value_from_datadict(self, data, files, name):
         if hasattr(data, 'getlist'):
-            return _normalize_weekday_list(data.getlist(name))
-        return _normalize_weekday_list(data.get(name))
+            return _extract_raw_weekday_tokens(data.getlist(name))
+        return _extract_raw_weekday_tokens(data.get(name))
 
     def render(self, name, value, attrs=None, renderer=None):
         from django.template.loader import render_to_string
@@ -98,11 +123,87 @@ class WeeklyHolidayPolicyField(forms.MultipleChoiceField):
         return ', '.join(_normalize_weekday_list(value))
 
     def to_python(self, value):
-        return _normalize_weekday_list(value)
+        tokens = _extract_raw_weekday_tokens(value)
+        if not tokens:
+            return []
+        normalized, invalid = _parse_and_validate_weekdays(tokens)
+        if invalid:
+            raise forms.ValidationError(
+                f"Invalid weekday value(s): {', '.join(invalid)}. "
+                "Choose from Saturday, Sunday, Monday, Tuesday, Wednesday, Thursday, Friday."
+            )
+        return normalized
 
     def clean(self, value):
         days = super().clean(value)
         return ', '.join(days)
+
+
+CUSTOM_SHIFT_SENTINEL = '__custom__'
+
+SHIFT_PRESET_CHOICES = [
+    ('', 'Branch schedule follow'),
+    ('Day Shift (09:00 AM - 06:00 PM)', 'Day Shift (09:00 AM - 06:00 PM)'),
+    ('Morning Shift (08:00 AM - 04:00 PM)', 'Morning Shift (08:00 AM - 04:00 PM)'),
+    ('Evening Shift (02:00 PM - 11:00 PM)', 'Evening Shift (02:00 PM - 11:00 PM)'),
+    ('Night Shift (10:00 PM - 06:00 AM)', 'Night Shift (10:00 PM - 06:00 AM)'),
+]
+
+SHIFT_CHOICES = SHIFT_PRESET_CHOICES + [
+    (CUSTOM_SHIFT_SENTINEL, 'Custom Shift...'),
+]
+
+
+class ShiftSelectWidget(forms.Select):
+    """Renders shift schedule selector via Cotton shift-select component."""
+
+    def render(self, name, value, attrs=None, renderer=None):
+        from django.template.loader import render_to_string
+        widget_id = (attrs or {}).get('id', f'id_{name}')
+        cleaned = '' if (not value or str(value).strip().lower() == 'day shift') else str(value).strip()
+        return render_to_string(
+            'employees/widgets/shift_select.html',
+            {
+                'name': name,
+                'id': widget_id,
+                'value': cleaned,
+                'choices': list(self.choices),
+            },
+        )
+
+
+class ShiftScheduleField(forms.CharField):
+    """Shift schedule selector supporting branch schedule follow, presets, and validated custom shifts."""
+
+    def __init__(self, *args, choices=SHIFT_CHOICES, **kwargs):
+        self.choices = list(choices)
+        kwargs.setdefault('required', False)
+        kwargs.setdefault('max_length', 50)
+        kwargs.setdefault('widget', ShiftSelectWidget(choices=self.choices))
+        super().__init__(*args, **kwargs)
+
+    def prepare_value(self, value):
+        if not value or str(value).strip().lower() == 'day shift':
+            return ''
+        return str(value).strip()
+
+    def clean(self, value):
+        cleaned = super().clean(value)
+        cleaned = (cleaned or '').strip()
+        if not cleaned or cleaned.lower() == 'day shift':
+            return ''
+        if cleaned == CUSTOM_SHIFT_SENTINEL:
+            raise forms.ValidationError(
+                "Please enter a custom shift with start and end times (e.g. Custom Shift (10:00 AM - 07:00 PM))."
+            )
+        from apps.attendance.schedule_utils import parse_shift_times
+        s_time, e_time = parse_shift_times(cleaned)
+        if s_time is None or e_time is None:
+            raise forms.ValidationError(
+                "Invalid shift format. Select a preset, leave blank for branch schedule, "
+                "or enter start and end times (e.g. Custom Shift (09:00 AM - 06:00 PM))."
+            )
+        return cleaned
 
 User = get_user_model()
 
@@ -591,7 +692,8 @@ class EmployeeMasterForm(forms.ModelForm):
         label="Project Manager",
         help_text="Allow this employee to be assigned as Project Manager on projects."
     )
-    weekly_holiday_policy = WeeklyHolidayPolicyField(required=False)
+    weekly_holiday_policy = WeeklyHolidayPolicyField(required=False, initial='')
+    shift = ShiftScheduleField(required=False, initial='')
 
     class Meta:
         model = Employee
@@ -623,7 +725,6 @@ class EmployeeMasterForm(forms.ModelForm):
             'designation': forms.Select(attrs={'class': SELECT_INPUT}),
             'reporting_manager': forms.Select(attrs={'class': SELECT_INPUT}),
             'employment_type': forms.Select(attrs={'class': SELECT_INPUT}),
-            'shift': forms.TextInput(attrs={'class': TEXT_INPUT}),
             'basic_salary': forms.NumberInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. 50000.00'}),
             'salary_structure': forms.TextInput(attrs={'class': TEXT_INPUT}),
             'bank_name': forms.Select(choices=BANGLADESH_BANK_CHOICES, attrs={'class': SELECT_INPUT}),
@@ -1085,6 +1186,7 @@ class WizardStep1Form(forms.ModelForm):
 
 class WizardStep2Form(forms.ModelForm):
     weekly_holiday_policy = WeeklyHolidayPolicyField(required=False, initial='')
+    shift = ShiftScheduleField(required=False, initial='')
 
     class Meta:
         model = Employee
@@ -1099,7 +1201,6 @@ class WizardStep2Form(forms.ModelForm):
             'reporting_manager': forms.Select(attrs={'class': SELECT_INPUT}),
             'employment_type': forms.Select(attrs={'class': SELECT_INPUT}),
             'joined_date': forms.DateInput(attrs={'class': TEXT_INPUT, 'type': 'date'}),
-            'shift': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. Day Shift (9 AM - 6 PM)'}),
         }
 
     def __init__(self, *args, **kwargs):

@@ -864,7 +864,7 @@ def render_monthly_attendance_pdf(monthly_data, filters=None, user=None):
             Paragraph(
                 f"<b>Month:</b> {_esc(month_name)} &nbsp;|&nbsp; "
                 f"<b>Branch:</b> {_esc(filters.get('branch_name', 'All Branches'))} &nbsp;|&nbsp; "
-                f"<b>Total Working Days:</b> {len(all_days)}",
+                f"<b>Working Days:</b> {_esc(str(monthly_data.get('working_days', len(all_days))))}",
                 styles['subtitle']
             ),
             Paragraph(
@@ -1226,6 +1226,8 @@ def render_individual_attendance_pdf(employee, year, month, monthly_data, user=N
             status_html = f"<font color='#2563EB'><b>{html.escape(status_text)}</b></font>"
         elif 'holiday' in st_lower or dc.get('is_holiday'):
             status_html = f"<font color='#64748B'>{html.escape(status_text)}</font>"
+        elif st_lower == 'not_employed':
+            status_html = f"<font color='#6366F1'>{html.escape(status_text)}</font>"
         elif has_open:
             status_html = f"<font color='#0D9488'><b>{html.escape(status_text)}</b></font>"
         else:
