@@ -695,10 +695,7 @@
     // NOTE: Offline IndexedDB logic is handled centrally in /static/js/offline/db.js (FieldTrackDB)
     // and /static/js/offline/sync_engine.js (SyncEngine). Do NOT add duplicate IndexedDB code here.
     document.addEventListener('DOMContentLoaded', () => { if(window.lucide) lucide.createIcons(); });
-    document.addEventListener('htmx:afterSwap', () => { if(window.lucide) lucide.createIcons(); });
     document.addEventListener('htmx:afterSettle', () => { if(window.lucide) lucide.createIcons(); });
-    // Re-init icons after Alpine DOM changes
-    document.addEventListener('alpine:initialized', () => { if(window.lucide) lucide.createIcons(); });
   </script>
 
   {# ── Notifications Drawer ────────────────────────────────────────── #}
