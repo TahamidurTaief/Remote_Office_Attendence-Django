@@ -587,8 +587,6 @@ html.dark {
         z-index: var(--z-header);
         height: var(--topbar-h);
         background: var(--surface);
-        backdrop-filter: blur(12px);
-        -webkit-backdrop-filter: blur(12px);
         border-bottom: 1px solid var(--border);
         display: flex;
         align-items: center;

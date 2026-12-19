@@ -486,20 +486,22 @@
   {# ── Main area ──────────────────────────────────────────────────────── #}
   <div id="ft-main-content" class="ft-main flex flex-col min-h-screen transition-all duration-220 relative">
 
-    {# ── Soft Ambient Mesh Blur Background (Light Yellow, Light Sky Blue, Light Purple, Light Indigo) ── #}
+    {# ── Soft Ambient Mesh Background (Light Yellow, Light Sky Blue, Light Purple, Light Indigo) ── #}
+    {% if shell_type != 'staff' %}
     <div class="ft-ambient-bg pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
       {# 1. Top-left: Light Indigo #}
-      <div class="absolute -top-28 left-[8%] w-[520px] h-[520px] rounded-full blur-[110px] opacity-45 dark:opacity-20 ft-ambient-indigo"></div>
+      <div class="absolute -top-28 left-[8%] w-[520px] h-[520px] rounded-full opacity-45 dark:opacity-20 ft-ambient-indigo"></div>
       
       {# 2. Top-right: Light Yellow #}
-      <div class="absolute -top-20 right-[12%] w-[480px] h-[480px] rounded-full blur-[100px] opacity-40 dark:opacity-15 ft-ambient-yellow"></div>
+      <div class="absolute -top-20 right-[12%] w-[480px] h-[480px] rounded-full opacity-40 dark:opacity-15 ft-ambient-yellow"></div>
       
       {# 3. Mid-right: Light Sky Blue #}
-      <div class="absolute top-[32%] -right-16 w-[580px] h-[580px] rounded-full blur-[115px] opacity-40 dark:opacity-15 ft-ambient-sky"></div>
+      <div class="absolute top-[32%] -right-16 w-[580px] h-[580px] rounded-full opacity-40 dark:opacity-15 ft-ambient-sky"></div>
       
       {# 4. Bottom-left: Light Purple #}
-      <div class="absolute bottom-5 left-[12%] w-[500px] h-[500px] rounded-full blur-[110px] opacity-40 dark:opacity-15 ft-ambient-purple"></div>
+      <div class="absolute bottom-5 left-[12%] w-[500px] h-[500px] rounded-full opacity-40 dark:opacity-15 ft-ambient-purple"></div>
     </div>
+    {% endif %}
 
     {# ── Dedicated Native Mobile Header (< md) with Top-Left Back Button on All Subpages ── #}
     <div id="ft-mobile-app-header"
