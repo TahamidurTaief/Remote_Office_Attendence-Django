@@ -317,7 +317,10 @@ class CustomLogoutView(View):
                     logout_time=timezone.now()
                 )
         logout(request)
-        return redirect('/login/')
+        response = redirect('/login/')
+        response['Clear-Site-Data'] = '"cache"'
+        response.set_cookie('ft_clear_staff_cache', '1', max_age=60, samesite='Lax', httponly=False)
+        return response
 
 
 class ChangePasswordView(LoginRequiredMixin, View):

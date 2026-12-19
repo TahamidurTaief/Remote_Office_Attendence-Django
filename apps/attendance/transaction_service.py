@@ -465,7 +465,11 @@ class AttendanceTransactionService:
 
             policy = get_attendance_policy(emp_locked)
 
-            from .schedule_utils import is_session_open_for_event, resolve_checkout_window
+            from .schedule_utils import (
+                get_pending_forgot_checkout_session_ids,
+                is_session_open_for_event,
+                resolve_checkout_window,
+            )
             open_sessions = list(
                 Attendance.objects.filter(
                     employee=emp_locked,
@@ -506,15 +510,20 @@ class AttendanceTransactionService:
                 raise AttendanceTransactionError('You are already checked in. Please check out first.', 400)
 
             if open_sessions:
-                unresolved = open_sessions[0]
-                raise AttendanceTransactionError(
-                    'You have an unresolved previous check-in session. Please submit a forgot-checkout request.',
-                    409,
-                    payload={
-                        'unresolved_session_id': unresolved.id,
-                        'code': 'UNRESOLVED_PREVIOUS_SESSION',
-                    },
+                pending_ids = get_pending_forgot_checkout_session_ids(open_sessions)
+                blocking_unresolved = next(
+                    (s for s in open_sessions if s.id not in pending_ids),
+                    None,
                 )
+                if blocking_unresolved is not None:
+                    raise AttendanceTransactionError(
+                        'You have an unresolved previous check-in session. Please submit a forgot-checkout request.',
+                        409,
+                        payload={
+                            'unresolved_session_id': blocking_unresolved.id,
+                            'code': 'UNRESOLVED_PREVIOUS_SESSION',
+                        },
+                    )
 
             from django.conf import settings
             require_gps = getattr(settings, 'REQUIRE_GPS', True)
@@ -887,11 +896,6 @@ class AttendanceTransactionService:
                 if len(open_candidates) == 1:
                     attendance = open_candidates[0]
                 elif len(open_candidates) > 1:
-                    if client_time is None:
-                        raise AttendanceTransactionError(
-                            'Multiple open check-in sessions found. Please specify session_id.',
-                            400
-                        )
                     # Disambiguate when stale historical sessions remain open alongside
                     # a single eligible session for event_time's date or shift window.
                     from .schedule_utils import is_session_open_for_event
@@ -901,6 +905,11 @@ class AttendanceTransactionService:
                     ]
                     if len(eligible_candidates) == 1:
                         attendance = eligible_candidates[0]
+                    elif client_time is None:
+                        raise AttendanceTransactionError(
+                            'Multiple open check-in sessions found. Please specify session_id.',
+                            400
+                        )
                     else:
                         raise AttendanceTransactionError(
                             'Ambiguous open check-in sessions for offline checkout. Please specify session_id.',

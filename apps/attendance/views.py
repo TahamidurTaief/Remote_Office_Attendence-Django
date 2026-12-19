@@ -1239,7 +1239,12 @@ def bulk_sync(request):
             except AttendanceTransactionError as e:
                 err_str = str(e)
                 is_missing_photo = 'photo is required' in err_str.lower()
-                is_permanent = False if is_missing_photo else (e.status_code != 500)
+                err_payload = getattr(e, 'payload', None) or {}
+                is_unresolved_previous = (
+                    e.status_code == 409
+                    and err_payload.get('code') == 'UNRESOLVED_PREVIOUS_SESSION'
+                )
+                is_permanent = False if (is_missing_photo or is_unresolved_previous) else (e.status_code != 500)
                 if item_uuid:
                     batch_item_states[item_uuid] = {
                         'status': 'failed',
@@ -1251,13 +1256,18 @@ def bulk_sync(request):
                     and ('dependent check-in session is unresolved' in err_str.lower()
                          or 'invalid check-in dependency reference' in err_str.lower())
                 )
-                results.append({
+                result_entry = {
                     'uuid': item_uuid,
                     'status': 'failed',
                     'blocked': is_blocked_dep,
                     'permanent': is_permanent,
                     'error': 'Photo is required by policy. Offline punch remains pending until photo is attached.' if is_missing_photo else err_str
-                })
+                }
+                if err_payload.get('code'):
+                    result_entry['code'] = err_payload['code']
+                if err_payload.get('unresolved_session_id') is not None:
+                    result_entry['unresolved_session_id'] = err_payload['unresolved_session_id']
+                results.append(result_entry)
             except Exception as e:
                 if item_uuid:
                     batch_item_states[item_uuid] = {

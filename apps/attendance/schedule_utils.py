@@ -676,10 +676,18 @@ def resolve_checkout_window(check_in_time, employee=None, schedule_times=None, s
     shift_start_at = timezone.make_aware(datetime.combine(shift_date, start_time), active_tz)
     end_date = shift_date + timedelta(days=1) if is_overnight else shift_date
     shift_end_at = timezone.make_aware(datetime.combine(end_date, end_time), active_tz)
-    checkout_deadline_at = timezone.make_aware(
+    next_shift_start_at = timezone.make_aware(
         datetime.combine(shift_date + timedelta(days=1), start_time),
         active_tz,
     )
+    if is_overnight or local_in > shift_end_at:
+        checkout_deadline_at = next_shift_start_at
+    else:
+        max_hours = int(getattr(settings, 'ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS', 6))
+        checkout_deadline_at = min(
+            shift_end_at + timedelta(hours=max_hours),
+            next_shift_start_at,
+        )
 
     return {
         'resolved': True,
@@ -727,20 +735,59 @@ def evaluate_checkout_eligibility(check_in_time, checkout_time, employee=None, s
 def is_session_open_for_event(session, event_time, employee=None, local_today=None):
     """
     Determine whether an open check-in session is still within its active checkout
-    window at `event_time`, using `checkout_deadline_at` or `evaluate_checkout_eligibility`.
+    window at `event_time` using resolve_checkout_window's deadline, or falling back
+    to same local date and before 23:59:59 when schedule is unresolved.
     """
-    if session.checkout_deadline_at is not None:
+    has_snapshot = (
+        session.shift_start_time is not None
+        and session.shift_end_time is not None
+        and session.check_in_time is not None
+    )
+    if has_snapshot:
+        win = resolve_checkout_window(session.check_in_time, snapshot=session)
+    elif session.checkout_deadline_at is not None:
         return event_time < session.checkout_deadline_at
-    if session.check_in_time is not None:
-        elig = evaluate_checkout_eligibility(
+    elif session.check_in_time is not None:
+        win = resolve_checkout_window(
             session.check_in_time,
-            event_time,
             employee=employee or session.employee,
         )
-        if elig['resolved']:
-            return elig['allowed']
-    ref_today = local_today if local_today is not None else timezone.localdate(event_time)
-    return session.date == ref_today
+    else:
+        win = {'resolved': False}
+
+    if win.get('resolved'):
+        deadline = (
+            min(session.checkout_deadline_at, win['checkout_deadline_at'])
+            if session.checkout_deadline_at is not None
+            else win['checkout_deadline_at']
+        )
+        return event_time < deadline
+
+    if session.checkout_deadline_at is not None:
+        return event_time < session.checkout_deadline_at
+
+    active_tz = timezone.get_current_timezone()
+    local_ev = _localize_dt(event_time, active_tz)
+    ref_today = local_today if local_today is not None else local_ev.date()
+    return session.date == ref_today and local_ev.time() < time(23, 59, 59)
+
+
+PENDING_FORGOT_CHECKOUT_STATUSES = ('pending_manager', 'pending_hr')
+
+
+def get_pending_forgot_checkout_session_ids(sessions):
+    """Return Attendance IDs among `sessions` that have a ForgotCheckoutRequest pending approval."""
+    from apps.attendance.models import ForgotCheckoutRequest
+
+    session_ids = [s.id for s in sessions if getattr(s, 'id', None) is not None]
+    if not session_ids:
+        return set()
+    return set(
+        ForgotCheckoutRequest.objects.filter(
+            attendance_id__in=session_ids,
+            status__in=PENDING_FORGOT_CHECKOUT_STATUSES,
+        ).values_list('attendance_id', flat=True)
+    )
 
 
 def get_current_active_session_info(employee, now=None, policy=None):
@@ -748,10 +795,16 @@ def get_current_active_session_info(employee, now=None, policy=None):
     Resolve the employee's currently eligible active check-in session using a single
     bounded query, without mutating or auto-closing historical unresolved sessions.
     """
-    from apps.attendance.models import Attendance
+    from apps.attendance.models import Attendance, ForgotCheckoutRequest
 
     if not employee:
-        return {'active_session': None, 'unresolved_past_count': 0, 'unresolved_session': None}
+        return {
+            'active_session': None,
+            'unresolved_past_count': 0,
+            'unresolved_session': None,
+            'pending_forgot_checkout_session': None,
+            'rejected_forgot_checkout_reason': None,
+        }
 
     ref_now = now or timezone.localtime()
     local_today = timezone.localdate(ref_now)
@@ -766,22 +819,57 @@ def get_current_active_session_info(employee, now=None, policy=None):
     )
 
     if not open_sessions:
-        return {'active_session': None, 'unresolved_past_count': 0, 'unresolved_session': None}
+        return {
+            'active_session': None,
+            'unresolved_past_count': 0,
+            'unresolved_session': None,
+            'pending_forgot_checkout_session': None,
+            'rejected_forgot_checkout_reason': None,
+        }
 
     active = None
-    past_count = 0
-    unresolved_session = None
+    past_sessions = []
     for s in open_sessions:
         eligible = is_session_open_for_event(s, ref_now, employee=employee, local_today=local_today)
         if eligible and active is None:
             active = s
         elif not eligible:
+            past_sessions.append(s)
+
+    pending_ids = set()
+    latest_req_by_att = {}
+    past_ids = [s.id for s in past_sessions if getattr(s, 'id', None) is not None]
+    if past_ids:
+        for req in ForgotCheckoutRequest.objects.filter(
+            attendance_id__in=past_ids
+        ).order_by('-requested_at', '-id'):
+            if req.attendance_id not in latest_req_by_att:
+                latest_req_by_att[req.attendance_id] = req
+            if req.status in PENDING_FORGOT_CHECKOUT_STATUSES:
+                pending_ids.add(req.attendance_id)
+
+    past_count = 0
+    unresolved_session = None
+    pending_forgot_checkout_session = None
+    for s in past_sessions:
+        if s.id in pending_ids:
+            if pending_forgot_checkout_session is None:
+                pending_forgot_checkout_session = s
+        else:
             past_count += 1
             if unresolved_session is None:
                 unresolved_session = s
+
+    rejected_reason = None
+    if unresolved_session is not None:
+        latest_req = latest_req_by_att.get(unresolved_session.id)
+        if latest_req is not None and latest_req.status == 'rejected':
+            rejected_reason = (latest_req.rejection_reason or '').strip() or 'No reason provided'
 
     return {
         'active_session': active,
         'unresolved_past_count': past_count,
         'unresolved_session': unresolved_session,
+        'pending_forgot_checkout_session': pending_forgot_checkout_session,
+        'rejected_forgot_checkout_reason': rejected_reason,
     }

@@ -71,7 +71,7 @@
   </div>
 
   {# ── Unresolved Previous Session Alert ───────────────────────────────── #}
-  <c-unresolved-session-alert :session="unresolved_session" />
+  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" />
 
   {# ── Form Container ─────────────────────────────────────────────────── #}
   <form id="check-in-form" onsubmit="event.preventDefault(); submitCheckIn();">

@@ -267,6 +267,11 @@ ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS = int(
     os.environ.get('ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', '300')
 )
 
+# Maximum hours after shift end that a non-overnight session remains open for normal checkout.
+ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS = int(
+    os.environ.get('ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS', '6')
+)
+
 APPEND_SLASH = True
 
 

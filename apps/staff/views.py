@@ -40,6 +40,8 @@ def home(request):
     session_info = get_current_active_session_info(employee)
     active_session_obj = session_info['active_session']
     unresolved_session = session_info['unresolved_session']
+    pending_forgot_checkout_session = session_info['pending_forgot_checkout_session']
+    rejected_forgot_checkout_reason = session_info['rejected_forgot_checkout_reason']
     active_session = bool(active_session_obj)
 
     total_leave_left = None
@@ -93,13 +95,15 @@ def home(request):
     total_tasks_count = max(len(pending_tasks), 2)
     progress_percent = int((completed_tasks_count / total_tasks_count) * 100) if total_tasks_count else 50
 
-    return render(request, 'staff/home.html', {
+    response = render(request, 'staff/home.html', {
         'employee': employee,
         'branch': getattr(employee, 'branch', None),
         'field_visits': field_visits,
         'is_checked_in': active_session,
         'active_session': active_session_obj,
         'unresolved_session': unresolved_session,
+        'pending_forgot_checkout_session': pending_forgot_checkout_session,
+        'rejected_forgot_checkout_reason': rejected_forgot_checkout_reason,
         'total_leave_left': total_leave_left if total_leave_left is not None else 12,
         'pending_leave_count': pending_leave_count,
         'pending_tasks': pending_tasks,
@@ -113,6 +117,8 @@ def home(request):
         'today': today,
         'now': timezone.localtime(),
     })
+    response['X-FT-Authenticated'] = '1' if request.user.is_authenticated else '0'
+    return response
 
 
 
@@ -133,6 +139,8 @@ def attendance_card(request):
     session_info = get_current_active_session_info(employee, policy=policy)
     active_session = session_info['active_session']
     unresolved_session = session_info['unresolved_session']
+    pending_forgot_checkout_session = session_info['pending_forgot_checkout_session']
+    rejected_forgot_checkout_reason = session_info['rejected_forgot_checkout_reason']
 
     # All completed sessions today (for history strip)
     all_sessions_today = Attendance.objects.filter(
@@ -183,6 +191,8 @@ def attendance_card(request):
         'employee':                 employee,
         'active_session':           active_session,
         'unresolved_session':       unresolved_session,
+        'pending_forgot_checkout_session': pending_forgot_checkout_session,
+        'rejected_forgot_checkout_reason': rejected_forgot_checkout_reason,
         'all_sessions_today':       all_sessions_today,
         'stats':                    stats,
         'now':                      timezone.localtime(),
@@ -212,6 +222,8 @@ def check_in_page(request):
     session_info = get_current_active_session_info(employee, policy=policy)
     active = session_info['active_session']
     unresolved_session = session_info['unresolved_session']
+    pending_forgot_checkout_session = session_info['pending_forgot_checkout_session']
+    rejected_forgot_checkout_reason = session_info['rejected_forgot_checkout_reason']
 
     today_attendance = Attendance.objects.filter(
         employee=employee,
@@ -241,11 +253,13 @@ def check_in_page(request):
         shift_info = "09:00 AM – 06:00 PM"
         grace_period = 15
 
-    return render(request, 'staff/check_in.html', {
+    response = render(request, 'staff/check_in.html', {
         'employee': employee,
         'policy': policy,
         'active_session': active,
         'unresolved_session': unresolved_session,
+        'pending_forgot_checkout_session': pending_forgot_checkout_session,
+        'rejected_forgot_checkout_reason': rejected_forgot_checkout_reason,
         'today_attendance': today_attendance,
         'recent_attendances': recent_attendances,
         'unread_notifications': unread_notifications,
@@ -256,6 +270,8 @@ def check_in_page(request):
         'branch': branch,
         'office_config': serialize_office_config(office),
     })
+    response['X-FT-Authenticated'] = '1' if request.user.is_authenticated else '0'
+    return response
 
 
 @login_required

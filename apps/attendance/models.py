@@ -112,17 +112,6 @@ class Attendance(models.Model):
 
     class Meta:
         ordering = ['-date', '-check_in_time']
-        constraints = [
-            models.UniqueConstraint(
-                fields=['employee'],
-                condition=models.Q(
-                    attendance_type='check_in',
-                    check_out_time__isnull=True,
-                    is_expired=False,
-                ),
-                name='uniq_open_checkin_per_employee',
-            ),
-        ]
 
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)

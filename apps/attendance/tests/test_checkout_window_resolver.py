@@ -9,11 +9,11 @@ BD_TZ = ZoneInfo("Asia/Dhaka")
 
 
 class CheckoutWindowResolverTests(SimpleTestCase):
-    def test_1_day_shift_0900_1800_exact_next_0900_boundary(self):
-        """09:00-18:00 shift permits checkout before next 09:00 and requires correction at/after 09:00."""
+    def test_1_day_shift_0900_1800_exact_midnight_boundary(self):
+        """09:00-18:00 shift permits checkout before 00:00 (shift_end+6h) and requires correction at/after 00:00."""
         ci = datetime(2026, 11, 25, 9, 5, 0, tzinfo=BD_TZ)
-        before_boundary = datetime(2026, 11, 26, 8, 59, 59, tzinfo=BD_TZ)
-        at_boundary = datetime(2026, 11, 26, 9, 0, 0, tzinfo=BD_TZ)
+        before_boundary = datetime(2026, 11, 25, 23, 59, 59, tzinfo=BD_TZ)
+        at_boundary = datetime(2026, 11, 26, 0, 0, 0, tzinfo=BD_TZ)
 
         res_ok = evaluate_checkout_eligibility(ci, before_boundary, schedule_times=(time(9, 0), time(18, 0)), tz=BD_TZ)
         self.assertTrue(res_ok["resolved"])
@@ -48,13 +48,13 @@ class CheckoutWindowResolverTests(SimpleTestCase):
         self.assertTrue(res_exp["requires_correction_workflow"])
 
     def test_3_following_calendar_day_holiday_never_extends_deadline(self):
-        """Even when the next day is Friday (weekly holiday), deadline stays next daily 09:00."""
+        """Even when the next day is Friday (weekly holiday), deadline stays shift_end+6h (00:00)."""
         # 2026-11-26 is Thursday; 2026-11-27 is Friday
         ci_thursday = datetime(2026, 11, 26, 9, 0, 0, tzinfo=BD_TZ)
-        friday_0900 = datetime(2026, 11, 27, 9, 0, 0, tzinfo=BD_TZ)
+        friday_0000 = datetime(2026, 11, 27, 0, 0, 0, tzinfo=BD_TZ)
 
-        res = evaluate_checkout_eligibility(ci_thursday, friday_0900, schedule_times=(time(9, 0), time(18, 0)), tz=BD_TZ)
-        self.assertEqual(res["checkout_deadline_at"], friday_0900)
+        res = evaluate_checkout_eligibility(ci_thursday, friday_0000, schedule_times=(time(9, 0), time(18, 0)), tz=BD_TZ)
+        self.assertEqual(res["checkout_deadline_at"], friday_0000)
         self.assertFalse(res["allowed"])
         self.assertTrue(res["requires_correction_workflow"])
 
@@ -81,7 +81,7 @@ class CheckoutWindowResolverTests(SimpleTestCase):
         snap = {"shift_start_time": time(9, 0), "shift_end_time": time(18, 0)}
         snap_res = evaluate_checkout_eligibility(
             ci,
-            datetime(2026, 11, 26, 8, 59, 0, tzinfo=BD_TZ),
+            datetime(2026, 11, 25, 23, 59, 0, tzinfo=BD_TZ),
             snapshot=snap,
             tz=BD_TZ,
         )

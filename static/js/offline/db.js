@@ -415,6 +415,36 @@
     return FieldTrackDB.enqueueSyncItem('attendance', action, payload, priority, uuid);
   };
 
+  window.clearStaffPageCache = function () {
+    const tasks = [];
+    if (typeof caches !== 'undefined' && caches && typeof caches.delete === 'function') {
+      tasks.push(caches.delete('fieldtrack-staff-shell-v1').catch(() => {}));
+      if (typeof caches.open === 'function') {
+        tasks.push(
+          caches.open('fieldtrack-static-v8').then((cache) => Promise.all([
+            cache.delete('/staff/home/', { ignoreSearch: true }).catch(() => {}),
+            cache.delete('/staff/check-in/', { ignoreSearch: true }).catch(() => {})
+          ])).catch(() => {})
+        );
+      }
+    }
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && navigator.serviceWorker) {
+      if (navigator.serviceWorker.controller && typeof navigator.serviceWorker.controller.postMessage === 'function') {
+        navigator.serviceWorker.controller.postMessage({ type: 'CLEAR_STAFF_CACHE' });
+      }
+      if (typeof navigator.serviceWorker.getRegistration === 'function') {
+        tasks.push(
+          navigator.serviceWorker.getRegistration().then((reg) => {
+            if (reg && reg.active && typeof reg.active.postMessage === 'function') {
+              reg.active.postMessage({ type: 'CLEAR_STAFF_CACHE' });
+            }
+          }).catch(() => {})
+        );
+      }
+    }
+    return Promise.all(tasks);
+  };
+
   // Auto-init database on load
   document.addEventListener('DOMContentLoaded', () => {
     FieldTrackDB.open().catch((err) =>

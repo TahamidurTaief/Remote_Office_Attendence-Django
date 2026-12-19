@@ -287,13 +287,32 @@
             body: JSON.stringify({ items: batchItems })
           });
 
+          // 1. Redirect to /login or HTTP 401 -> auth_expired
           const isLoginRedirect = Boolean(response.redirected && response.url && response.url.includes('/login'));
+          if (isLoginRedirect || response.status === 401) {
+            return { status: 'auth_expired' };
+          }
+
           const contentType = (response.headers && typeof response.headers.get === 'function')
             ? (response.headers.get('content-type') || '').toLowerCase()
             : '';
-          const isNonJson = !contentType.includes('application/json');
 
-          if (isLoginRedirect || isNonJson) {
+          // 2. HTTP 413/400 -> batch_rejected (even if body is HTML)
+          if (response.status === 413 || response.status === 400) {
+            const errorData = contentType.includes('application/json')
+              ? await response.json().catch(() => null)
+              : null;
+            return { status: 'batch_rejected', httpStatus: response.status, errorData };
+          }
+
+          // 3. HTTP 5xx -> http_error with backoff
+          if (response.status >= 500) {
+            return { status: 'http_error', httpStatus: response.status };
+          }
+
+          // 4. Only then expect JSON
+          const isNonJson = !contentType.includes('application/json');
+          if (isNonJson) {
             return { status: 'auth_expired' };
           }
 
@@ -302,12 +321,17 @@
             return { status: 'ok', result };
           }
 
-          if (response.status === 413 || response.status === 400) {
-            const errorData = await response.json().catch(() => null);
-            return { status: 'batch_rejected', httpStatus: response.status, errorData };
-          }
-
           return { status: 'http_error', httpStatus: response.status };
+        }
+
+        async function recordRetryableFailure(item, errMsg) {
+          const newRetryCount = (item.retry_count || 0) + 1;
+          await window.FieldTrackDB.updateSyncItem(item.uuid, {
+            status: newRetryCount >= MAX_RETRIES ? 'failed' : 'pending',
+            retry_count: newRetryCount,
+            last_attempt_time: new Date().toISOString(),
+            last_error: errMsg
+          });
         }
 
         async function handleChunkItemsResult(chunkItems, result, remainingItems) {
@@ -426,14 +450,9 @@
                   await handleChunkItemsResult([singleItem], singleOutcome.result, remainingAfterSingle);
                 } else if (singleOutcome.status === 'batch_rejected') {
                   const errMsg = (singleOutcome.errorData && singleOutcome.errorData.error) || ('HTTP ' + singleOutcome.httpStatus);
-                  const newRetryCount = (singleItem.retry_count || 0) + 1;
-                  await window.FieldTrackDB.updateSyncItem(singleItem.uuid, {
-                    status: newRetryCount >= MAX_RETRIES ? 'failed' : 'pending',
-                    retry_count: newRetryCount,
-                    last_attempt_time: new Date().toISOString(),
-                    last_error: errMsg
-                  });
+                  await recordRetryableFailure(singleItem, errMsg);
                 } else {
+                  await recordRetryableFailure(singleItem, 'HTTP ' + singleOutcome.httpStatus);
                   console.warn('[SyncEngine] Bulk sync single-item returned status:', singleOutcome.httpStatus);
                 }
               }
@@ -442,17 +461,14 @@
             } else {
               const singleItem = chunk[0];
               const errMsg = (outcome.errorData && outcome.errorData.error) || ('HTTP ' + outcome.httpStatus);
-              const newRetryCount = (singleItem.retry_count || 0) + 1;
-              await window.FieldTrackDB.updateSyncItem(singleItem.uuid, {
-                status: newRetryCount >= MAX_RETRIES ? 'failed' : 'pending',
-                retry_count: newRetryCount,
-                last_attempt_time: new Date().toISOString(),
-                last_error: errMsg
-              });
+              await recordRetryableFailure(singleItem, errMsg);
               continue;
             }
           }
 
+          for (const item of chunk) {
+            await recordRetryableFailure(item, 'HTTP ' + outcome.httpStatus);
+          }
           console.warn('[SyncEngine] Bulk sync endpoint returned status:', outcome.httpStatus);
           break;
         }

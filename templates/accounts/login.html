@@ -89,6 +89,12 @@
   <script>
     document.addEventListener('DOMContentLoaded', () => {
       if (window.lucide) lucide.createIcons();
+      if (document.cookie.includes('ft_clear_staff_cache=1')) {
+        document.cookie = 'ft_clear_staff_cache=; Max-Age=0; path=/; SameSite=Lax';
+        if (typeof window.clearStaffPageCache === 'function') {
+          window.clearStaffPageCache();
+        }
+      }
       // Generate / store persistent device UUID in IndexedDB / localStorage
       let deviceId = localStorage.getItem('ft_device_id');
       if (!deviceId) {

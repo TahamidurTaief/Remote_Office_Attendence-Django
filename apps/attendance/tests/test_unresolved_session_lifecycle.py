@@ -1,6 +1,8 @@
 import decimal
 import importlib
 import io
+import json
+import uuid
 from contextlib import redirect_stdout
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
@@ -9,11 +11,14 @@ from zoneinfo import ZoneInfo
 from django.apps import apps as django_apps
 from django.contrib.auth import get_user_model
 from django.db import IntegrityError, connection, transaction
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 
 from apps.attendance.models import Attendance, AttendancePolicy, ForgotCheckoutRequest
-from apps.attendance.schedule_utils import get_current_active_session_info
+from apps.attendance.schedule_utils import (
+    get_current_active_session_info,
+    is_session_open_for_event,
+)
 from apps.attendance.transaction_service import (
     AttendanceTransactionError,
     AttendanceTransactionService,
@@ -187,6 +192,194 @@ class UnresolvedSessionAndNightShiftTests(TestCase):
             self.assertTrue(forgot_resp.json()["success"])
             self.assertEqual(ForgotCheckoutRequest.objects.filter(attendance_id=y_id).count(), 1)
 
+            # 5. While pending_manager, get_current_active_session_info clears blocking unresolved & UI shows pending message without button
+            info_pending = get_current_active_session_info(self.emp, now=today_now, policy=self.policy)
+            self.assertIsNone(info_pending["unresolved_session"])
+            self.assertEqual(info_pending["unresolved_past_count"], 0)
+            self.assertEqual(info_pending["pending_forgot_checkout_session"].id, y_id)
+
+            status_pending = self.client.get(reverse("attendance:status") + "?format=json")
+            self.assertEqual(status_pending.status_code, 200)
+            self.assertEqual(status_pending.json()["unresolved_past_sessions_count"], 0)
+
+            for url_name in ("staff:check_in", "staff:home", "staff:attendance_card"):
+                page = self.client.get(reverse(url_name))
+                self.assertEqual(page.status_code, 200, msg=url_name)
+                self.assertContains(page, "Forgot-checkout request pending approval")
+                self.assertNotContains(page, "Submit forgot checkout")
+
+            # 6. With pending_manager request, today's check-in succeeds and subsequent checkout closes today's session
+            with patch("apps.attendance.transaction_service.notify_admins"):
+                resp_ci_ok = self.client.post(
+                    reverse("attendance:check_in"),
+                    data={"latitude": "23.8103", "longitude": "90.4125", "accuracy": "20"},
+                )
+                self.assertEqual(resp_ci_ok.status_code, 200)
+                t_id = resp_ci_ok.json()["session_id"]
+                self.assertNotEqual(t_id, y_id)
+
+                resp_co_ok = self.client.post(
+                    reverse("attendance:check_out"),
+                    data={"latitude": "23.8103", "longitude": "90.4125", "accuracy": "20"},
+                )
+                self.assertEqual(resp_co_ok.status_code, 200)
+                self.assertEqual(resp_co_ok.json()["session_id"], t_id)
+                self.assertIsNone(Attendance.objects.get(pk=y_id).check_out_time)
+
+    def test_pending_hr_allows_checkin_while_rejected_or_other_unrequested_blocks(self):
+        """pending_hr allows check-in & renders pending alert; rejected or second unrequested session still blocks 409."""
+        d1 = datetime(2026, 12, 17, 9, 0, 0, tzinfo=BD_TZ)
+        d2 = datetime(2026, 12, 18, 9, 0, 0, tzinfo=BD_TZ)
+        d3 = datetime(2026, 12, 19, 9, 15, 0, tzinfo=BD_TZ)
+
+        s1 = Attendance.objects.create(
+            employee=self.emp,
+            date=d1.date(),
+            check_in_time=d1,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        req = ForgotCheckoutRequest.objects.create(
+            attendance=s1,
+            reason="Forgot",
+            check_out_time=datetime(2026, 12, 17, 18, 0, 0, tzinfo=BD_TZ),
+            status="pending_hr",
+        )
+
+        # pending_hr allows check-in on d3 (and UI shows pending approval)
+        self.client.force_login(self.user)
+        with patch("django.utils.timezone.now", return_value=d3), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            info = get_current_active_session_info(self.emp, now=d3, policy=self.policy)
+            self.assertIsNone(info["unresolved_session"])
+            self.assertEqual(info["unresolved_past_count"], 0)
+            self.assertEqual(info["pending_forgot_checkout_session"].id, s1.id)
+
+            page = self.client.get(reverse("staff:check_in"))
+            self.assertContains(page, "Forgot-checkout request pending approval")
+            self.assertNotContains(page, "Submit forgot checkout")
+
+            # Add second unresolved session s2 with no request -> s2 blocks check-in (409)
+            s2 = Attendance.objects.create(
+                employee=self.emp,
+                date=d2.date(),
+                check_in_time=d2,
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
+            info_two = get_current_active_session_info(self.emp, now=d3, policy=self.policy)
+            self.assertEqual(info_two["unresolved_session"].id, s2.id)
+            self.assertEqual(info_two["unresolved_past_count"], 1)
+
+            with self.assertRaises(AttendanceTransactionError) as cm_s2:
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                    validate_photo=False,
+                )
+            self.assertEqual(cm_s2.exception.status_code, 409)
+            self.assertEqual(cm_s2.exception.payload.get("unresolved_session_id"), s2.id)
+
+            # Remove s2 and reject s1's request -> s1 blocks again with 409
+            s2.delete()
+            req.status = "rejected"
+            req.save(update_fields=["status"])
+
+            info_rej = get_current_active_session_info(self.emp, now=d3, policy=self.policy)
+            self.assertEqual(info_rej["unresolved_session"].id, s1.id)
+            self.assertEqual(info_rej["unresolved_past_count"], 1)
+            self.assertIsNone(info_rej["pending_forgot_checkout_session"])
+
+            with self.assertRaises(AttendanceTransactionError) as cm_rej:
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                    validate_photo=False,
+                )
+            self.assertEqual(cm_rej.exception.status_code, 409)
+            self.assertEqual(cm_rej.exception.payload.get("unresolved_session_id"), s1.id)
+
+    def test_bulk_sync_unresolved_previous_session_is_non_permanent_then_syncs_when_pending(self):
+        """bulk_sync returns 409 UNRESOLVED_PREVIOUS_SESSION as permanent=false, and succeeds once pending request exists."""
+        yesterday_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        today_ci = datetime(2026, 12, 19, 9, 10, 0, tzinfo=BD_TZ)
+        today_co = datetime(2026, 12, 19, 17, 30, 0, tzinfo=BD_TZ)
+
+        prev = Attendance.objects.create(
+            employee=self.emp,
+            date=yesterday_in.date(),
+            check_in_time=yesterday_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+
+        ci_uuid = str(uuid.uuid4())
+        co_uuid = str(uuid.uuid4())
+        batch = {
+            "items": [
+                {
+                    "uuid": ci_uuid,
+                    "action": "check_in",
+                    "payload": {
+                        "latitude": 23.8103,
+                        "longitude": 90.4125,
+                        "accuracy": 20,
+                        "client_event_time": today_ci.isoformat(),
+                    },
+                },
+                {
+                    "uuid": co_uuid,
+                    "action": "check_out",
+                    "depends_on_sync_uuid": ci_uuid,
+                    "payload": {
+                        "latitude": 23.8103,
+                        "longitude": 90.4125,
+                        "accuracy": 20,
+                        "client_event_time": today_co.isoformat(),
+                        "depends_on_sync_uuid": ci_uuid,
+                    },
+                },
+            ]
+        }
+
+        self.client.force_login(self.user)
+        with patch("django.utils.timezone.now", return_value=today_co), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            r_blocked = self.client.post(
+                reverse("attendance:bulk_sync"),
+                data=json.dumps(batch),
+                content_type="application/json",
+            )
+            self.assertEqual(r_blocked.status_code, 200)
+            res_map = {r["uuid"]: r for r in r_blocked.json()["results"]}
+            self.assertEqual(res_map[ci_uuid]["status"], "failed")
+            self.assertFalse(res_map[ci_uuid]["permanent"])
+            self.assertEqual(res_map[ci_uuid]["code"], "UNRESOLVED_PREVIOUS_SESSION")
+            self.assertEqual(res_map[ci_uuid]["unresolved_session_id"], prev.id)
+            self.assertEqual(res_map[co_uuid]["status"], "failed")
+            self.assertTrue(res_map[co_uuid]["blocked"])
+            self.assertFalse(res_map[co_uuid]["permanent"])
+
+            # Submit forgot-checkout request -> queued batch now syncs cleanly
+            ForgotCheckoutRequest.objects.create(
+                attendance=prev,
+                reason="Missed punch",
+                check_out_time=datetime(2026, 12, 18, 18, 0, 0, tzinfo=BD_TZ),
+                status="pending_manager",
+            )
+            r_ok = self.client.post(
+                reverse("attendance:bulk_sync"),
+                data=json.dumps(batch),
+                content_type="application/json",
+            )
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertEqual(r_ok.json()["synced"], 2)
+
     def test_night_shift_2200_to_0600_checkout_at_0200_without_lifecycle_flag(self):
         """Night shift 22:00-06:00 keeps active session after midnight and allows checkout at 02:00 on all branches."""
         ci_time = datetime(2026, 12, 18, 22, 5, 0, tzinfo=BD_TZ)
@@ -233,6 +426,86 @@ class UnresolvedSessionAndNightShiftTests(TestCase):
             self.assertTrue(co_resp.json()["success"])
             att = Attendance.objects.get(pk=ci["session_id"])
             self.assertEqual(att.check_out_time, at_0200)
+
+    def test_missed_checkout_day_shift_then_early_0830_arrival_next_day(self):
+        """Non-overnight 09:00-18:00 closes at shift_end+6h (00:00); 08:30 next-day arrival sees 409 unresolved, while overnight keeps next-shift-start."""
+        day1_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        before_cutoff = datetime(2026, 12, 18, 23, 59, 59, tzinfo=BD_TZ)
+        at_cutoff = datetime(2026, 12, 19, 0, 0, 0, tzinfo=BD_TZ)
+        next_0830 = datetime(2026, 12, 19, 8, 30, 0, tzinfo=BD_TZ)
+
+        with patch("django.utils.timezone.now", return_value=day1_in), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            ci = AttendanceTransactionService.check_in(
+                self.user,
+                {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                validate_photo=False,
+            )
+            att = Attendance.objects.get(pk=ci["session_id"])
+
+        # Within shift_end + 6h -> open; at/after 00:00 -> closed (including 08:30 AM early arrival)
+        self.assertTrue(is_session_open_for_event(att, before_cutoff, employee=self.emp))
+        self.assertFalse(is_session_open_for_event(att, at_cutoff, employee=self.emp))
+        self.assertFalse(is_session_open_for_event(att, next_0830, employee=self.emp))
+
+        # Custom setting override shrinks window to shift_end + 2h (20:00)
+        with override_settings(ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS=2):
+            self.assertTrue(
+                is_session_open_for_event(att, datetime(2026, 12, 18, 19, 59, 59, tzinfo=BD_TZ), employee=self.emp)
+            )
+            self.assertFalse(
+                is_session_open_for_event(att, datetime(2026, 12, 18, 20, 0, 0, tzinfo=BD_TZ), employee=self.emp)
+            )
+
+        with patch("django.utils.timezone.now", return_value=next_0830):
+            info = get_current_active_session_info(self.emp, now=next_0830, policy=self.policy)
+            self.assertIsNone(info["active_session"])
+            self.assertEqual(info["unresolved_session"].id, att.id)
+            self.assertEqual(info["unresolved_past_count"], 1)
+
+            with self.assertRaises(AttendanceTransactionError) as cm:
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                    validate_photo=False,
+                )
+            self.assertEqual(cm.exception.status_code, 409)
+            self.assertEqual(cm.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
+            self.assertEqual(cm.exception.payload.get("unresolved_session_id"), att.id)
+
+        # Also verify snapshot-backed session (shift_lifecycle_enforced=True) still cuts off at 00:00 before 08:30
+        snap_att = Attendance.objects.create(
+            employee=self.emp,
+            date=day1_in.date(),
+            check_in_time=day1_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+            shift_date=day1_in.date(),
+            shift_start_time=time(9, 0),
+            shift_end_time=time(18, 0),
+            checkout_deadline_at=datetime(2026, 12, 19, 9, 0, 0, tzinfo=BD_TZ),
+        )
+        self.assertTrue(is_session_open_for_event(snap_att, before_cutoff, employee=self.emp))
+        self.assertFalse(is_session_open_for_event(snap_att, next_0830, employee=self.emp))
+
+        # Overnight 22:00-06:00 keeps current logic (still open at 15:00, >6h after 06:00)
+        night_att = Attendance.objects.create(
+            employee=self.night_emp,
+            date=day1_in.date(),
+            check_in_time=datetime(2026, 12, 18, 22, 5, 0, tzinfo=BD_TZ),
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        self.assertTrue(
+            is_session_open_for_event(
+                night_att,
+                datetime(2026, 12, 19, 15, 0, 0, tzinfo=BD_TZ),
+                employee=self.night_emp,
+            )
+        )
 
     def test_normal_day_checkin_duplicate_and_checkout(self):
         """Normal day shift 09:00-18:00 blocks same-day duplicate check-in (400) and allows checkout at 17:30."""
@@ -302,8 +575,8 @@ class UnresolvedSessionAndNightShiftTests(TestCase):
             self.assertEqual(cm_409.exception.status_code, 409)
             self.assertEqual(cm_409.exception.payload.get("unresolved_session_id"), ci["session_id"])
 
-    def test_partial_unique_constraint_and_migration_duplicate_guard(self):
-        """Partial UniqueConstraint rejects duplicate open check-in rows; migration logs & skips when duplicates exist."""
+    def test_multiple_open_checkins_allowed_when_pending_forgot_checkout_exists(self):
+        """New open check-in row can be created while previous open session awaits forgot-checkout approval."""
         d1 = datetime(2026, 12, 18, 9, 0, 0, tzinfo=BD_TZ)
         a1 = Attendance.objects.create(
             employee=self.emp,
@@ -313,16 +586,24 @@ class UnresolvedSessionAndNightShiftTests(TestCase):
             type="office",
             status="on_time",
         )
-        with self.assertRaises(IntegrityError), transaction.atomic():
-            Attendance.objects.create(
-                employee=self.emp,
-                date=d1.date() + timedelta(days=1),
-                check_in_time=d1 + timedelta(days=1),
-                attendance_type="check_in",
-                type="office",
-                status="on_time",
+        ForgotCheckoutRequest.objects.create(
+            attendance=a1,
+            reason="Forgot",
+            check_out_time=datetime(2026, 12, 18, 18, 0, 0, tzinfo=BD_TZ),
+            status="pending_manager",
+        )
+        d2 = datetime(2026, 12, 19, 9, 5, 0, tzinfo=BD_TZ)
+        with patch("django.utils.timezone.now", return_value=d2), patch(
+            "apps.attendance.transaction_service.notify_admins"
+        ):
+            res = AttendanceTransactionService.check_in(
+                self.user,
+                {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                validate_photo=False,
             )
-        a1.delete()
+            self.assertTrue(res["success"])
+            self.assertNotEqual(res["session_id"], a1.id)
+        Attendance.objects.filter(pk__in=[a1.id, res["session_id"]]).delete()
 
 
 class MigrationDuplicateGuardTests(TransactionTestCase):
@@ -378,4 +659,6 @@ class MigrationDuplicateGuardTests(TransactionTestCase):
             with connection.schema_editor() as editor:
                 mig.apply_constraint_if_no_duplicates(django_apps, editor)
         finally:
+            with connection.schema_editor() as editor:
+                mig.remove_constraint_if_exists(django_apps, editor)
             a1.delete()

@@ -10,7 +10,7 @@
 
 <input type="hidden" id="tracking-interval" value="{{ tracking_interval|default:0 }}">
 
-<c-unresolved-session-alert :session="unresolved_session" extra_class="mb-4" />
+<c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" extra_class="mb-4" />
 <c-forgot-checkout-sheet />
 
 {% if active_session %}

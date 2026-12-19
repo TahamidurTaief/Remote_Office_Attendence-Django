@@ -117,7 +117,7 @@ class ShiftLifecycleEnforcementTests(TestCase):
             )
 
         att = Attendance.objects.get(pk=ci["session_id"])
-        expected_deadline = datetime(2026, 11, 26, 9, 0, 0, tzinfo=BD_TZ)
+        expected_deadline = datetime(2026, 11, 26, 0, 0, 0, tzinfo=BD_TZ)
         self.assertEqual(att.shift_date, ci_now.date())
         self.assertEqual(att.shift_start_time, time(9, 0))
         self.assertEqual(att.shift_end_time, time(18, 0))
@@ -129,7 +129,7 @@ class ShiftLifecycleEnforcementTests(TestCase):
         self.schedule.office_end_time = time(20, 0)
         self.schedule.save()
 
-        at_old_deadline = datetime(2026, 11, 26, 9, 0, 0, tzinfo=BD_TZ)
+        at_old_deadline = datetime(2026, 11, 26, 0, 0, 0, tzinfo=BD_TZ)
         with patch("django.utils.timezone.now", return_value=at_old_deadline), patch(
             "django.utils.timezone.localtime", return_value=at_old_deadline
         ):

@@ -1062,7 +1062,15 @@ def calculate_employee_day(
         has_auto_closed_checkout = any(res['is_auto_closed'] for res in session_resolutions)
 
         has_open_office = any(eff_co is None for eff_co in effective_checkouts)
-        is_missing_checkout = bool(has_open_office and target_date < today)
+        ref_now = timezone.localtime()
+        has_expired_open_office = False
+        if has_open_office and ref_now.date() == today:
+            from apps.attendance.schedule_utils import is_session_open_for_event
+            has_expired_open_office = any(
+                eff_co is None and not is_session_open_for_event(s, ref_now, employee=employee, local_today=today)
+                for s, eff_co in zip(check_in_sessions, effective_checkouts)
+            )
+        is_missing_checkout = bool(has_open_office and (target_date < today or has_expired_open_office))
         has_leave_conflict = bool(is_on_leave)
         has_corrected_checkout = any(res['provenance'] == 'corrected' for res in session_resolutions)
         has_genuine_checkout = any(res['provenance'] == 'genuine' for res in session_resolutions)

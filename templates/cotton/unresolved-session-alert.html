@@ -1,16 +1,29 @@
-<c-vars session="" extra_class="" />
-{% if session %}
+<c-vars session="" pending_session="" is_pending="" rejected_reason="" extra_class="" />
+{% with display_session=session|default:pending_session %}
+{% if display_session %}
 <c-alert variant="warning" extra_class="{{ extra_class }}">
   <p class="font-bold text-xs text-amber-900 dark:text-amber-100">
-    You didn't check out on {{ session.date|date:"d M Y" }}
+    You didn't check out on {{ display_session.date|date:"d M Y" }}
   </p>
+  {% if is_pending or not session and pending_session or display_session.has_pending_forgot_checkout %}
+  <p class="text-xs font-medium text-amber-800 dark:text-amber-200 pt-1">
+    Forgot-checkout request pending approval
+  </p>
+  {% else %}
+  {% if rejected_reason %}
+  <p class="text-xs font-medium text-rose-700 dark:text-rose-300 pt-1">
+    Request rejected: {{ rejected_reason }}
+  </p>
+  {% endif %}
   <div class="pt-1">
     <c-button type="button"
               variant="primary"
               size="sm"
               icon="clock"
               label="Submit forgot checkout"
-              attrs="onclick=&quot;openForgotCheckoutModal('{{ session.id }}')&quot;"></c-button>
+              attrs="onclick=&quot;openForgotCheckoutModal('{{ display_session.id }}')&quot;"></c-button>
   </div>
+  {% endif %}
 </c-alert>
 {% endif %}
+{% endwith %}

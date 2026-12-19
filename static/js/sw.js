@@ -5,6 +5,7 @@
  */
 
 const CACHE_NAME = 'fieldtrack-static-v8';
+const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
 
 const STATIC_ASSETS = [
@@ -39,16 +40,30 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  const keepCaches = new Set([CACHE_NAME, STAFF_SHELL_CACHE]);
   event.waitUntil(
     caches.keys().then((keys) => {
       return Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => !keepCaches.has(key))
           .map((key) => caches.delete(key))
       );
     })
   );
   self.clients.claim();
+});
+
+self.addEventListener('message', (event) => {
+  const data = event && event.data;
+  if (!data || data.type !== 'CLEAR_STAFF_CACHE') return;
+  event.waitUntil(
+    Promise.all([
+      caches.delete(STAFF_SHELL_CACHE),
+      caches.open(CACHE_NAME).then((cache) => Promise.all(
+        OFFLINE_SHELL_PAGES.map((path) => cache.delete(path, { ignoreSearch: true }))
+      ))
+    ]).catch(() => {})
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -79,30 +94,52 @@ self.addEventListener('fetch', (event) => {
   if (OFFLINE_SHELL_PAGES.includes(url.pathname)) {
     event.respondWith(
       fetch(event.request)
-        .then((networkResponse) => {
-          if (
+        .then(async (networkResponse) => {
+          const authHeader = networkResponse && networkResponse.headers && typeof networkResponse.headers.get === 'function'
+            ? networkResponse.headers.get('X-FT-Authenticated')
+            : null;
+          const isLoginUrl = Boolean(networkResponse && networkResponse.url && networkResponse.url.includes('/login'));
+          let hasLoggedInUser = Boolean(
             networkResponse &&
             networkResponse.status === 200 &&
             networkResponse.type === 'basic' &&
-            !networkResponse.redirected
-          ) {
+            !networkResponse.redirected &&
+            !isLoginUrl &&
+            (authHeader === null || authHeader === '1')
+          );
+          if (hasLoggedInUser && authHeader === null && typeof networkResponse.clone === 'function') {
+            try {
+              const bodyText = await networkResponse.clone().text();
+              if (
+                !bodyText.includes('name="ft-authenticated" content="1"') ||
+                bodyText.includes('id="loginForm"')
+              ) {
+                hasLoggedInUser = false;
+              }
+            } catch (e) {
+              hasLoggedInUser = false;
+            }
+          }
+          if (hasLoggedInUser) {
             const responseToCache = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
+            caches.open(STAFF_SHELL_CACHE).then((cache) => {
               cache.put(event.request, responseToCache).catch(() => {});
             });
           }
           return networkResponse;
         })
         .catch(() => {
-          return caches.match(event.request).then((cachedResponse) => {
-            if (cachedResponse) {
-              return cachedResponse;
-            }
-            return caches.match(url.pathname).then((pathFallback) => {
-              return pathFallback || new Response('Offline - cached page unavailable.', {
-                status: 503,
-                statusText: 'Service Unavailable',
-                headers: { 'Content-Type': 'text/plain' }
+          return caches.open(STAFF_SHELL_CACHE).then((staffCache) => {
+            return staffCache.match(event.request).then((cachedResponse) => {
+              if (cachedResponse) {
+                return cachedResponse;
+              }
+              return staffCache.match(url.pathname).then((pathFallback) => {
+                return pathFallback || new Response('Offline - cached page unavailable.', {
+                  status: 503,
+                  statusText: 'Service Unavailable',
+                  headers: { 'Content-Type': 'text/plain' }
+                });
               });
             });
           });

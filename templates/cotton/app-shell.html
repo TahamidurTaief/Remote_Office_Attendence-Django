@@ -33,6 +33,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <title>{{ page_title|default:"FieldTrack" }}</title>
   <meta name="csrf-token" content="{{ csrf_token }}">
+  <meta name="ft-authenticated" content="{% if request.user.is_authenticated %}1{% else %}0{% endif %}">
 
   <link rel="manifest" href="/manifest.json">
   <meta name="theme-color" content="#1877F2">
@@ -335,7 +336,26 @@
           !t.getAttribute('download') && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const href = t.href;
         e.preventDefault();
+        if (href.includes('/logout/') && typeof window.clearStaffPageCache === 'function') {
+          Promise.race([window.clearStaffPageCache(), new Promise(r => setTimeout(r, 250))]).finally(() => {
+            window.location.href = href;
+          });
+          return;
+        }
         setTimeout(() => { window.location.href = href; }, 80);
+      }
+    }, true);
+
+    document.addEventListener('submit', e => {
+      const form = e.target;
+      if (!form || form.tagName !== 'FORM') return;
+      const action = form.getAttribute('action') || '';
+      if (action.includes('/logout/') && !form.dataset.ftCacheCleared && typeof window.clearStaffPageCache === 'function') {
+        e.preventDefault();
+        form.dataset.ftCacheCleared = '1';
+        Promise.race([window.clearStaffPageCache(), new Promise(r => setTimeout(r, 250))]).finally(() => {
+          form.submit();
+        });
       }
     }, true);
 
