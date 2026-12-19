@@ -43,9 +43,9 @@ def recalculate_session(attendance):
     - status (holiday_attendance on holidays; late/on_time on first session of day, on_time on subsequent)
     """
     from apps.attendance.schedule_utils import (
+        apply_daily_overtime_shares,
         calculate_attendance_status,
         calculate_early_checkout,
-        calculate_overtime,
         get_branch_schedule,
         is_employee_holiday,
     )
@@ -57,24 +57,29 @@ def recalculate_session(attendance):
         diff_hours = max(0.0, diff_seconds / 3600.0)
         attendance.total_hours = decimal.Decimal(str(round(diff_hours, 2))).quantize(decimal.Decimal('0.01'))
 
-        overtime_minutes = calculate_overtime(
-            attendance.check_out_time, schedule, attendance.employee, attendance.date
-        )
         attendance.is_early_checkout = calculate_early_checkout(
             attendance.check_out_time, schedule, attendance.date
         )
-        if overtime_minutes > 0:
-            attendance.overtime_minutes = overtime_minutes
-            if attendance.ot_status not in ('approved', 'rejected'):
-                attendance.ot_status = 'pending'
-        else:
-            attendance.overtime_minutes = 0
-            attendance.ot_status = 'none'
+        apply_daily_overtime_shares(
+            attendance.employee,
+            attendance.date,
+            schedule=schedule,
+            target_session=attendance,
+            save_siblings=True,
+        )
     else:
         attendance.total_hours = None
         attendance.is_early_checkout = False
         attendance.overtime_minutes = 0
         attendance.ot_status = 'none'
+        if attendance.employee_id and attendance.date:
+            apply_daily_overtime_shares(
+                attendance.employee,
+                attendance.date,
+                schedule=schedule,
+                target_session=attendance,
+                save_siblings=True,
+            )
 
     if getattr(attendance, 'attendance_type', 'check_in') == 'check_in' and attendance.check_in_time:
         if is_employee_holiday(attendance.employee, attendance.date):

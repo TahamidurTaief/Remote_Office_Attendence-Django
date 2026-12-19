@@ -452,6 +452,45 @@ from django.db.models.signals import post_save
 from django.dispatch import receiver
 from apps.workflow.models import WorkflowInstance
 
+def _sync_attendance_ot_status(ot_req):
+    """Keep Attendance.ot_status synced with authoritative OvertimeRequest status."""
+    status_map = {
+        'approved': 'approved',
+        'rejected': 'rejected',
+        'pending': 'pending',
+        'manager_approved': 'pending',
+        'pending_manager': 'pending',
+        'pending_hr': 'pending',
+        'returned': 'pending',
+        'cancelled': 'none',
+    }
+    target_ot_status = status_map.get(ot_req.status)
+    if not target_ot_status:
+        return
+
+    base_qs = Attendance.objects.filter(
+        employee=ot_req.employee,
+        date=ot_req.date,
+        attendance_type='check_in',
+        is_expired=False,
+    )
+    if target_ot_status in ('approved', 'rejected'):
+        ot_filter = models.Q(overtime_minutes__gt=0) | models.Q(ot_status__in=('pending', 'approved', 'rejected'))
+        if ot_req.attendance_id:
+            ot_filter = ot_filter | models.Q(pk=ot_req.attendance_id)
+        qs = base_qs.filter(ot_filter)
+        if not qs.exists():
+            qs = base_qs
+        qs.exclude(ot_status=target_ot_status).update(ot_status=target_ot_status)
+    elif target_ot_status == 'pending':
+        ot_filter = models.Q(overtime_minutes__gt=0) | models.Q(ot_status__in=('pending', 'approved', 'rejected'))
+        if ot_req.attendance_id:
+            ot_filter = ot_filter | models.Q(pk=ot_req.attendance_id)
+        base_qs.filter(ot_filter).exclude(ot_status='pending').update(ot_status='pending')
+    else:
+        base_qs.filter(ot_status__in=('pending', 'approved', 'rejected')).update(ot_status='none')
+
+
 @receiver(post_save, sender=OvertimeRequest)
 def create_overtime_workflow_instance(sender, instance, created, **kwargs):
     if created:
@@ -467,6 +506,7 @@ def create_overtime_workflow_instance(sender, instance, created, **kwargs):
                     initiated_by=user
                 )
                 wf_instance.start_workflow()
+    _sync_attendance_ot_status(instance)
 
 
 @receiver(post_save, sender=WorkflowInstance)
@@ -481,6 +521,8 @@ def sync_overtime_request_status(sender, instance, **kwargs):
                     ot_req.reviewed_by = last_action.actor
                     ot_req.reviewed_at = last_action.timestamp
                 ot_req.save()
+            elif ot_req.status in ('approved', 'rejected'):
+                _sync_attendance_ot_status(ot_req)
         except OvertimeRequest.DoesNotExist:
             pass
 

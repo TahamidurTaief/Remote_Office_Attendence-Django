@@ -4,6 +4,7 @@ from django.utils import timezone
 
 from apps.employees.models import EmployeeProfile
 from apps.attendance.models import Attendance, OvertimeRequest
+from apps.attendance.schedule_utils import calculate_daily_overtime
 
 
 class Command(BaseCommand):
@@ -49,14 +50,8 @@ class Command(BaseCommand):
         dry_run = options.get('dry_run', False)
 
         for emp in eligible_employees:
-            attendances = Attendance.objects.filter(
-                employee=emp,
-                date=target_date,
-                overtime_minutes__gt=0
-            ).order_by('-overtime_minutes')
-
-            attendance = attendances.first()
-            if not attendance:
+            total_ot_minutes = calculate_daily_overtime(emp, target_date)
+            if total_ot_minutes <= 0:
                 skipped_no_ot += 1
                 continue
 
@@ -65,7 +60,14 @@ class Command(BaseCommand):
                 self.stdout.write(f'OvertimeRequest already exists for {emp.full_name} on {target_date}. Skipping.')
                 continue
 
-            total_ot_minutes = sum(a.overtime_minutes for a in attendances)
+            attendance = Attendance.objects.filter(
+                employee=emp,
+                date=target_date,
+                attendance_type='check_in',
+                is_expired=False,
+                check_in_time__isnull=False,
+                check_out_time__isnull=False,
+            ).order_by('-overtime_minutes', '-check_out_time').first()
 
             if not dry_run:
                 OvertimeRequest.objects.create(

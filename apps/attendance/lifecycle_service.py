@@ -339,59 +339,6 @@ class AttendanceLifecycleService:
         raise AttendanceLifecycleError('Invalid action.', 400)
 
     @staticmethod
-    def process_overtime(user, pk, action):
-        from apps.attendance.views import check_approval_permissions
-        attendance = get_object_or_404(Attendance, pk=pk)
-
-        is_manager, is_hr = check_approval_permissions(user, attendance.employee)
-        if not is_manager and not is_hr:
-            raise AttendanceLifecycleError('You do not have permission to approve/reject overtime.', 403)
-        if not user.is_superuser and attendance.employee.user_id == user.id:
-            raise AttendanceLifecycleError('You cannot approve or reject your own overtime request.', 403)
-
-        if attendance.ot_status != 'pending':
-            raise AttendanceLifecycleError('Overtime is not in pending status.', 400)
-
-        with transaction.atomic():
-            if action == 'approve':
-                attendance.ot_status = 'approved'
-                attendance.save()
-
-                AttendanceAuditLog.objects.create(
-                    attendance=attendance,
-                    action='ot_approve',
-                    old_check_in_time=attendance.check_in_time,
-                    old_check_out_time=attendance.check_out_time,
-                    old_status=attendance.status,
-                    new_check_in_time=attendance.check_in_time,
-                    new_check_out_time=attendance.check_out_time,
-                    new_status=attendance.status,
-                    reason='Overtime approved by manager',
-                    changed_by=user
-                )
-                return {'success': True, 'message': 'Overtime approved.', 'status': 'approved'}
-
-            elif action == 'reject':
-                attendance.ot_status = 'rejected'
-                attendance.save()
-
-                AttendanceAuditLog.objects.create(
-                    attendance=attendance,
-                    action='ot_reject',
-                    old_check_in_time=attendance.check_in_time,
-                    old_check_out_time=attendance.check_out_time,
-                    old_status=attendance.status,
-                    new_check_in_time=attendance.check_in_time,
-                    new_check_out_time=attendance.check_out_time,
-                    new_status=attendance.status,
-                    reason='Overtime rejected by manager',
-                    changed_by=user
-                )
-                return {'success': True, 'message': 'Overtime rejected.', 'status': 'rejected'}
-
-        raise AttendanceLifecycleError('Invalid action.', 400)
-
-    @staticmethod
     def save_location(user, post_data):
         sync_uuid = post_data.get('sync_uuid')
         if sync_uuid:

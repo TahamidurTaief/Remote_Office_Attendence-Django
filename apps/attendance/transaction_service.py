@@ -951,17 +951,16 @@ class AttendanceTransactionService:
             attendance.check_out_time = event_time
             attendance.total_hours = round(decimal.Decimal(str(diff_hours)), 2)
 
-            from .schedule_utils import get_branch_schedule, calculate_overtime, calculate_early_checkout
+            from .schedule_utils import get_branch_schedule, apply_daily_overtime_shares, calculate_early_checkout
             schedule = get_branch_schedule(emp_locked)
-            overtime_minutes = calculate_overtime(event_time, schedule, emp_locked, attendance.date)
             attendance.is_early_checkout = calculate_early_checkout(event_time, schedule, attendance.date)
-
-            if overtime_minutes > 0:
-                attendance.overtime_minutes = overtime_minutes
-                attendance.ot_status = 'pending'
-            else:
-                attendance.overtime_minutes = 0
-                attendance.ot_status = 'none'
+            apply_daily_overtime_shares(
+                emp_locked,
+                attendance.date,
+                schedule=schedule,
+                target_session=attendance,
+                save_siblings=True,
+            )
 
             if client_time:
                 attendance.client_event_time = client_time

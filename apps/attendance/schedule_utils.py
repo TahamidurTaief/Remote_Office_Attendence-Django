@@ -432,6 +432,127 @@ def calculate_overtime(check_out_time, schedule, employee, session_date=None):
         return int(diff.total_seconds() / 60)
     return 0
 
+
+def calculate_daily_overtime_shares(employee, date, schedule=None, override_session=None):
+    """
+    Merge all closed non-expired check_in sessions of (employee, date) and count
+    only minutes after (shift end + overtime_after_minutes), once.
+    Returns (total_minutes, {id(session): share_minutes}, ordered_sessions).
+    """
+    from apps.attendance.models import Attendance
+
+    if not employee or not date or not getattr(employee, 'overtime_enabled', False):
+        return 0, {}, []
+
+    resolved_schedule = schedule or get_branch_schedule(employee)
+    if not resolved_schedule:
+        return 0, {}, []
+
+    qs = Attendance.objects.filter(
+        employee=employee,
+        date=date,
+        attendance_type='check_in',
+        is_expired=False,
+        check_in_time__isnull=False,
+        check_out_time__isnull=False,
+    )
+    if override_session is not None and getattr(override_session, 'pk', None):
+        qs = qs.exclude(pk=override_session.pk)
+
+    sessions = [s for s in qs if s.check_out_time > s.check_in_time]
+    if (
+        override_session is not None
+        and getattr(override_session, 'attendance_type', 'check_in') == 'check_in'
+        and not getattr(override_session, 'is_expired', False)
+        and override_session.date == date
+        and override_session.check_in_time
+        and override_session.check_out_time
+        and override_session.check_out_time > override_session.check_in_time
+    ):
+        sessions.append(override_session)
+
+    if not sessions:
+        return 0, {}, []
+
+    sessions.sort(key=lambda s: (s.check_in_time, s.check_out_time, s.pk or 0))
+
+    end_date = date
+    if resolved_schedule.office_end_time < resolved_schedule.office_start_time:
+        end_date = date + timedelta(days=1)
+
+    end_dt = datetime.combine(end_date, resolved_schedule.office_end_time)
+    if timezone.is_aware(sessions[0].check_in_time):
+        end_dt = timezone.make_aware(end_dt, timezone.get_current_timezone())
+
+    overtime_starts = end_dt + timedelta(
+        minutes=int(getattr(resolved_schedule, 'overtime_after_minutes', 0) or 0)
+    )
+
+    cursor = overtime_starts
+    cum_ot_seconds = 0.0
+    prev_cum_minutes = 0
+    shares = {}
+    for s in sessions:
+        eff_start = max(s.check_in_time, cursor)
+        if s.check_out_time > eff_start:
+            cum_ot_seconds += (s.check_out_time - eff_start).total_seconds()
+            cursor = s.check_out_time
+        cum_minutes = int(cum_ot_seconds // 60)
+        shares[id(s)] = cum_minutes - prev_cum_minutes
+        prev_cum_minutes = cum_minutes
+
+    return prev_cum_minutes, shares, sessions
+
+
+def calculate_daily_overtime(employee, date, schedule=None):
+    """
+    Merge all closed check_in sessions of (employee, date) into non-overlapping intervals
+    and return total minutes worked after (shift end + overtime_after_minutes).
+    """
+    total_minutes, _, _ = calculate_daily_overtime_shares(employee, date, schedule=schedule)
+    return total_minutes
+
+
+def apply_daily_overtime_shares(employee, date, schedule=None, target_session=None, save_siblings=True):
+    """
+    Allocate the merged daily overtime across closed sessions on (employee, date)
+    so per-session overtime_minutes sum to calculate_daily_overtime(employee, date).
+    """
+    from apps.attendance.models import OvertimeRequest
+
+    _, shares, sessions = calculate_daily_overtime_shares(
+        employee, date, schedule=schedule, override_session=target_session
+    )
+    req_status = (
+        OvertimeRequest.objects.filter(employee=employee, date=date)
+        .values_list('status', flat=True)
+        .first()
+    )
+
+    def _assign(session_obj, share_mins):
+        if share_mins > 0:
+            session_obj.overtime_minutes = share_mins
+            if req_status in ('approved', 'rejected'):
+                session_obj.ot_status = req_status
+            elif session_obj.ot_status not in ('approved', 'rejected'):
+                session_obj.ot_status = 'pending'
+        else:
+            session_obj.overtime_minutes = 0
+            session_obj.ot_status = 'none'
+
+    if target_session is not None:
+        _assign(target_session, shares.get(id(target_session), 0))
+
+    if save_siblings:
+        for s in sessions:
+            if s is target_session or not s.pk:
+                continue
+            prev_mins = s.overtime_minutes
+            prev_status = s.ot_status
+            _assign(s, shares.get(id(s), 0))
+            if s.overtime_minutes != prev_mins or s.ot_status != prev_status:
+                s.save(update_fields=['overtime_minutes', 'ot_status'])
+
 def calculate_early_checkout(check_out_time, schedule, session_date=None):
     """Returns True if employee left early"""
     if not schedule:
