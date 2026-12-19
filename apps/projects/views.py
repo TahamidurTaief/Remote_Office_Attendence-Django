@@ -1391,305 +1391,33 @@ class ProjectConfirmSignOffView(AdminRequiredMixin, View):
 class ProjectExportPDFView(AdminRequiredMixin, View):
     required_permission = 'projects.export'
     action_type = 'export'
+
     def get(self, request, project_id):
         from django.http import HttpResponse
         from django.utils import timezone
-        from reportlab.lib.pagesizes import A4
-        from xml.sax.saxutils import escape as xml_escape
-        from reportlab.lib import colors
-        from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
-        from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+        from apps.projects.services.project_pdf import build_project_pdf
 
         base_qs = Project.objects.select_related('branch', 'sign_off', 'project_type').prefetch_related(
+            'project_managers',
+            'site_engineers',
+            'project_members',
             Prefetch('tasks', queryset=ProjectTask.objects.select_related('responsible_person').order_by('order')),
             Prefetch('progress_logs', queryset=DailyProgressLog.objects.order_by('-date')),
             Prefetch('manpower_logs', queryset=ManpowerDeployment.objects.order_by('-date', 'trade')),
-            Prefetch('materials', queryset=ProjectMaterial.objects.order_by('material_name'))
+            Prefetch('materials', queryset=ProjectMaterial.objects.order_by('material_name')),
         )
         project = get_scoped_project_or_404(
             user=request.user,
             pk=project_id,
             codename='projects.export',
             action='export',
-            base_qs=base_qs
+            base_qs=base_qs,
         )
 
-        try:
-            sign_off = project.sign_off
-        except ProjectSignOff.DoesNotExist:
-            sign_off = ProjectSignOff(project=project)
-
-        response = HttpResponse(content_type='application/pdf')
+        pdf_bytes = build_project_pdf(project)
+        response = HttpResponse(pdf_bytes, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="work_plan_sheet_{project.id}_{timezone.localdate()}.pdf"'
-
-        def pdf_text(value):
-            return xml_escape(str(value if value is not None else "—"))
-
-        # Build Document
-        doc = SimpleDocTemplate(
-            response,
-            pagesize=A4,
-            rightMargin=30,
-            leftMargin=30,
-            topMargin=30,
-            bottomMargin=30,
-            pageCompression=0,
-        )
-
-        styles = getSampleStyleSheet()
-        elements = []
-
-        # Title/Header Styles
-        title_style = ParagraphStyle(
-            'TitleStyle',
-            parent=styles['Heading1'],
-            fontName='Helvetica-Bold',
-            fontSize=16,
-            leading=18,
-            textColor=colors.HexColor('#111827'),
-            alignment=1  # Center
-        )
-
-        section_style = ParagraphStyle(
-            'SectionStyle',
-            parent=styles['Heading2'],
-            fontName='Helvetica-Bold',
-            fontSize=12,
-            leading=14,
-            textColor=colors.HexColor('#1F2937'),
-            spaceBefore=12,
-            spaceAfter=6
-        )
-
-        body_style = ParagraphStyle(
-            'BodyStyle',
-            parent=styles['Normal'],
-            fontName='Helvetica',
-            fontSize=8,
-            leading=10,
-            textColor=colors.HexColor('#374151')
-        )
-
-        body_bold = ParagraphStyle(
-            'BodyBold',
-            parent=body_style,
-            fontName='Helvetica-Bold'
-        )
-
-        cell_style = ParagraphStyle(
-            'CellCenter',
-            parent=body_style,
-            alignment=1
-        )
-
-        cell_left = ParagraphStyle(
-            'CellLeft',
-            parent=body_style,
-            alignment=0
-        )
-
-        header_cell = ParagraphStyle(
-            'HeaderCenter',
-            parent=body_style,
-            fontName='Helvetica-Bold',
-            textColor=colors.HexColor('#374151'),
-            alignment=1
-        )
-
-        header_cell_left = ParagraphStyle(
-            'HeaderLeft',
-            parent=body_style,
-            fontName='Helvetica-Bold',
-            textColor=colors.HexColor('#374151'),
-            alignment=0
-        )
-
-        # 1. Main Title — #6: use project_type.name instead of hardcoded 'HVAC'
-        pdf_title = f"{project.project_type.name.upper()} PROJECT WORK PLAN SHEET"
-        elements.append(Paragraph(pdf_text(pdf_title), title_style))
-        elements.append(Paragraph(pdf_text(f"Generated: {timezone.localtime(timezone.now()).strftime('%d %b %Y, %I:%M %p')}"), cell_style))
-        elements.append(Spacer(1, 15))
-
-        # 2. Project Information Section
-        elements.append(Paragraph("Project Details", section_style))
-        info_data = [
-            [Paragraph("Project Name:", body_bold), Paragraph(pdf_text(project.name), body_style),
-             Paragraph("Client Name:", body_bold), Paragraph(pdf_text(project.client_name), body_style)],
-            [Paragraph("Location:", body_bold), Paragraph(pdf_text(project.location), body_style),
-             # #6: render '\u2014' when system_type is null/empty instead of blank
-             Paragraph("System Type:", body_bold), Paragraph(pdf_text(project.system_type or "\u2014"), body_style)],
-            [Paragraph("Start Date:", body_bold), Paragraph(pdf_text(str(project.start_date)), body_style),
-             Paragraph("Branch:", body_bold), Paragraph(pdf_text(project.branch.name if project.branch else "—"), body_style)]
-        ]
-        info_table = Table(info_data, colWidths=[90, 175, 90, 175])
-        info_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F9FAFB')),
-            ('PADDING', (0, 0), (-1, -1), 6),
-            ('ALIGN', (0, 0), (-1, -1), 'LEFT'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E5E7EB')),
-        ]))
-        elements.append(info_table)
-        elements.append(Spacer(1, 10))
-
-        # 3. Task Checklist Table
-        elements.append(Paragraph("Project Task Checklist", section_style))
-        task_headers = [
-            Paragraph("SN", header_cell),
-            Paragraph("Activity", header_cell_left),
-            Paragraph("Responsible", header_cell_left),
-            Paragraph("Start", header_cell),
-            Paragraph("Finish", header_cell),
-            Paragraph("Status", header_cell),
-            Paragraph("Remarks", header_cell_left),
-        ]
-        task_data = [task_headers]
-        from apps.projects.services.status import task_effective_status
-        for idx, task in enumerate(project.tasks.all(), 1):
-            task_data.append([
-                Paragraph(pdf_text(str(idx)), cell_style),
-                Paragraph(pdf_text(task.activity), cell_left),
-                Paragraph(pdf_text(task.responsible_person.full_name if task.responsible_person else "—"), cell_left),
-                Paragraph(pdf_text(str(task.planned_start) if task.planned_start else "—"), cell_style),
-                Paragraph(pdf_text(str(task.planned_finish) if task.planned_finish else "—"), cell_style),
-                Paragraph(pdf_text(task_effective_status(task)), cell_style),
-                Paragraph(pdf_text(task.remarks or "—"), cell_left),
-            ])
-        task_table = Table(task_data, colWidths=[25, 140, 95, 55, 55, 60, 100], repeatRows=1)
-        task_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
-            ('PADDING', (0, 0), (-1, -1), 5),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E5E7EB')),
-        ]))
-        elements.append(task_table)
-        elements.append(Spacer(1, 10))
-
-        # 4. Daily Progress Summary
-        elements.append(Paragraph("Daily Progress Logs", section_style))
-        prog_headers = [
-            Paragraph("Date", header_cell),
-            Paragraph("Supervisor", header_cell_left),
-            Paragraph("Manpower", header_cell),
-            Paragraph("Planned Work", header_cell_left),
-            Paragraph("Completed Work", header_cell_left),
-            Paragraph("Delay Reason", header_cell_left),
-        ]
-        prog_data = [prog_headers]
-        for log in project.progress_logs.all():
-            prog_data.append([
-                Paragraph(pdf_text(str(log.date)), cell_style),
-                Paragraph(pdf_text(log.supervisor_name), cell_left),
-                Paragraph(pdf_text(str(log.manpower_count or "—")), cell_style),
-                Paragraph(pdf_text(log.planned_work), cell_left),
-                Paragraph(pdf_text(log.completed_work), cell_left),
-                Paragraph(pdf_text(log.delay_reason or "—"), cell_left),
-            ])
-        prog_table = Table(prog_data, colWidths=[60, 85, 55, 120, 120, 90], repeatRows=1)
-        prog_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
-            ('PADDING', (0, 0), (-1, -1), 5),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E5E7EB')),
-        ]))
-        elements.append(prog_table)
-        elements.append(Spacer(1, 10))
-
-        # 5. Manpower Deployment
-        elements.append(Paragraph("Manpower Deployment Requirements", section_style))
-        man_headers = [
-            Paragraph("Date", header_cell),
-            Paragraph("Trade", header_cell_left),
-            Paragraph("Required Count", header_cell),
-            Paragraph("Present Count", header_cell),
-        ]
-        man_data = [man_headers]
-        for log in project.manpower_logs.all():
-            man_data.append([
-                Paragraph(pdf_text(str(log.date)), cell_style),
-                Paragraph(pdf_text(log.trade), cell_left),
-                Paragraph(pdf_text(str(log.required_count)), cell_style),
-                Paragraph(pdf_text(str(log.present_count if log.present_count is not None else "—")), cell_style),
-            ])
-        man_table = Table(man_data, colWidths=[70, 200, 130, 130], repeatRows=1)
-        man_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
-            ('PADDING', (0, 0), (-1, -1), 5),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E5E7EB')),
-        ]))
-        elements.append(man_table)
-        elements.append(Spacer(1, 10))
-
-        # 6. Material Tracking
-        elements.append(Paragraph("Material Tracking", section_style))
-        mat_headers = [
-            Paragraph("Material Name", header_cell_left),
-            Paragraph("Unit", header_cell),
-            Paragraph("Required Qty", header_cell),
-            Paragraph("Received Qty", header_cell),
-            Paragraph("Balance Qty", header_cell),
-            Paragraph("Remarks", header_cell_left),
-        ]
-        mat_data = [mat_headers]
-        for log in project.materials.all():
-            mat_data.append([
-                Paragraph(pdf_text(log.material_name), cell_left),
-                Paragraph(pdf_text(log.unit), cell_style),
-                Paragraph(pdf_text(str(log.required_qty)), cell_style),
-                Paragraph(pdf_text(str(log.received_qty)), cell_style),
-                Paragraph(pdf_text(str(log.balance)), cell_style),
-                Paragraph(pdf_text(log.remarks or "—"), cell_left),
-            ])
-        mat_table = Table(mat_data, colWidths=[150, 50, 80, 80, 80, 90], repeatRows=1)
-        mat_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
-            ('PADDING', (0, 0), (-1, -1), 5),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#E5E7EB')),
-        ]))
-        elements.append(mat_table)
-        elements.append(Spacer(1, 15))
-
-        # 7. Sign-off Block
-        elements.append(Paragraph("Project Work Plan Sign-off", section_style))
-
-        def get_sign_str(name, signed_at):
-            if signed_at:
-                return f"{pdf_text(name)}<br/>Signed: {timezone.localtime(signed_at).strftime('%d %b %Y, %I:%M %p')}"
-            return "Pending Sign-off"
-
-        sign_data = [
-            [
-                Paragraph("<b>Project Manager</b>", cell_style),
-                Paragraph("<b>Site Engineer</b>", cell_style),
-                Paragraph("<b>Consultant</b>", cell_style),
-                Paragraph("<b>Client Representative</b>", cell_style)
-            ],
-            [
-                Paragraph(get_sign_str(sign_off.project_manager_name, sign_off.project_manager_signed_at), cell_style),
-                Paragraph(get_sign_str(sign_off.site_engineer_name, sign_off.site_engineer_signed_at), cell_style),
-                Paragraph(get_sign_str(sign_off.consultant_name, sign_off.consultant_signed_at), cell_style),
-                Paragraph(get_sign_str(sign_off.client_representative_name, sign_off.client_representative_signed_at), cell_style)
-            ]
-        ]
-        sign_table = Table(sign_data, colWidths=[132, 132, 132, 132])
-        sign_table.setStyle(TableStyle([
-            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#F3F4F6')),
-            ('PADDING', (0, 0), (-1, -1), 8),
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#D1D5DB')),
-        ]))
-        elements.append(sign_table)
-
-        doc.build(elements)
         return response
-
 
 class ProjectMaterialIncrementView(AdminRequiredMixin, View):
     required_permission = 'projects.edit'
@@ -1814,6 +1542,22 @@ def _sanitize_csv_cell(value):
     return s
 
 
+class _CsvEchoBuffer:
+    def write(self, value):
+        return value
+
+
+def _stream_csv(rows_iter, filename):
+    from django.http import StreamingHttpResponse
+    writer = csv.writer(_CsvEchoBuffer())
+    response = StreamingHttpResponse(
+        (writer.writerow(row) for row in rows_iter),
+        content_type='text/csv',
+    )
+    response['Content-Disposition'] = f'attachment; filename="{filename}"'
+    return response
+
+
 class ExportProjectTasksCSVView(AdminRequiredMixin, View):
     required_permission = 'projects.export'
     action_type = 'export'
@@ -1824,6 +1568,8 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
         return self._generate_csv(request, pk)
 
     def _generate_csv(self, request, pk):
+        from apps.projects.services.status import task_effective_status
+
         project = get_scoped_project_or_404(
             user=request.user,
             pk=pk,
@@ -1843,27 +1589,34 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
         if task_ids:
             tasks = tasks.filter(pk__in=task_ids)
 
-        response = HttpResponse(content_type='text/csv')
         filename = f"project_{project.id}_selected_tasks.csv" if task_ids else f"project_{project.id}_tasks.csv"
-        response['Content-Disposition'] = f'attachment; filename="{filename}"'
 
-        writer = csv.writer(response)
-        writer.writerow(['Order', 'Activity', 'Responsible Person', 'Planned Start', 'Planned Finish', 'Duration (Days)', 'Status', 'Remarks'])
+        def _rows():
+            yield [
+                'Order', 'Activity', 'Responsible Person', 'Planned Start', 'Planned Finish',
+                'Actual Start', 'Actual Finish', 'Duration (Days)', 'Progress %',
+                'Status', 'Effective Status', 'Milestone', 'Remarks'
+            ]
+            for task in tasks.iterator(chunk_size=200):
+                resp_name = task.responsible_person.full_name if task.responsible_person else '-'
+                yield [
+                    task.order,
+                    _sanitize_csv_cell(task.activity),
+                    _sanitize_csv_cell(resp_name),
+                    task.planned_start or '-',
+                    task.planned_finish or '-',
+                    task.actual_start or '-',
+                    task.actual_finish or '-',
+                    task.duration_days if task.duration_days is not None else '-',
+                    f"{task.progress_percent}%",
+                    _sanitize_csv_cell(task.status),
+                    _sanitize_csv_cell(task_effective_status(task)),
+                    'Yes' if task.is_milestone else 'No',
+                    _sanitize_csv_cell(task.remarks or ''),
+                ]
 
-        for task in tasks:
-            resp_name = task.responsible_person.full_name if task.responsible_person else '-'
-            writer.writerow([
-                task.order,
-                _sanitize_csv_cell(task.activity),
-                _sanitize_csv_cell(resp_name),
-                task.planned_start or '-',
-                task.planned_finish or '-',
-                task.duration_days or '-',
-                _sanitize_csv_cell(task.status),
-                _sanitize_csv_cell(task.remarks or '')
-            ])
+        return _stream_csv(_rows(), filename)
 
-        return response
 
 class ExportProjectManpowerCSVView(AdminRequiredMixin, View):
     required_permission = 'projects.export'
@@ -1877,21 +1630,18 @@ class ExportProjectManpowerCSVView(AdminRequiredMixin, View):
         )
         logs = project.manpower_logs.all().order_by('-date', 'trade')
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="project_{project.id}_manpower.csv"'
+        def _rows():
+            yield ['Date', 'Trade', 'Required Count', 'Present Count']
+            for log in logs.iterator(chunk_size=200):
+                yield [
+                    log.date,
+                    _sanitize_csv_cell(log.trade),
+                    log.required_count if log.required_count is not None else '-',
+                    log.present_count if log.present_count is not None else '-',
+                ]
 
-        writer = csv.writer(response)
-        writer.writerow(['Date', 'Trade', 'Required Count', 'Present Count'])
+        return _stream_csv(_rows(), f"project_{project.id}_manpower.csv")
 
-        for log in logs:
-            writer.writerow([
-                log.date,
-                _sanitize_csv_cell(log.trade),
-                log.required_count,
-                log.present_count if log.present_count is not None else '-'
-            ])
-
-        return response
 
 class ExportProjectMaterialsCSVView(AdminRequiredMixin, View):
     required_permission = 'projects.export'
@@ -1905,23 +1655,19 @@ class ExportProjectMaterialsCSVView(AdminRequiredMixin, View):
         )
         materials = project.materials.all().order_by('material_name')
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="project_{project.id}_materials.csv"'
+        def _rows():
+            yield ['Material Name', 'Unit', 'Required Qty', 'Received Qty', 'Balance', 'Remarks']
+            for mat in materials.iterator(chunk_size=200):
+                yield [
+                    _sanitize_csv_cell(mat.material_name),
+                    _sanitize_csv_cell(mat.unit),
+                    mat.required_qty,
+                    mat.received_qty,
+                    mat.balance,
+                    _sanitize_csv_cell(mat.remarks or ''),
+                ]
 
-        writer = csv.writer(response)
-        writer.writerow(['Material Name', 'Unit', 'Required Qty', 'Received Qty', 'Balance', 'Remarks'])
-
-        for mat in materials:
-            writer.writerow([
-                _sanitize_csv_cell(mat.material_name),
-                _sanitize_csv_cell(mat.unit),
-                mat.required_qty,
-                mat.received_qty,
-                mat.balance,
-                _sanitize_csv_cell(mat.remarks or '')
-            ])
-
-        return response
+        return _stream_csv(_rows(), f"project_{project.id}_materials.csv")
 
 
 class ProjectTaskShiftSubsequentView(AdminRequiredMixin, View):

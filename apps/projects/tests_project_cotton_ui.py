@@ -418,7 +418,7 @@ class ProjectCottonUITests(TestCase):
         url = reverse("projects:export_tasks_csv", kwargs={"pk": self.project.pk})
         resp = self.client.get(f"{url}?task_ids=invalid,abc")
         self.assertEqual(resp.status_code, 200)
-        csv_text = resp.content.decode("utf-8")
+        csv_text = b"".join(resp.streaming_content).decode("utf-8")
         self.assertIn("'=CMD('calc')", csv_text)
         self.assertIn("'+SUM(A1:A2)", csv_text)
 
