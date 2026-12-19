@@ -42,6 +42,68 @@ FILE_INPUT = (
 
 CHECKBOX_INPUT = 'h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300 rounded'
 
+WEEKDAY_CHOICES = [
+    ('Saturday', 'Saturday'),
+    ('Sunday', 'Sunday'),
+    ('Monday', 'Monday'),
+    ('Tuesday', 'Tuesday'),
+    ('Wednesday', 'Wednesday'),
+    ('Thursday', 'Thursday'),
+    ('Friday', 'Friday'),
+]
+
+
+def _normalize_weekday_list(value):
+    from apps.attendance.schedule_utils import parse_weekly_holiday_policy
+    if not value:
+        return []
+    if isinstance(value, (list, tuple)):
+        joined = ','.join(str(v) for v in value if v is not None)
+    else:
+        joined = str(value)
+    return [d.title() for d in parse_weekly_holiday_policy(joined)]
+
+
+class WeekdayCheckboxSelectMultiple(forms.CheckboxSelectMultiple):
+    """Renders weekday checkboxes via Cotton weekday-checkbox-group and parses comma/list inputs."""
+
+    def format_value(self, value):
+        return _normalize_weekday_list(value)
+
+    def value_from_datadict(self, data, files, name):
+        if hasattr(data, 'getlist'):
+            return _normalize_weekday_list(data.getlist(name))
+        return _normalize_weekday_list(data.get(name))
+
+    def render(self, name, value, attrs=None, renderer=None):
+        from django.template.loader import render_to_string
+        normalized = ', '.join(_normalize_weekday_list(value))
+        widget_id = (attrs or {}).get('id', f'id_{name}')
+        return render_to_string(
+            'employees/widgets/weekday_checkbox_group.html',
+            {'name': name, 'id': widget_id, 'value': normalized},
+        )
+
+
+class WeeklyHolidayPolicyField(forms.MultipleChoiceField):
+    """Multi-day weekday field stored as a comma-separated string on Employee.weekly_holiday_policy."""
+
+    def __init__(self, *args, **kwargs):
+        kwargs.setdefault('choices', WEEKDAY_CHOICES)
+        kwargs.setdefault('required', False)
+        kwargs.setdefault('widget', WeekdayCheckboxSelectMultiple(choices=WEEKDAY_CHOICES))
+        super().__init__(*args, **kwargs)
+
+    def prepare_value(self, value):
+        return ', '.join(_normalize_weekday_list(value))
+
+    def to_python(self, value):
+        return _normalize_weekday_list(value)
+
+    def clean(self, value):
+        days = super().clean(value)
+        return ', '.join(days)
+
 User = get_user_model()
 
 import uuid
@@ -529,6 +591,7 @@ class EmployeeMasterForm(forms.ModelForm):
         label="Project Manager",
         help_text="Allow this employee to be assigned as Project Manager on projects."
     )
+    weekly_holiday_policy = WeeklyHolidayPolicyField(required=False)
 
     class Meta:
         model = Employee
@@ -561,7 +624,6 @@ class EmployeeMasterForm(forms.ModelForm):
             'reporting_manager': forms.Select(attrs={'class': SELECT_INPUT}),
             'employment_type': forms.Select(attrs={'class': SELECT_INPUT}),
             'shift': forms.TextInput(attrs={'class': TEXT_INPUT}),
-            'weekly_holiday_policy': forms.TextInput(attrs={'class': TEXT_INPUT}),
             'basic_salary': forms.NumberInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. 50000.00'}),
             'salary_structure': forms.TextInput(attrs={'class': TEXT_INPUT}),
             'bank_name': forms.Select(choices=BANGLADESH_BANK_CHOICES, attrs={'class': SELECT_INPUT}),
@@ -1022,25 +1084,7 @@ class WizardStep1Form(forms.ModelForm):
 
 
 class WizardStep2Form(forms.ModelForm):
-    WEEKLY_HOLIDAY_CHOICES = [
-        ('Friday, Saturday', 'Friday, Saturday'),
-        ('Friday', 'Friday'),
-        ('Saturday, Sunday', 'Saturday, Sunday'),
-        ('Sunday', 'Sunday'),
-        ('Saturday', 'Saturday'),
-        ('Thursday, Friday', 'Thursday, Friday'),
-        ('Monday', 'Monday'),
-        ('Tuesday', 'Tuesday'),
-        ('Wednesday', 'Wednesday'),
-        ('Thursday', 'Thursday'),
-    ]
-
-    weekly_holiday_policy = forms.ChoiceField(
-        choices=WEEKLY_HOLIDAY_CHOICES,
-        initial='Friday, Saturday',
-        required=False,
-        widget=forms.Select(attrs={'class': SELECT_INPUT}),
-    )
+    weekly_holiday_policy = WeeklyHolidayPolicyField(required=False, initial='')
 
     class Meta:
         model = Employee
@@ -1060,14 +1104,6 @@ class WizardStep2Form(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        current_holiday = self.initial.get('weekly_holiday_policy') or (
-            self.instance.weekly_holiday_policy if (self.instance and self.instance.pk) else ''
-        )
-        if current_holiday and all(val != current_holiday for val, _ in self.fields['weekly_holiday_policy'].choices):
-            self.fields['weekly_holiday_policy'].choices = [
-                (current_holiday, current_holiday),
-                *self.fields['weekly_holiday_policy'].choices,
-            ]
         if self.instance and self.instance.pk:
             self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
         if not self.initial.get('joined_date'):

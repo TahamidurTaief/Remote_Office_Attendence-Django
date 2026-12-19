@@ -504,7 +504,7 @@ class Employee(models.Model):
     employment_type = models.CharField(max_length=30, choices=EMPLOYMENT_TYPE_CHOICES, default='full_time', blank=True)
     joined_date = models.DateField(null=True, blank=True)
     shift = models.CharField(max_length=50, blank=True, default='Day Shift')
-    weekly_holiday_policy = models.CharField(max_length=100, blank=True, default='Friday, Saturday')
+    weekly_holiday_policy = models.CharField(max_length=100, blank=True, default='')
 
     # Payroll fields
     basic_salary = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)

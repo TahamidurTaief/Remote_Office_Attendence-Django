@@ -76,12 +76,15 @@
       </c-select>
     </div>
 
-    <div>
-      <c-select name="weekly_holiday_policy" id="id_weekly_holiday_policy" label="Weekly Holiday Policy" value="{{ form.weekly_holiday_policy.value|default:'' }}" error="{{ form.weekly_holiday_policy.errors.0 }}">
-        {% for val, label in form.weekly_holiday_policy.field.choices %}
-          <option value="{{ val }}" {% if form.weekly_holiday_policy.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </c-select>
+    <div class="md:col-span-2">
+      <c-weekday-checkbox-group
+        name="weekly_holiday_policy"
+        id="id_weekly_holiday_policy"
+        label="Weekly Holiday Policy"
+        :value="form.weekly_holiday_policy.value"
+        error="{{ form.weekly_holiday_policy.errors.0 }}"
+        help="Leave unchecked to follow branch or company working days."
+      />
     </div>
   </div>
 

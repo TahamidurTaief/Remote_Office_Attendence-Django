@@ -1,0 +1,27 @@
+{% comment %} c-weekday-checkbox-group component
+   Props:
+   - name: input name (default "weekly_holiday_policy")
+   - id: wrapper id
+   - label: field label
+   - value: comma-separated string or list of weekday names
+   - error: error message string
+   - help: optional help text
+   - extra_class: additional wrapper classes
+{% endcomment %}
+<c-vars name="weekly_holiday_policy" id="id_weekly_holiday_policy" label="Weekly Holiday Policy" value="" error="" help="" extra_class="" />
+<div class="space-y-1.5 {{ extra_class }}" {% if id %}id="{{ id }}"{% endif %}>
+  {% if label %}
+    <label class="block text-xs font-semibold text-gray-400 uppercase tracking-wider">{{ label }}</label>
+  {% endif %}
+  <div class="flex flex-wrap gap-2">
+    <c-checkbox name="{{ name }}" id="{{ id }}_saturday" value="Saturday" label="Saturday" checked="{% if 'Saturday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_sunday" value="Sunday" label="Sunday" checked="{% if 'Sunday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_monday" value="Monday" label="Monday" checked="{% if 'Monday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_tuesday" value="Tuesday" label="Tuesday" checked="{% if 'Tuesday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_wednesday" value="Wednesday" label="Wednesday" checked="{% if 'Wednesday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_thursday" value="Thursday" label="Thursday" checked="{% if 'Thursday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+    <c-checkbox name="{{ name }}" id="{{ id }}_friday" value="Friday" label="Friday" checked="{% if 'Friday' in value|default:'' %}true{% endif %}" extra_class="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-indigo-400" />
+  </div>
+  {% if help %}<p class="text-[11px] text-slate-400 dark:text-slate-500">{{ help }}</p>{% endif %}
+  {% if error %}<p class="ft-error-text mt-0.5">{{ error }}</p>{% endif %}
+</div>

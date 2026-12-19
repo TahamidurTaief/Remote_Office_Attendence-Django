@@ -1,8 +1,53 @@
+import logging
 import re
 from datetime import datetime, timedelta, time
 from django.utils import timezone
 from django.conf import settings
 from django.db.models import Q
+
+logger = logging.getLogger(__name__)
+
+_WEEKDAY_ALIASES = {
+    'mon': 'monday',
+    'monday': 'monday',
+    'tue': 'tuesday',
+    'tues': 'tuesday',
+    'tuesday': 'tuesday',
+    'wed': 'wednesday',
+    'wednesday': 'wednesday',
+    'thu': 'thursday',
+    'thur': 'thursday',
+    'thurs': 'thursday',
+    'thursday': 'thursday',
+    'fri': 'friday',
+    'friday': 'friday',
+    'sat': 'saturday',
+    'saturday': 'saturday',
+    'sun': 'sunday',
+    'sunday': 'sunday',
+}
+
+
+def parse_weekly_holiday_policy(raw_policy):
+    """
+    Parse comma-separated weekday names or abbreviations into canonical lowercase
+    weekday names (e.g. 'fri', 'Fri', 'friday' -> ['friday']).
+    Unknown tokens are ignored with a logged warning.
+    """
+    if not raw_policy:
+        return []
+    days = []
+    for token in str(raw_policy).split(','):
+        cleaned = token.strip().lower()
+        if not cleaned:
+            continue
+        canonical = _WEEKDAY_ALIASES.get(cleaned)
+        if canonical:
+            if canonical not in days:
+                days.append(canonical)
+        else:
+            logger.warning("Ignoring unknown weekday in weekly_holiday_policy: %r", token.strip())
+    return days
 
 def _local_time(value):
     """Return the wall-clock time() in the active/local timezone.
@@ -205,15 +250,14 @@ def resolve_employee_holiday(
     # 1. Explicit employee weekly holiday policy
     master_employee = getattr(employee, 'master_employee', None)
     raw_policy = getattr(master_employee, 'weekly_holiday_policy', None) if master_employee else None
-    employee_holidays = [d.strip().lower() for d in raw_policy.split(',') if d.strip()] if raw_policy else []
-    is_untouched_default = set(employee_holidays) == {'friday', 'saturday'}
+    employee_holidays = parse_weekly_holiday_policy(raw_policy)
 
     # 2. Configured branch schedule working_days
     has_branch_cfg = getattr(schedule, 'has_branch_working_days', None)
     if has_branch_cfg is None:
         has_branch_cfg = bool(schedule and getattr(schedule, 'working_days', None))
 
-    if employee_holidays and not (has_branch_cfg and is_untouched_default):
+    if employee_holidays:
         is_weekly_holiday = day_name in employee_holidays
     elif has_branch_cfg and getattr(schedule, 'working_days', None):
         branch_working = {w.lower() for w in schedule.working_days}
