@@ -995,6 +995,25 @@ class WizardStep1Form(forms.ModelForm):
 
 
 class WizardStep2Form(forms.ModelForm):
+    WEEKLY_HOLIDAY_CHOICES = [
+        ('Friday, Saturday', 'Friday, Saturday'),
+        ('Friday', 'Friday'),
+        ('Saturday, Sunday', 'Saturday, Sunday'),
+        ('Sunday', 'Sunday'),
+        ('Saturday', 'Saturday'),
+        ('Thursday, Friday', 'Thursday, Friday'),
+        ('Monday', 'Monday'),
+        ('Tuesday', 'Tuesday'),
+        ('Wednesday', 'Wednesday'),
+        ('Thursday', 'Thursday'),
+    ]
+
+    weekly_holiday_policy = forms.ChoiceField(
+        choices=WEEKLY_HOLIDAY_CHOICES,
+        required=False,
+        widget=forms.Select(attrs={'class': SELECT_INPUT}),
+    )
+
     class Meta:
         model = Employee
         fields = [
@@ -1009,11 +1028,18 @@ class WizardStep2Form(forms.ModelForm):
             'employment_type': forms.Select(attrs={'class': SELECT_INPUT}),
             'joined_date': forms.DateInput(attrs={'class': TEXT_INPUT, 'type': 'date'}),
             'shift': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. Day Shift (9 AM - 6 PM)'}),
-            'weekly_holiday_policy': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. Friday, Saturday'}),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        current_holiday = self.initial.get('weekly_holiday_policy') or (
+            self.instance.weekly_holiday_policy if (self.instance and self.instance.pk) else ''
+        )
+        if current_holiday and all(val != current_holiday for val, _ in self.fields['weekly_holiday_policy'].choices):
+            self.fields['weekly_holiday_policy'].choices = [
+                (current_holiday, current_holiday),
+                *self.fields['weekly_holiday_policy'].choices,
+            ]
         if self.instance and self.instance.pk:
             self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
         if not self.initial.get('joined_date'):
