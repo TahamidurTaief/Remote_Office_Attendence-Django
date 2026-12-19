@@ -1,4 +1,9 @@
+{% load static %}
 <c-app-shell page_title="Attendance | FieldTrack" shell_type="staff" active_href="{{ request.path }}">
+  <c-slot name="head">
+    <script defer src="{% static 'js/photo_prep.js' %}"></script>
+    <script defer src="{% static 'js/location_guard.js' %}?v=3.2"></script>
+  </c-slot>
 <div class="max-w-md mx-auto space-y-3 pb-16 select-none">
 
   {# ── 1. Header (Image 3) ───────────────────────────────────────────── #}
