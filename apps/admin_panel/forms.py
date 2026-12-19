@@ -117,15 +117,40 @@ class AdminAttendanceForm(forms.ModelForm):
         date = cleaned_data.get('date')
         check_in = cleaned_data.get('check_in_time')
         check_out = cleaned_data.get('check_out_time')
+        employee = cleaned_data.get('employee') or getattr(self.instance, 'employee', None)
 
         if date and check_in:
-            if check_in.date() != date:
-                combined = datetime.datetime.combine(date, check_in.time())
-                cleaned_data['check_in_time'] = timezone.make_aware(combined) if timezone.is_naive(combined) else combined
+            local_in = timezone.localtime(check_in) if timezone.is_aware(check_in) else check_in
+            if local_in.date() != date:
+                combined = datetime.datetime.combine(date, local_in.time())
+                check_in = timezone.make_aware(combined) if timezone.is_naive(combined) else combined
+                cleaned_data['check_in_time'] = check_in
 
         if date and check_out:
-            if check_out.date() != date:
-                combined = datetime.datetime.combine(date, check_out.time())
+            local_out = timezone.localtime(check_out) if timezone.is_aware(check_out) else check_out
+            local_in = (
+                (timezone.localtime(check_in) if timezone.is_aware(check_in) else check_in)
+                if check_in else None
+            )
+            next_day = date + datetime.timedelta(days=1)
+
+            allow_next_day = False
+            if local_out.date() == next_day and (local_in is None or local_out > local_in):
+                allow_next_day = True
+            elif local_in is not None and local_out.time() < local_in.time():
+                allow_next_day = True
+            elif local_in is not None and employee is not None:
+                from apps.attendance.schedule_utils import resolve_checkout_window
+                win = resolve_checkout_window(local_in, employee=employee)
+                if win['resolved'] and win['is_overnight']:
+                    candidate = datetime.datetime.combine(next_day, local_out.time())
+                    candidate_aware = timezone.make_aware(candidate) if timezone.is_naive(candidate) else candidate
+                    if candidate_aware <= win['checkout_deadline_at']:
+                        allow_next_day = True
+
+            target_date = next_day if allow_next_day else date
+            if local_out.date() != target_date or timezone.is_naive(check_out):
+                combined = datetime.datetime.combine(target_date, local_out.time())
                 cleaned_data['check_out_time'] = timezone.make_aware(combined) if timezone.is_naive(combined) else combined
 
         return cleaned_data
