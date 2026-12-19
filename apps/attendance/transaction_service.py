@@ -294,6 +294,24 @@ def _transcode_photo_to_webp(photo):
     return out.getvalue()
 
 
+def _save_prepared_webp(model_cls, field_name, prepared_photo_bytes, target_date):
+    """Save pre-transcoded WebP bytes to field storage and return (storage, saved_name)."""
+    from django.core.files.base import ContentFile
+    storage = model_cls._meta.get_field(field_name).storage
+    rel_path = f"attendance/photos/{target_date:%Y/%m/%d}/{uuid.uuid4().hex}.webp"
+    saved_name = storage.save(rel_path, ContentFile(prepared_photo_bytes))
+    return storage, saved_name
+
+
+def _cleanup_stored_photo(storage, saved_name):
+    """Best-effort delete of stored WebP file if the enclosing DB transaction rolls back."""
+    if saved_name and storage is not None:
+        try:
+            storage.delete(saved_name)
+        except Exception:
+            pass
+
+
 def _parse_positive_int_id(raw_value, error_message='Invalid attendance session target.'):
     """Parse strict positive integer IDs or digit strings; reject bools, floats, <= 0, and non-digits."""
     if isinstance(raw_value, bool):
@@ -648,10 +666,9 @@ class AttendanceTransactionService:
             photo_arg = photo
             photo_storage = None
             if prepared_photo_bytes is not None:
-                from django.core.files.base import ContentFile
-                photo_storage = Attendance._meta.get_field('photo').storage
-                rel_path = f"attendance/photos/{today:%Y/%m/%d}/{uuid.uuid4().hex}.webp"
-                saved_photo_name = photo_storage.save(rel_path, ContentFile(prepared_photo_bytes))
+                photo_storage, saved_photo_name = _save_prepared_webp(
+                    Attendance, 'photo', prepared_photo_bytes, today
+                )
                 photo_arg = saved_photo_name
 
             try:
@@ -728,11 +745,7 @@ class AttendanceTransactionService:
                     'address': address
                 }
             except Exception:
-                if saved_photo_name and photo_storage is not None:
-                    try:
-                        photo_storage.delete(saved_photo_name)
-                    except Exception:
-                        pass
+                _cleanup_stored_photo(photo_storage, saved_photo_name)
                 raise
 
     @staticmethod
@@ -742,8 +755,12 @@ class AttendanceTransactionService:
         employee = _validate_active_employee_actor(user)
 
         sync_uuid = _validate_sync_uuid(data.get('sync_uuid'))
+        prepared_photo_bytes = None
         if photo:
             validate_uploaded_photo(photo)
+            prepared_photo_bytes = _transcode_photo_to_webp(photo)
+
+        saved_photo_name = None
 
         raw_session_id = data.get('session_id')
         raw_attendance_id = data.get('attendance_id')
@@ -966,41 +983,53 @@ class AttendanceTransactionService:
                 attendance.client_event_time = client_time
                 attendance.synced_at = synced_at
 
-            attendance.save()
-
-            _safe_create_with_seq_retry(
-                AttendanceLocation,
-                attendance=attendance,
-                event='check_out',
-                latitude=float(lat),
-                longitude=float(lng),
-                address=address,
-                accuracy=float(accuracy) if accuracy is not None else None,
-                timestamp=event_time,
-                event_photo=photo,
-                sync_uuid=sync_uuid or uuid.uuid4(),
-                client_event_time=client_time,
-                synced_at=synced_at,
-            )
-
-            transaction.on_commit(lambda: _safe_notify_admins(emp_locked, 'check_out', location=address))
-
-            from apps.attendance.models import AttendanceActivityLog
-            try:
-                _safe_create_with_seq_retry(
-                    AttendanceActivityLog,
-                    employee=emp_locked,
-                    action='check_out',
-                    description=f"Checked Out at {timezone.localtime(event_time, BD_TZ).strftime('%I:%M %p')}"
+            photo_arg = photo
+            photo_storage = None
+            if prepared_photo_bytes is not None:
+                photo_storage, saved_photo_name = _save_prepared_webp(
+                    AttendanceLocation, 'event_photo', prepared_photo_bytes, today
                 )
-            except Exception:
-                pass
+                photo_arg = saved_photo_name
 
-            return {
-                'success': True,
-                'session_id': attendance.id,
-                'total_hours': float(attendance.total_hours)
-            }
+            try:
+                attendance.save()
+
+                _safe_create_with_seq_retry(
+                    AttendanceLocation,
+                    attendance=attendance,
+                    event='check_out',
+                    latitude=float(lat),
+                    longitude=float(lng),
+                    address=address,
+                    accuracy=float(accuracy) if accuracy is not None else None,
+                    timestamp=event_time,
+                    event_photo=photo_arg,
+                    sync_uuid=sync_uuid or uuid.uuid4(),
+                    client_event_time=client_time,
+                    synced_at=synced_at,
+                )
+
+                transaction.on_commit(lambda: _safe_notify_admins(emp_locked, 'check_out', location=address))
+
+                from apps.attendance.models import AttendanceActivityLog
+                try:
+                    _safe_create_with_seq_retry(
+                        AttendanceActivityLog,
+                        employee=emp_locked,
+                        action='check_out',
+                        description=f"Checked Out at {timezone.localtime(event_time, BD_TZ).strftime('%I:%M %p')}"
+                    )
+                except Exception:
+                    pass
+
+                return {
+                    'success': True,
+                    'session_id': attendance.id,
+                    'total_hours': float(attendance.total_hours)
+                }
+            except Exception:
+                _cleanup_stored_photo(photo_storage, saved_photo_name)
+                raise
 
     @staticmethod
     def field_visit(user, data, photo=None, validate_photo=True, allow_missing_accuracy=False, offline_queued=None):
@@ -1074,53 +1103,65 @@ class AttendanceTransactionService:
 
             project = _resolve_project(emp_locked, data.get('project') or data.get('project_id'), today)
 
-            attendance = _safe_create_with_seq_retry(
-                Attendance,
-                employee=emp_locked,
-                project=project,
-                date=today,
-                check_in_time=event_time,
-                type='field',
-                attendance_type='field_visit',
-                status='on_time',
-                visit_title=visit_title,
-                client_name=client_name,
-                site_address=site_address,
-                note=note,
-                photo=photo,
-                sync_uuid=sync_uuid or uuid.uuid4(),
-                client_event_time=client_time,
-                synced_at=synced_at,
-            )
-
-            _safe_create_with_seq_retry(
-                AttendanceLocation,
-                attendance=attendance,
-                event='check_in',
-                latitude=float(lat),
-                longitude=float(lng),
-                address=address,
-                accuracy=float(accuracy) if accuracy is not None else None,
-                timestamp=event_time,
-                sync_uuid=uuid.uuid4(),
-                client_event_time=client_time,
-                synced_at=synced_at
-            )
-
-            transaction.on_commit(lambda: _safe_notify_admins(emp_locked, 'field_visit', location=site_address or address))
-
-            from apps.attendance.models import AttendanceActivityLog
-            try:
-                _safe_create_with_seq_retry(
-                    AttendanceActivityLog,
-                    employee=emp_locked,
-                    action='field_visit',
-                    description=f"Field visit recorded: {visit_title or client_name or 'Visit'}"
+            photo_arg = photo
+            photo_storage = None
+            if prepared_photo_bytes is not None:
+                photo_storage, saved_photo_name = _save_prepared_webp(
+                    Attendance, 'photo', prepared_photo_bytes, today
                 )
-            except Exception:
-                pass
+                photo_arg = saved_photo_name
 
-            return {
-                'success': True,
-                'session_id': attendance.id
-            }
+            try:
+                attendance = _safe_create_with_seq_retry(
+                    Attendance,
+                    employee=emp_locked,
+                    project=project,
+                    date=today,
+                    check_in_time=event_time,
+                    type='field',
+                    attendance_type='field_visit',
+                    status='on_time',
+                    visit_title=visit_title,
+                    client_name=client_name,
+                    site_address=site_address,
+                    note=note,
+                    photo=photo_arg,
+                    sync_uuid=sync_uuid or uuid.uuid4(),
+                    client_event_time=client_time,
+                    synced_at=synced_at,
+                )
+
+                _safe_create_with_seq_retry(
+                    AttendanceLocation,
+                    attendance=attendance,
+                    event='check_in',
+                    latitude=float(lat),
+                    longitude=float(lng),
+                    address=address,
+                    accuracy=float(accuracy) if accuracy is not None else None,
+                    timestamp=event_time,
+                    sync_uuid=uuid.uuid4(),
+                    client_event_time=client_time,
+                    synced_at=synced_at
+                )
+
+                transaction.on_commit(lambda: _safe_notify_admins(emp_locked, 'field_visit', location=site_address or address))
+
+                from apps.attendance.models import AttendanceActivityLog
+                try:
+                    _safe_create_with_seq_retry(
+                        AttendanceActivityLog,
+                        employee=emp_locked,
+                        action='field_visit',
+                        description=f"Field visit recorded: {visit_title or client_name or 'Visit'}"
+                    )
+                except Exception:
+                    pass
+
+                return {
+                    'success': True,
+                    'session_id': attendance.id
+                }
+            except Exception:
+                _cleanup_stored_photo(photo_storage, saved_photo_name)
+                raise

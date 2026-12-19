@@ -287,3 +287,101 @@ class PhotoPipelineServerValidationTests(TestCase):
         with Image.open(att.photo.path) as saved_img:
             self.assertEqual(saved_img.format, 'WEBP')
             self.assertEqual(saved_img.size, (720, 1280))
+
+    def test_check_out_photo_transcoded_to_webp_max_1280_and_cleaned_on_rollback(self):
+        """check_out transcodes event_photo before transaction.atomic to <=1280px WEBP and cleans up on failure."""
+        from unittest.mock import patch
+        from apps.attendance.models import AttendanceLocation
+
+        ci_photo = make_test_image(800, 600, 'JPEG', color='blue')
+        AttendanceTransactionService.check_in(
+            self.user,
+            {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': str(uuid.uuid4())},
+            photo=ci_photo,
+            validate_photo=True,
+        )
+
+        before_count = self._count_saved_photos()
+        fail_photo = make_test_image(2000, 1000, 'JPEG', color='red')
+        fail_sync_uuid = str(uuid.uuid4())
+
+        def fail_on_loc(*args, **kwargs):
+            raise RuntimeError("simulated checkout DB failure")
+
+        with patch.object(AttendanceLocation.objects, 'create', side_effect=fail_on_loc):
+            with self.assertRaises(RuntimeError):
+                AttendanceTransactionService.check_out(
+                    self.user,
+                    {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': fail_sync_uuid},
+                    photo=fail_photo,
+                    validate_photo=True,
+                )
+
+        self.assertEqual(self._count_saved_photos(), before_count)
+        self.assertFalse(AttendanceLocation.objects.filter(sync_uuid=fail_sync_uuid).exists())
+
+        co_photo = make_test_image(2000, 1000, 'JPEG', color='green')
+        co_sync_uuid = str(uuid.uuid4())
+        res = AttendanceTransactionService.check_out(
+            self.user,
+            {'latitude': 23.8103, 'longitude': 90.4125, 'accuracy': 10, 'sync_uuid': co_sync_uuid},
+            photo=co_photo,
+            validate_photo=True,
+        )
+        self.assertTrue(res['success'])
+        loc = AttendanceLocation.objects.get(sync_uuid=co_sync_uuid)
+        self.assertTrue(loc.event_photo.name.endswith('.webp'))
+        with Image.open(loc.event_photo.path) as saved_img:
+            self.assertEqual(saved_img.format, 'WEBP')
+            self.assertLessEqual(max(saved_img.size), 1280)
+
+    def test_field_visit_photo_transcoded_to_webp_max_1280_and_cleaned_on_rollback(self):
+        """field_visit stores pre-transcoded <=1280px WEBP to storage and deletes file if DB transaction fails."""
+        from unittest.mock import patch
+        from apps.attendance.models import AttendanceLocation
+
+        before_count = self._count_saved_photos()
+        fail_photo = make_test_image(2400, 1200, 'PNG', color='purple')
+        fail_sync_uuid = str(uuid.uuid4())
+
+        def fail_on_loc(*args, **kwargs):
+            raise RuntimeError("simulated field_visit DB failure")
+
+        with patch.object(AttendanceLocation.objects, 'create', side_effect=fail_on_loc):
+            with self.assertRaises(RuntimeError):
+                AttendanceTransactionService.field_visit(
+                    self.user,
+                    {
+                        'latitude': 23.8103,
+                        'longitude': 90.4125,
+                        'accuracy': 10,
+                        'visit_title': 'Site A',
+                        'sync_uuid': fail_sync_uuid,
+                    },
+                    photo=fail_photo,
+                    validate_photo=True,
+                )
+
+        self.assertEqual(self._count_saved_photos(), before_count)
+        self.assertFalse(Attendance.objects.filter(sync_uuid=fail_sync_uuid).exists())
+
+        fv_photo = make_test_image(2400, 1200, 'PNG', color='yellow')
+        fv_sync_uuid = str(uuid.uuid4())
+        res = AttendanceTransactionService.field_visit(
+            self.user,
+            {
+                'latitude': 23.8103,
+                'longitude': 90.4125,
+                'accuracy': 10,
+                'visit_title': 'Site B',
+                'sync_uuid': fv_sync_uuid,
+            },
+            photo=fv_photo,
+            validate_photo=True,
+        )
+        self.assertTrue(res['success'])
+        att = Attendance.objects.get(sync_uuid=fv_sync_uuid)
+        self.assertTrue(att.photo.name.endswith('.webp'))
+        with Image.open(att.photo.path) as saved_img:
+            self.assertEqual(saved_img.format, 'WEBP')
+            self.assertLessEqual(max(saved_img.size), 1280)
