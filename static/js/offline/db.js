@@ -196,7 +196,10 @@
         };
 
         const req = store.add(record);
-        req.onsuccess = () => resolve(record);
+        req.onsuccess = () => {
+          window.dispatchEvent(new CustomEvent('sync-queue-updated'));
+          resolve(record);
+        };
         req.onerror = (e) => reject(e.target.error);
       });
     },
@@ -241,7 +244,10 @@
           }
           Object.assign(item, updates);
           const putReq = store.put(item);
-          putReq.onsuccess = () => resolve(item);
+          putReq.onsuccess = () => {
+            window.dispatchEvent(new CustomEvent('sync-queue-updated'));
+            resolve(item);
+          };
           putReq.onerror = (e) => reject(e.target.error);
         };
 
@@ -335,6 +341,7 @@
               store.delete(item.uuid);
             }
           });
+          window.dispatchEvent(new CustomEvent('sync-queue-updated'));
           resolve();
         };
 

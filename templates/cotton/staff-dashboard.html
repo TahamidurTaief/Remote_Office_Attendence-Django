@@ -275,13 +275,16 @@ Props:
   </div>
 
   {# ── 6. Sync Status Bar (Image 2) ──────────────────────────────────── #}
-  <div class="flex items-center justify-between pt-1 pb-2 text-xs">
-    <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
-      <i data-lucide="check-circle" class="w-4 h-4 stroke-[2.2]"></i>
-      <span>Synced just now</span>
+  <div class="flex items-center justify-between gap-2 pt-1 pb-2 text-xs">
+    <div class="flex items-center gap-2">
+      <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+        <i data-lucide="check-circle" class="w-4 h-4 stroke-[2.2]"></i>
+        <span>Synced just now</span>
+      </div>
+      <c-pending-sync-badge></c-pending-sync-badge>
     </div>
     <button type="button"
-            onclick="if(window.SyncEngine){ SyncEngine.syncAll(); } window.location.reload();"
+            onclick="if(window.SyncEngine){ window.SyncEngine.processQueue().then(() => window.location.reload()); } else { window.location.reload(); }"
             class="flex items-center gap-1 text-[#1877F2] font-semibold hover:underline cursor-pointer active:scale-95 transition-transform">
       <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[2.2]"></i>
       <span>Sync Now</span>

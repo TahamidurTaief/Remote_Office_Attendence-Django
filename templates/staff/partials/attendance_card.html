@@ -270,7 +270,14 @@
                     const clientEventTime = cardPunchEventTime;
                     const activeSessionId = {{ active_session.id }};
 
-                    if (!navigator.onLine) {
+                    async function queueCardCheckoutOffline(toastMessage) {
+                        if (typeof queueOfflineAction !== 'function') {
+                            window.showToast('Offline storage unavailable. Please try again.', 'error');
+                            btn.innerHTML = 'Check Out';
+                            btn.disabled = false;
+                            return;
+                        }
+
                         const enqueue = (photoBase64) => {
                             queueOfflineAction({
                                 action: 'check_out',
@@ -289,8 +296,8 @@
                                 if (window.LocationTracker) {
                                     window.LocationTracker.stopTracking();
                                 }
-                                alert('You are offline. Checked out successfully locally. Your attendance will sync automatically when your connection is restored.');
-                                location.reload();
+                                window.showToast(toastMessage || 'Offline check-out saved locally. Will sync when connection is restored.', 'info');
+                                setTimeout(() => { location.reload(); }, 1000);
                             }).catch(err => {
                                 window.showToast('Failed to save offline check-out: ' + err, 'error');
                                 btn.innerHTML = 'Check Out';
@@ -314,6 +321,10 @@
                         } else {
                             enqueue(null);
                         }
+                    }
+
+                    if (!navigator.onLine) {
+                        await queueCardCheckoutOffline();
                         return;
                     }
 
@@ -340,13 +351,22 @@
                         ? window.CSRFProvider.fetchWithCsrf.bind(window.CSRFProvider)
                         : fetch;
 
+                    const coAbortController = new AbortController();
+                    const coTimeoutId = setTimeout(() => coAbortController.abort(), 15000);
+                    let coResponseReceived = false;
+
                     fetchFn('/attendance/check-out/', {
                         method: 'POST',
                         credentials: 'same-origin',
                         headers: { 'X-CSRFToken': getCsrf() },
-                        body: fd
+                        body: fd,
+                        signal: coAbortController.signal
                     })
-                    .then(r => r.json())
+                    .then(r => {
+                        clearTimeout(coTimeoutId);
+                        coResponseReceived = true;
+                        return r.json();
+                    })
                     .then(res => {
                         if (res.success) {
                             if (window.LocationTracker) {
@@ -364,7 +384,12 @@
                             btn.disabled = false;
                         }
                     })
-                    .catch(function () {
+                    .catch(async function () {
+                        clearTimeout(coTimeoutId);
+                        if (!coResponseReceived && typeof queueOfflineAction === 'function') {
+                            await queueCardCheckoutOffline('Weak or lost connection. Check-out queued offline and will sync automatically.');
+                            return;
+                        }
                         window.showToast('Network error. Please try again.', 'error');
                         btn.innerHTML = 'Check Out';
                         btn.disabled = false;

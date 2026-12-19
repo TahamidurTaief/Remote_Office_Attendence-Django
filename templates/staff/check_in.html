@@ -965,31 +965,36 @@
     const clientEventTime = activePunchEventTime;
 
     // ── Offline punch handling ──────────────────────────────────────
-    if (!navigator.onLine) {
+    async function queueCheckInOffline(toastMessage) {
+      if (!window.queueOfflineAction) {
+        if (window.showToast) showToast('Offline storage unavailable. Please try again.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
+        return;
+      }
+
       const enqueue = (photoBase64) => {
-        if (window.queueOfflineAction) {
-          window.queueOfflineAction({
-            action: 'check_in',
-            latitude: lat,
-            longitude: lng,
-            accuracy: acc,
-            address: document.getElementById('id_address').value || 'Verified Branch Location',
-            type: document.getElementById('id_attendance_type').value || 'office',
-            sync_uuid: sync_uuid,
-            submission_mode: 'offline',
-            is_offline_queued: true,
-            client_event_time: clientEventTime,
-            location_captured_at: capturedAt,
-            photo: photoBase64 || null
-          }).then(() => {
-            if (window.showToast) showToast('Offline check-in saved locally. Will sync when back online.', 'info');
-            setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
-          }).catch(err => {
-            if (window.showToast) showToast('Failed to save offline check-in: ' + err, 'error');
-            btn.disabled = false;
-            btn.innerHTML = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
-          });
-        }
+        window.queueOfflineAction({
+          action: 'check_in',
+          latitude: lat,
+          longitude: lng,
+          accuracy: acc,
+          address: document.getElementById('id_address').value || 'Verified Branch Location',
+          type: document.getElementById('id_attendance_type').value || 'office',
+          sync_uuid: sync_uuid,
+          submission_mode: 'offline',
+          is_offline_queued: true,
+          client_event_time: clientEventTime,
+          location_captured_at: capturedAt,
+          photo: photoBase64 || null
+        }).then(() => {
+          if (window.showToast) showToast(toastMessage || 'Offline check-in saved locally. Will sync when back online.', 'info');
+          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+        }).catch(err => {
+          if (window.showToast) showToast('Failed to save offline check-in: ' + err, 'error');
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
+        });
       };
 
       if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
@@ -1009,6 +1014,10 @@
           enqueue(null);
         }
       }
+    }
+
+    if (!navigator.onLine) {
+      await queueCheckInOffline();
       return;
     }
 
@@ -1048,12 +1057,19 @@
       ? window.CSRFProvider.fetchWithCsrf.bind(window.CSRFProvider)
       : fetch;
 
+    const ciAbortController = new AbortController();
+    const ciTimeoutId = setTimeout(() => ciAbortController.abort(), 15000);
+    let ciResponseReceived = false;
+
     return fetchFn('/attendance/check-in/', {
       method: 'POST',
       body: formData,
-      credentials: 'same-origin'
+      credentials: 'same-origin',
+      signal: ciAbortController.signal
     })
     .then(async (res) => {
+      clearTimeout(ciTimeoutId);
+      ciResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
         setTimeout(() => { window.location.href = res.url; }, 1000);
@@ -1110,8 +1126,13 @@
         btn.innerHTML = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
       }
     })
-    .catch(err => {
+    .catch(async (err) => {
+      clearTimeout(ciTimeoutId);
       console.error(err);
+      if (!ciResponseReceived && window.queueOfflineAction) {
+        await queueCheckInOffline('Weak or lost connection. Check-in queued offline and will sync automatically.');
+        return;
+      }
       if (window.showToast) showToast('Check-in error occurred. Please try again.', 'error');
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
@@ -1159,37 +1180,42 @@
     const targetDependsOnSyncUuid = (!targetSessionId && pendingOfflineCheckInUuid) ? pendingOfflineCheckInUuid : null;
 
     // ── Offline check-out handling ─────────────────────────────────
-    if (!navigator.onLine) {
+    async function queueCheckOutOffline(toastMessage) {
+      if (!window.queueOfflineAction) {
+        if (window.showToast) showToast('Offline storage unavailable. Please try again.', 'error');
+        btn.disabled = false;
+        btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
+        return;
+      }
+
       const enqueue = (photoBase64) => {
-        if (window.queueOfflineAction) {
-          const offlinePayload = {
-            action: 'check_out',
-            latitude: lat,
-            longitude: lng,
-            accuracy: acc,
-            address: document.getElementById('id_address').value || 'Verified Branch Location',
-            sync_uuid: sync_uuid,
-            submission_mode: 'offline',
-            is_offline_queued: true,
-            client_event_time: clientEventTime,
-            location_captured_at: capturedAt,
-            photo: photoBase64 || null
-          };
-          if (targetSessionId !== null) {
-            offlinePayload.session_id = targetSessionId;
-          }
-          if (targetDependsOnSyncUuid) {
-            offlinePayload.depends_on_sync_uuid = targetDependsOnSyncUuid;
-          }
-          window.queueOfflineAction(offlinePayload).then(() => {
-            if (window.showToast) showToast('Offline check-out saved locally. Will sync when back online.', 'info');
-            setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
-          }).catch(err => {
-            if (window.showToast) showToast('Failed to save offline check-out: ' + err, 'error');
-            btn.disabled = false;
-            btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
-          });
+        const offlinePayload = {
+          action: 'check_out',
+          latitude: lat,
+          longitude: lng,
+          accuracy: acc,
+          address: document.getElementById('id_address').value || 'Verified Branch Location',
+          sync_uuid: sync_uuid,
+          submission_mode: 'offline',
+          is_offline_queued: true,
+          client_event_time: clientEventTime,
+          location_captured_at: capturedAt,
+          photo: photoBase64 || null
+        };
+        if (targetSessionId !== null) {
+          offlinePayload.session_id = targetSessionId;
         }
+        if (targetDependsOnSyncUuid) {
+          offlinePayload.depends_on_sync_uuid = targetDependsOnSyncUuid;
+        }
+        window.queueOfflineAction(offlinePayload).then(() => {
+          if (window.showToast) showToast(toastMessage || 'Offline check-out saved locally. Will sync when back online.', 'info');
+          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+        }).catch(err => {
+          if (window.showToast) showToast('Failed to save offline check-out: ' + err, 'error');
+          btn.disabled = false;
+          btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
+        });
       };
 
       if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
@@ -1209,13 +1235,23 @@
           enqueue(null);
         }
       }
+    }
+
+    if (!navigator.onLine) {
+      await queueCheckOutOffline();
       return;
     }
 
     // ── Online check-out ───────────────────────────────────────────
     if (targetSessionId === null && !targetDependsOnSyncUuid) {
       try {
-        const statusResp = await fetch('/attendance/status/?format=json', { credentials: 'same-origin' });
+        const statusAbort = new AbortController();
+        const statusTimeout = setTimeout(() => statusAbort.abort(), 5000);
+        const statusResp = await fetch('/attendance/status/?format=json', {
+          credentials: 'same-origin',
+          signal: statusAbort.signal
+        });
+        clearTimeout(statusTimeout);
         if (statusResp.ok) {
           const statusData = await statusResp.json();
           if (statusData && statusData.active_session_id) {
@@ -1265,12 +1301,19 @@
       ? window.CSRFProvider.fetchWithCsrf.bind(window.CSRFProvider)
       : fetch;
 
+    const coAbortController = new AbortController();
+    const coTimeoutId = setTimeout(() => coAbortController.abort(), 15000);
+    let coResponseReceived = false;
+
     return fetchFn('/attendance/check-out/', {
       method: 'POST',
       body: formData,
-      credentials: 'same-origin'
+      credentials: 'same-origin',
+      signal: coAbortController.signal
     })
     .then(async (res) => {
+      clearTimeout(coTimeoutId);
+      coResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
         setTimeout(() => { window.location.href = res.url; }, 1000);
@@ -1301,8 +1344,13 @@
         btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
       }
     })
-    .catch(err => {
+    .catch(async (err) => {
+      clearTimeout(coTimeoutId);
       console.error(err);
+      if (!coResponseReceived && window.queueOfflineAction) {
+        await queueCheckOutOffline('Weak or lost connection. Check-out queued offline and will sync automatically.');
+        return;
+      }
       if (window.showToast) showToast('Error during checkout. Please try again.', 'error');
       btn.disabled = false;
       btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';

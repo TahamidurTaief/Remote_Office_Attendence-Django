@@ -1,0 +1,36 @@
+{% comment %} c-pending-sync-badge component
+   Displays count of queued offline punches waiting in IndexedDB on staff home.
+{% endcomment %}
+<div id="pending-sync-badge" class="hidden inline-flex items-center" role="status" aria-live="polite">
+  <c-badge variant="warning" dot="true">
+    <span id="pending-sync-count">0</span>&nbsp;pending sync
+  </c-badge>
+</div>
+
+<script>
+  (function () {
+    async function refreshPendingSyncBadge() {
+      const badgeEl = document.getElementById('pending-sync-badge');
+      const countEl = document.getElementById('pending-sync-count');
+      if (!badgeEl || !countEl || !window.FieldTrackDB || typeof window.FieldTrackDB.getPendingSyncItems !== 'function') {
+        return;
+      }
+      try {
+        const items = await window.FieldTrackDB.getPendingSyncItems();
+        const pendingCount = (items || []).filter((item) => item.status !== 'synced').length;
+        if (pendingCount > 0) {
+          countEl.textContent = String(pendingCount);
+          badgeEl.classList.remove('hidden');
+        } else {
+          countEl.textContent = '0';
+          badgeEl.classList.add('hidden');
+        }
+      } catch (e) {}
+    }
+
+    document.addEventListener('DOMContentLoaded', refreshPendingSyncBadge);
+    window.addEventListener('sync-queue-updated', refreshPendingSyncBadge);
+    window.addEventListener('online', refreshPendingSyncBadge);
+    window.addEventListener('offline', refreshPendingSyncBadge);
+  })();
+</script>

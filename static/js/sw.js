@@ -4,7 +4,8 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v7';
+const CACHE_NAME = 'fieldtrack-static-v8';
+const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
 
 const STATIC_ASSETS = [
   '/static/css/dist/styles.css',
@@ -74,7 +75,43 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 1. NEVER cache business data, API calls, or sensitive documents/media
+  // 1a. Network-first page cache with offline fallback for staff shell pages
+  if (OFFLINE_SHELL_PAGES.includes(url.pathname)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (
+            networkResponse &&
+            networkResponse.status === 200 &&
+            networkResponse.type === 'basic' &&
+            !networkResponse.redirected
+          ) {
+            const responseToCache = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseToCache).catch(() => {});
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => {
+          return caches.match(event.request).then((cachedResponse) => {
+            if (cachedResponse) {
+              return cachedResponse;
+            }
+            return caches.match(url.pathname).then((pathFallback) => {
+              return pathFallback || new Response('Offline - cached page unavailable.', {
+                status: 503,
+                statusText: 'Service Unavailable',
+                headers: { 'Content-Type': 'text/plain' }
+              });
+            });
+          });
+        })
+    );
+    return;
+  }
+
+  // 1b. NEVER cache business data, API calls, or sensitive documents/media
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.startsWith('/attendance/') ||

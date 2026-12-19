@@ -22,6 +22,14 @@
   // Exponential backoff retry intervals in minutes: 1 -> 2 -> 5 -> 10 -> 20 -> 40
   const BACKOFF_MINUTES = [1, 2, 5, 10, 20, 40];
   const MAX_RETRIES = 6;
+  const SYNC_CHUNK_SIZE = 5;
+
+  function notifySyncAuthExpired(pendingCount) {
+    if (typeof window.showSyncAuthBanner === 'function') {
+      window.showSyncAuthBanner(pendingCount);
+    }
+    window.dispatchEvent(new CustomEvent('sync-auth-required', { detail: { count: pendingCount } }));
+  }
 
   let isSyncing = false;
   let syncTimer = null;
@@ -262,30 +270,52 @@
           return;
         }
 
-        console.log(`[SyncEngine] Processing ${readyItems.length} queued items...`);
+        console.log(`[SyncEngine] Processing ${readyItems.length} queued items in chunks of ${SYNC_CHUNK_SIZE}...`);
 
-        // Bulk sync upload call to POST /attendance/bulk-sync/
         const fetchFn = (window.CSRFProvider && typeof window.CSRFProvider.fetchWithCsrf === 'function')
           ? window.CSRFProvider.fetchWithCsrf.bind(window.CSRFProvider)
           : fetch;
 
-        const response = await fetchFn('/attendance/bulk-sync/', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': getCsrfToken()
-          },
-          body: JSON.stringify({ items: readyItems })
-        });
+        async function sendBatch(batchItems) {
+          const response = await fetchFn('/attendance/bulk-sync/', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRFToken': getCsrfToken()
+            },
+            body: JSON.stringify({ items: batchItems })
+          });
 
-        if (response.ok) {
-          const result = await response.json();
-          const itemResults = result.results || [];
+          const isLoginRedirect = Boolean(response.redirected && response.url && response.url.includes('/login'));
+          const contentType = (response.headers && typeof response.headers.get === 'function')
+            ? (response.headers.get('content-type') || '').toLowerCase()
+            : '';
+          const isNonJson = !contentType.includes('application/json');
+
+          if (isLoginRedirect || isNonJson) {
+            return { status: 'auth_expired' };
+          }
+
+          if (response.ok) {
+            const result = await response.json();
+            return { status: 'ok', result };
+          }
+
+          if (response.status === 413 || response.status === 400) {
+            const errorData = await response.json().catch(() => null);
+            return { status: 'batch_rejected', httpStatus: response.status, errorData };
+          }
+
+          return { status: 'http_error', httpStatus: response.status };
+        }
+
+        async function handleChunkItemsResult(chunkItems, result, remainingItems) {
+          const itemResults = (result && result.results) || [];
           const resolvedSessions = new Map();
           const syncedUuids = new Set();
 
-          for (const item of readyItems) {
+          for (const item of chunkItems) {
             const res = itemResults.find((r) => r.uuid === item.uuid);
             if (res && res.status === 'success') {
               syncedUuids.add(item.uuid);
@@ -334,7 +364,8 @@
 
           // Persist resolved server session_id onto any remaining dependent checkout items without overwriting explicit targets
           if (resolvedSessions.size > 0) {
-            for (const otherItem of pendingItems) {
+            const candidates = pendingItems.concat(remainingItems || []);
+            for (const otherItem of candidates) {
               if (otherItem.action === 'check_out' && !syncedUuids.has(otherItem.uuid) && otherItem.status !== 'synced') {
                 const existingPayload = otherItem.payload || {};
                 const hasExplicitTarget =
@@ -351,6 +382,7 @@
                   const updatedPayload = Object.assign({}, existingPayload, {
                     session_id: resolvedSessions.get(depUuid)
                   });
+                  otherItem.payload = updatedPayload;
                   await window.FieldTrackDB.updateSyncItem(otherItem.uuid, {
                     payload: updatedPayload
                   }).catch(() => {});
@@ -361,13 +393,80 @@
 
           // Clean up completed items
           await window.FieldTrackDB.removeCompletedSyncItems();
-        } else {
-          console.warn('[SyncEngine] Bulk sync endpoint returned status:', response.status);
+        }
+
+        let stoppedForAuth = false;
+        for (let i = 0; i < readyItems.length; i += SYNC_CHUNK_SIZE) {
+          const chunk = readyItems.slice(i, i + SYNC_CHUNK_SIZE);
+          const remainingAfterChunk = readyItems.slice(i + SYNC_CHUNK_SIZE);
+          const outcome = await sendBatch(chunk);
+
+          if (outcome.status === 'auth_expired') {
+            stoppedForAuth = true;
+            break;
+          }
+
+          if (outcome.status === 'ok') {
+            await handleChunkItemsResult(chunk, outcome.result, remainingAfterChunk);
+            continue;
+          }
+
+          if (outcome.status === 'batch_rejected') {
+            if (chunk.length > 1) {
+              // Retry HTTP 413/400 batch failure with chunk size 1
+              for (let j = 0; j < chunk.length; j++) {
+                const singleItem = chunk[j];
+                const remainingAfterSingle = chunk.slice(j + 1).concat(remainingAfterChunk);
+                const singleOutcome = await sendBatch([singleItem]);
+                if (singleOutcome.status === 'auth_expired') {
+                  stoppedForAuth = true;
+                  break;
+                }
+                if (singleOutcome.status === 'ok') {
+                  await handleChunkItemsResult([singleItem], singleOutcome.result, remainingAfterSingle);
+                } else if (singleOutcome.status === 'batch_rejected') {
+                  const errMsg = (singleOutcome.errorData && singleOutcome.errorData.error) || ('HTTP ' + singleOutcome.httpStatus);
+                  const newRetryCount = (singleItem.retry_count || 0) + 1;
+                  await window.FieldTrackDB.updateSyncItem(singleItem.uuid, {
+                    status: newRetryCount >= MAX_RETRIES ? 'failed' : 'pending',
+                    retry_count: newRetryCount,
+                    last_attempt_time: new Date().toISOString(),
+                    last_error: errMsg
+                  });
+                } else {
+                  console.warn('[SyncEngine] Bulk sync single-item returned status:', singleOutcome.httpStatus);
+                }
+              }
+              if (stoppedForAuth) break;
+              continue;
+            } else {
+              const singleItem = chunk[0];
+              const errMsg = (outcome.errorData && outcome.errorData.error) || ('HTTP ' + outcome.httpStatus);
+              const newRetryCount = (singleItem.retry_count || 0) + 1;
+              await window.FieldTrackDB.updateSyncItem(singleItem.uuid, {
+                status: newRetryCount >= MAX_RETRIES ? 'failed' : 'pending',
+                retry_count: newRetryCount,
+                last_attempt_time: new Date().toISOString(),
+                last_error: errMsg
+              });
+              continue;
+            }
+          }
+
+          console.warn('[SyncEngine] Bulk sync endpoint returned status:', outcome.httpStatus);
+          break;
+        }
+
+        if (stoppedForAuth) {
+          const remainingPending = await window.FieldTrackDB.getPendingSyncItems();
+          const pendingCount = (remainingPending || []).filter((item) => item.status !== 'synced').length;
+          notifySyncAuthExpired(pendingCount);
         }
       } catch (err) {
         console.error('[SyncEngine] Queue sync error:', err);
       } finally {
         isSyncing = false;
+        window.dispatchEvent(new CustomEvent('sync-queue-updated'));
       }
     },
 

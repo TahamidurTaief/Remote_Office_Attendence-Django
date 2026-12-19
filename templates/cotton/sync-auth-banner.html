@@ -1,0 +1,33 @@
+{% comment %} c-sync-auth-banner component
+   Banner displayed globally when background offline queue sync hits an expired session (/login redirect or non-JSON).
+{% endcomment %}
+<div id="sync-auth-banner" class="hidden mb-4" role="alert" aria-live="assertive">
+  <c-alert variant="warning" title="Session Expired">
+    <div class="flex items-center justify-between gap-3 flex-wrap">
+      <span id="sync-auth-banner-msg">Please log in again to sync 0 pending punches</span>
+      <a href="/login/" class="ft-btn ft-btn-primary ft-btn-sm whitespace-nowrap">Log in</a>
+    </div>
+  </c-alert>
+</div>
+
+<script>
+  (function () {
+    window.showSyncAuthBanner = function (pendingCount) {
+      const banner = document.getElementById('sync-auth-banner');
+      const msgEl = document.getElementById('sync-auth-banner-msg');
+      if (!banner || !msgEl) return;
+      const parsed = Number(pendingCount);
+      const count = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+      msgEl.textContent = `Please log in again to sync ${count} pending punches`;
+      banner.classList.remove('hidden');
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    };
+
+    window.addEventListener('sync-auth-required', function (evt) {
+      const detail = (evt && evt.detail) || {};
+      window.showSyncAuthBanner(detail.count || 0);
+    });
+  })();
+</script>
