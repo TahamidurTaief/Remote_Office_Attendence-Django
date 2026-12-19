@@ -63,6 +63,10 @@ def generate_random_password(length=10):
     chars = string.ascii_letters + string.digits
     return ''.join(random.choice(chars) for _ in range(length))
 
+def _has_project_manager_role(roles):
+    return any(getattr(r, 'code', None) == 'project_manager' for r in (roles or []))
+
+
 class EmployeeCreateForm(forms.ModelForm):
     email = forms.EmailField(required=False, label="Email Address (Optional)")
     roles = forms.ModelMultipleChoiceField(
@@ -213,6 +217,7 @@ class EmployeeCreateForm(forms.ModelForm):
         compat_role = RoleAssignmentService.compute_compatibility_persona(roles)
         user = User.objects.create_user(email=email, phone=phone, password=password, role=compat_role)
         profile.user = user
+        profile.is_project_manager = _has_project_manager_role(roles)
 
         # Ensure Employee Master SSOT record exists and is linked
         from django.utils import timezone
@@ -467,6 +472,7 @@ class EmployeeEditForm(forms.ModelForm):
 
         # Perform atomic role assignment diff sync
         if roles is not None:
+            profile.is_project_manager = _has_project_manager_role(roles)
             RoleAssignmentService.sync_user_roles(
                 user=user,
                 target_roles=roles,
@@ -1612,6 +1618,7 @@ class WizardStep4Form(forms.Form):
         profile = getattr(self.employee, 'legacy_profile', None)
         if not profile:
             profile = getattr(user, 'employee_profile', None)
+        is_pm_role = _has_project_manager_role(roles)
         if not profile:
             EmployeeProfile.objects.create(
                 user=user,
@@ -1620,11 +1627,19 @@ class WizardStep4Form(forms.Form):
                 full_name=self.employee.get_full_name(),
                 phone=self.employee.phone or user.phone or f"+8801000000{self.employee.pk}",
                 joined_date=self.employee.joined_date or timezone.localdate(),
-                branch=self.employee.branch
+                branch=self.employee.branch,
+                is_project_manager=is_pm_role,
             )
-        elif user.phone and profile.phone != user.phone:
-            profile.phone = user.phone
-            profile.save(update_fields=['phone'])
+        else:
+            update_fields = []
+            if user.phone and profile.phone != user.phone:
+                profile.phone = user.phone
+                update_fields.append('phone')
+            if profile.is_project_manager != is_pm_role:
+                profile.is_project_manager = is_pm_role
+                update_fields.append('is_project_manager')
+            if update_fields:
+                profile.save(update_fields=update_fields)
 
         # Atomic role diff assignment preserving protected roles
         RoleAssignmentService.sync_user_roles(
