@@ -63,6 +63,7 @@ urlpatterns = [
     # Sign-off & PDF Export
     path('<int:project_id>/confirm-signoff/', views.ProjectConfirmSignOffView.as_view(), name='confirm_signoff'),
     path('<int:project_id>/request-signoff/', views.ProjectRequestSignOffView.as_view(), name='request_signoff'),
+    path('signoff/<str:token>/', views.PublicSignOffView.as_view(), name='public_signoff'),
     path('<int:project_id>/export-pdf/', views.ProjectExportPDFView.as_view(), name='export_pdf'),
 
     # Gantt Chart (G2), Export & Excel Import

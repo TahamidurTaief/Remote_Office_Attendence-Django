@@ -134,9 +134,17 @@ class Command(BaseCommand):
                             permission=p,
                             defaults={'data_scope': DataScope.OWN}
                         )
-                # Projects & Tasks: collaborate on tasks
-                elif mod_code.startswith('projects') or mod_code.startswith('tasks'):
-                    if act_code in ['edit', 'update', 'add']:
+                # Projects: view only for staff/employee (never projects.add / projects.edit / projects.delete)
+                elif mod_code.startswith('projects'):
+                    if act_code == 'view':
+                        RolePermission.objects.get_or_create(
+                            role=s_role,
+                            permission=p,
+                            defaults={'data_scope': DataScope.TEAM}
+                        )
+                # Tasks: collaborate on assigned tasks
+                elif mod_code.startswith('tasks'):
+                    if act_code in ['view', 'edit', 'update']:
                         RolePermission.objects.get_or_create(
                             role=s_role,
                             permission=p,

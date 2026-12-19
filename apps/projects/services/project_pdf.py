@@ -399,9 +399,13 @@ def build_project_pdf(project) -> bytes:
     # 8. Sign-off Block
     elements.append(Paragraph("Project Work Plan Sign-off", section_style))
 
-    def _sign_str(name, signed_at):
+    def _sign_str(name, signed_at, allow_on_behalf=False):
         if signed_at:
-            return f"{_pdf_text(name or 'Signed')}<br/>Signed: {timezone.localtime(signed_at).strftime('%d %b %Y, %I:%M %p')}"
+            text = f"{_pdf_text(name or 'Signed')}<br/>Signed: {timezone.localtime(signed_at).strftime('%d %b %Y, %I:%M %p')}"
+            if allow_on_behalf and sign_off.on_behalf and sign_off.signed_by:
+                actor_label = sign_off.signed_by.email or str(sign_off.signed_by)
+                text += f"<br/>signed by {_pdf_text(actor_label)} (on behalf)"
+            return text
         return "Pending Sign-off"
 
     sign_data = [
@@ -412,8 +416,8 @@ def build_project_pdf(project) -> bytes:
             Paragraph("<b>Client Representative</b>", cell_style),
         ],
         [
-            Paragraph(_sign_str(sign_off.project_manager_name, sign_off.project_manager_signed_at), cell_style),
-            Paragraph(_sign_str(sign_off.site_engineer_name, sign_off.site_engineer_signed_at), cell_style),
+            Paragraph(_sign_str(sign_off.project_manager_name, sign_off.project_manager_signed_at, True), cell_style),
+            Paragraph(_sign_str(sign_off.site_engineer_name, sign_off.site_engineer_signed_at, True), cell_style),
             Paragraph(_sign_str(sign_off.consultant_name, sign_off.consultant_signed_at), cell_style),
             Paragraph(_sign_str(sign_off.client_representative_name, sign_off.client_representative_signed_at), cell_style),
         ],

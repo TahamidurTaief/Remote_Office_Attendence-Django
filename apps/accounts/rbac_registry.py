@@ -1024,6 +1024,12 @@ class RBACRegistryService:
                                 permission=p,
                                 defaults={'data_scope': DataScope.OWN}
                             )
+                    elif mod_code == 'projects' and act_code == 'view':
+                        RolePermission.objects.get_or_create(
+                            role=r_obj,
+                            permission=p,
+                            defaults={'data_scope': DataScope.TEAM}
+                        )
 
         return {
             'modules': modules_created,

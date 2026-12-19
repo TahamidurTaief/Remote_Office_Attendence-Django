@@ -887,6 +887,9 @@
                             <span>{{ sign_off.project_manager_name }}</span>
                         </div>
                         <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.project_manager_signed_at|date:"d/m/Y h:i A" }}</span>
+                        {% if sign_off.on_behalf and sign_off.signed_by %}
+                        <span class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 block">signed by {{ sign_off.signed_by.email|default:sign_off.signed_by }} (on behalf)</span>
+                        {% endif %}
                         {% else %}
                         <form action="{% url 'projects:confirm_signoff' project.pk %}" method="POST" class="space-y-2 mt-1">
                             {% csrf_token %}
@@ -908,6 +911,9 @@
                             <span>{{ sign_off.site_engineer_name }}</span>
                         </div>
                         <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.site_engineer_signed_at|date:"d/m/Y h:i A" }}</span>
+                        {% if sign_off.on_behalf and sign_off.signed_by %}
+                        <span class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 block">signed by {{ sign_off.signed_by.email|default:sign_off.signed_by }} (on behalf)</span>
+                        {% endif %}
                         {% else %}
                         <form action="{% url 'projects:confirm_signoff' project.pk %}" method="POST" class="space-y-2 mt-1">
                             {% csrf_token %}

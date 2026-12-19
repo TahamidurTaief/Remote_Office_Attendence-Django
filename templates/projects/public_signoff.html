@@ -1,0 +1,55 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Project Sign-Off | FieldTrack</title>
+    <link rel="stylesheet" href="{% static 'css/tailwind.css' %}">
+</head>
+<body class="min-h-screen bg-gray-50 dark:bg-slate-950 flex items-center justify-center p-4 font-sans">
+    <div class="w-full max-w-md">
+        <c-card padding="lg">
+            {% if confirmed %}
+                <div class="text-center space-y-3">
+                    <c-badge variant="success" label="Sign-Off Recorded"></c-badge>
+                    <h1 class="text-lg font-bold text-gray-900 dark:text-white">{{ project_name }}</h1>
+                    <p class="text-sm text-gray-600 dark:text-gray-300">
+                        Thank you, <strong>{{ signer_name }}</strong>. Your sign-off as <strong>{{ role_label }}</strong> has been recorded.
+                    </p>
+                </div>
+            {% elif error and not token %}
+                <c-alert variant="danger" title="Sign-Off Unavailable" message="{{ error }}"></c-alert>
+            {% elif already_signed %}
+                <c-alert variant="info" title="Already Signed Off" message="Sign-off as {{ role_label }} for {{ project_name }} has already been completed."></c-alert>
+            {% else %}
+                <div class="space-y-4">
+                    <div>
+                        <c-badge variant="info" label="{{ role_label }} Sign-Off"></c-badge>
+                        <h1 class="text-lg font-bold text-gray-900 dark:text-white mt-2">{{ project_name }}</h1>
+                        <p class="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                            Enter your full name below to confirm sign-off for this project.
+                        </p>
+                    </div>
+
+                    {% if error %}
+                    <c-alert variant="danger" message="{{ error }}"></c-alert>
+                    {% endif %}
+
+                    <form method="POST" action="{% url 'projects:public_signoff' token %}" class="space-y-4">
+                        {% csrf_token %}
+                        <c-input
+                            name="name"
+                            label="Full Name"
+                            placeholder="Enter your full name"
+                            required="true"
+                            extra_class="w-full">
+                        </c-input>
+                        <c-button type="submit" variant="primary" label="Confirm Sign-Off" extra_class="w-full min-h-[44px]"></c-button>
+                    </form>
+                </div>
+            {% endif %}
+        </c-card>
+    </div>
+</body>
+</html>

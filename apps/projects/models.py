@@ -664,9 +664,20 @@ class ProjectSignOff(models.Model):
 
     consultant_name = models.CharField(max_length=255, blank=True)
     consultant_signed_at = models.DateTimeField(null=True, blank=True)
+    consultant_ip = models.GenericIPAddressField(null=True, blank=True)
 
     client_representative_name = models.CharField(max_length=255, blank=True)
     client_representative_signed_at = models.DateTimeField(null=True, blank=True)
+    client_representative_ip = models.GenericIPAddressField(null=True, blank=True)
+
+    signed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='project_signoffs',
+    )
+    on_behalf = models.BooleanField(default=False)
 
     def __str__(self):
         return f"Sign-off for {self.project.name}"

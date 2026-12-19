@@ -1347,14 +1347,19 @@ class ProjectMaterialDeleteView(AdminRequiredMixin, View):
 class ProjectConfirmSignOffView(AdminRequiredMixin, View):
     required_permission = 'projects.approve'
     action_type = 'approve'
+
     def post(self, request, project_id):
+        from django.core.exceptions import PermissionDenied
+        from django.utils import timezone
+        from apps.audit.services import AuditService
+
         with transaction.atomic():
             project = get_scoped_project_or_404(
                 request.user,
                 pk=project_id,
                 codename='projects.approve',
                 action='approve',
-                select_for_update=True
+                select_for_update=True,
             )
             sign_off, _ = ProjectSignOff.objects.select_for_update().get_or_create(project=project)
 
@@ -1369,21 +1374,51 @@ class ProjectConfirmSignOffView(AdminRequiredMixin, View):
                 messages.error(request, "Please provide a name for the sign-off.")
                 return redirect('projects:project_detail', pk=project_id)
 
-            from django.utils import timezone
+            already_signed = getattr(sign_off, f"{role}_signed_at", None) is not None
+            if already_signed and not request.user.is_superuser:
+                raise PermissionDenied("This sign-off has already been recorded and cannot be modified.")
+
+            on_behalf = False
+            if role in ('project_manager', 'site_engineer'):
+                emp = getattr(request.user, 'employee_profile', None)
+                if role == 'project_manager':
+                    is_assigned = bool(emp and project.project_managers.filter(pk=emp.pk).exists())
+                else:
+                    is_assigned = bool(emp and project.site_engineers.filter(pk=emp.pk).exists())
+                if not is_assigned:
+                    if request.user.is_superuser:
+                        on_behalf = True
+                    else:
+                        raise PermissionDenied("Only an assigned project manager or site engineer can sign this role.")
+
+            now = timezone.now()
             if role == 'project_manager':
                 sign_off.project_manager_name = name
-                sign_off.project_manager_signed_at = timezone.now()
+                sign_off.project_manager_signed_at = now
             elif role == 'site_engineer':
                 sign_off.site_engineer_name = name
-                sign_off.site_engineer_signed_at = timezone.now()
+                sign_off.site_engineer_signed_at = now
             elif role == 'consultant':
                 sign_off.consultant_name = name
-                sign_off.consultant_signed_at = timezone.now()
+                sign_off.consultant_signed_at = now
             elif role == 'client_representative':
                 sign_off.client_representative_name = name
-                sign_off.client_representative_signed_at = timezone.now()
+                sign_off.client_representative_signed_at = now
 
+            sign_off.signed_by = request.user
+            sign_off.on_behalf = on_behalf
             sign_off.save()
+
+            AuditService.log_event(
+                actor=request.user,
+                action="project_signoff",
+                instance=sign_off,
+                module="projects",
+                object_type="Project",
+                object_id=str(project.pk),
+                object_label=project.name,
+                reason=f"Signed off role '{role}' as '{name}'" + (" (on behalf)" if on_behalf else ""),
+            )
             messages.success(request, f"Successfully signed off as {role.replace('_', ' ').title()}.")
             return redirect('projects:project_detail', pk=project_id)
 
@@ -1397,7 +1432,7 @@ class ProjectExportPDFView(AdminRequiredMixin, View):
         from django.utils import timezone
         from apps.projects.services.project_pdf import build_project_pdf
 
-        base_qs = Project.objects.select_related('branch', 'sign_off', 'project_type').prefetch_related(
+        base_qs = Project.objects.select_related('branch', 'sign_off', 'sign_off__signed_by', 'project_type').prefetch_related(
             'project_managers',
             'site_engineers',
             'project_members',
@@ -1717,12 +1752,17 @@ class ProjectTaskShiftSubsequentView(AdminRequiredMixin, View):
 class ProjectRequestSignOffView(AdminRequiredMixin, View):
     required_permission = 'projects.edit'
     action_type = 'edit'
+
     def post(self, request, project_id):
+        from django.core.signing import TimestampSigner
+        from django.urls import reverse
+        from apps.notifications.dispatch import send_email_notification
+
         project = get_scoped_project_or_404(
             user=request.user,
             pk=project_id,
             codename='projects.edit',
-            action='edit'
+            action='edit',
         )
         role = request.POST.get('role')
 
@@ -1742,26 +1782,129 @@ class ProjectRequestSignOffView(AdminRequiredMixin, View):
             messages.error(request, f"No email address on file for {stakeholder_type}.")
             return redirect('projects:project_detail', pk=project_id)
 
-        # Dispatch request email
-        from apps.notifications.dispatch import send_email_notification
-        from django.urls import reverse
-
+        signer = TimestampSigner(salt='project-signoff')
+        token = signer.sign_object({'project_id': project.pk, 'role': role})
+        signoff_url = request.build_absolute_uri(
+            reverse('projects:public_signoff', kwargs={'token': token})
+        )
         subject = f"Sign-off Requested: {project.name}"
-        detail_url = request.build_absolute_uri(reverse('projects:project_detail', kwargs={'pk': project.pk}))
         message = (
             f"Hello {name or stakeholder_type},\n\n"
-            f"You are requested to sign off on the work plan sheet for project '{project.name}'.\n"
-            f"Please visit the project page to view and sign off:\n{detail_url}\n\n"
+            f"You are requested to sign off on the work plan for project '{project.name}'.\n"
+            f"Please open this secure one-time link (valid for 7 days) to confirm your sign-off:\n"
+            f"{signoff_url}\n\n"
             f"Regards,\nFieldTrack System"
         )
 
-        success = send_email_notification(email, subject, message)
-        if success:
-            messages.success(request, f"Sign-off request email sent to {stakeholder_type} ({email}).")
-        else:
-            messages.error(request, f"Failed to send sign-off request email to {stakeholder_type} ({email}).")
-
+        transaction.on_commit(lambda: send_email_notification(email, subject, message))
+        messages.success(request, f"Sign-off request email sent to {stakeholder_type} ({email}).")
         return redirect('projects:project_detail', pk=project_id)
+
+
+class PublicSignOffView(View):
+    """Public one-time signed-token sign-off page for external Consultant / Client Rep."""
+    SIGNING_SALT = 'project-signoff'
+    MAX_AGE_SECONDS = 7 * 24 * 3600
+
+    def _decode_token(self, token):
+        from django.core.signing import BadSignature, SignatureExpired, TimestampSigner
+        signer = TimestampSigner(salt=self.SIGNING_SALT)
+        try:
+            payload = signer.unsign_object(token, max_age=self.MAX_AGE_SECONDS)
+        except SignatureExpired:
+            return None, "This sign-off link has expired."
+        except BadSignature:
+            return None, "This sign-off link is invalid."
+
+        if not isinstance(payload, dict):
+            return None, "Invalid sign-off payload."
+        role = payload.get('role')
+        project_id = payload.get('project_id')
+        if role not in ('consultant', 'client_representative') or not project_id:
+            return None, "Invalid sign-off target."
+        return payload, None
+
+    def get(self, request, token):
+        payload, err = self._decode_token(token)
+        if err:
+            return render(request, 'projects/public_signoff.html', {'error': err}, status=400)
+
+        project = get_object_or_404(Project.objects.only('id', 'name'), pk=payload['project_id'])
+        sign_off, _ = ProjectSignOff.objects.get_or_create(project=project)
+        role = payload['role']
+        already_signed = getattr(sign_off, f"{role}_signed_at", None) is not None
+        return render(request, 'projects/public_signoff.html', {
+            'project_name': project.name,
+            'role_label': 'Consultant' if role == 'consultant' else 'Client Representative',
+            'already_signed': already_signed,
+            'token': token,
+        })
+
+    def post(self, request, token):
+        from django.utils import timezone
+        from apps.audit.services import AuditService
+
+        payload, err = self._decode_token(token)
+        if err:
+            return render(request, 'projects/public_signoff.html', {'error': err}, status=400)
+
+        role = payload['role']
+        role_label = 'Consultant' if role == 'consultant' else 'Client Representative'
+        name = (request.POST.get('name') or '').strip()
+        client_ip = (
+            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
+            or request.META.get('REMOTE_ADDR')
+        )
+
+        with transaction.atomic():
+            project = get_object_or_404(Project.objects.only('id', 'name'), pk=payload['project_id'])
+            sign_off, _ = ProjectSignOff.objects.select_for_update().get_or_create(project=project)
+
+            if getattr(sign_off, f"{role}_signed_at", None) is not None:
+                return render(request, 'projects/public_signoff.html', {
+                    'project_name': project.name,
+                    'role_label': role_label,
+                    'already_signed': True,
+                    'error': 'This sign-off link has already been used.',
+                }, status=400)
+
+            if not name:
+                return render(request, 'projects/public_signoff.html', {
+                    'project_name': project.name,
+                    'role_label': role_label,
+                    'already_signed': False,
+                    'token': token,
+                    'error': 'Please enter your full name to confirm sign-off.',
+                }, status=400)
+
+            now = timezone.now()
+            if role == 'consultant':
+                sign_off.consultant_name = name
+                sign_off.consultant_signed_at = now
+                sign_off.consultant_ip = client_ip
+            else:
+                sign_off.client_representative_name = name
+                sign_off.client_representative_signed_at = now
+                sign_off.client_representative_ip = client_ip
+            sign_off.save()
+
+            AuditService.log_event(
+                actor=None,
+                action="project_signoff_public",
+                instance=sign_off,
+                module="projects",
+                object_type="Project",
+                object_id=str(project.pk),
+                object_label=project.name,
+                reason=f"External {role_label} signed off as '{name}' from IP {client_ip or 'unknown'}",
+            )
+
+        return render(request, 'projects/public_signoff.html', {
+            'project_name': project.name,
+            'role_label': role_label,
+            'confirmed': True,
+            'signer_name': name,
+        })
 
 
 class GlobalTaskListView(RoleRequiredMixin, ListView):
