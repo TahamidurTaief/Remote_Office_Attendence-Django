@@ -52,6 +52,12 @@
                         help="Minutes allowed after shift start before marked Late."></c-input>
                 </div>
 
+                <div class="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                    <strong>Shift Lifecycle Enforcement:</strong>
+                    {% if global_policy.shift_lifecycle_enforced %}Enabled{% else %}Off (Default){% endif %}.
+                    Checkout deadline enforcement (<code>shift_lifecycle_enforced</code>) defaults to <strong>off</strong> per branch (no automatic checkout deadline cutoff). Admins must explicitly opt in if strict shift checkout windows are required.
+                </div>
+
                 <div class="flex justify-end pt-3 border-t border-indigo-100 dark:border-slate-800">
                     <c-button type="submit" variant="primary" label="Save Global Policy"></c-button>
                 </div>
@@ -145,6 +151,12 @@
                                 <c-input type="number" id="late_grace_{{ branch.id }}" name="late_grace_minutes"
                                     label="Late Grace Minutes" value="{{ policy.late_grace_minutes }}" required="true"
                                     help="Minutes allowed after shift start before marked Late."></c-input>
+                            </div>
+
+                            <div class="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
+                                <strong>Shift Lifecycle Enforcement:</strong>
+                                {% if policy.shift_lifecycle_enforced %}Enabled{% else %}Off (Default){% endif %}.
+                                Checkout deadline enforcement (<code>shift_lifecycle_enforced</code>) defaults to <strong>off</strong> per branch (no checkout deadline enforcement). Opt in explicitly if strict shift checkout windows are required.
                             </div>
                         </div>
                     </div>

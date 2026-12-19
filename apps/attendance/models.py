@@ -259,7 +259,14 @@ class AttendancePolicy(models.Model):
         ),
         default='warning'
     )
-    shift_lifecycle_enforced = models.BooleanField(default=False)
+    shift_lifecycle_enforced = models.BooleanField(
+        default=False,
+        help_text=(
+            "Defaults to off (no checkout deadline enforcement) per branch. "
+            "Opt in explicitly to enforce shift checkout deadlines and require "
+            "forgot-checkout requests once a session's checkout window expires."
+        ),
+    )
     shift_policy_version = models.PositiveIntegerField(default=1)
     shift_lifecycle_activated_at = models.DateTimeField(null=True, blank=True)
 
