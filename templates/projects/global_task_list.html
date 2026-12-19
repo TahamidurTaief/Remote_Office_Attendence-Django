@@ -438,6 +438,14 @@
             </div>
         </div>
 
+        {% if is_paginated %}
+        <c-card padding="sm">
+            <c-pagination current_page="{{ page_obj.number }}"
+                          total_pages="{{ page_obj.paginator.num_pages }}"
+                          base_url="?{% if query_string %}{{ query_string }}&{% endif %}page="></c-pagination>
+        </c-card>
+        {% endif %}
+
         <!-- Cotton Slide-Over Task Inspector Drawer -->
         <c-right-drawer id="global-task-drawer" title="Task Inspector" width="xl">
             <!-- Loader State -->

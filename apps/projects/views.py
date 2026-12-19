@@ -2053,6 +2053,7 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
     model = ProjectTask
     template_name = 'projects/global_task_list.html'
     context_object_name = 'tasks'
+    paginate_by = 25
 
     def get_queryset(self):
         base_qs = ProjectTask.objects.select_related('project', 'project__branch', 'responsible_person').all().order_by('project__name', 'order')
@@ -2080,8 +2081,8 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        # Evaluate self.object_list once and split in Python instead of 2 extra filtered queries
-        all_tasks = list(self.object_list)
+        # Group only the current page's tasks instead of evaluating the full queryset
+        all_tasks = list(context['page_obj'].object_list) if context.get('page_obj') else list(self.object_list)
         individual_tasks = sorted((t for t in all_tasks if t.project_id is None), key=lambda x: x.order)
         context['individual_tasks'] = individual_tasks
 
@@ -2118,6 +2119,11 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
         context['selected_status'] = self.request.GET.get('status', '')
         context['selected_date_start'] = self.request.GET.get('date_start', '')
         context['selected_date_end'] = self.request.GET.get('date_end', '')
+
+        get_copy = self.request.GET.copy()
+        if 'page' in get_copy:
+            del get_copy['page']
+        context['query_string'] = get_copy.urlencode()
         return context
 
 
