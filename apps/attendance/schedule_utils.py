@@ -194,9 +194,10 @@ def resolve_employee_holiday(
     """
     Authoritative holiday resolver shared across attendance, reports, analytics, leave, and payroll.
     Weekly schedule precedence:
-      1. Explicit employee weekly_holiday_policy (if non-empty)
+      1. Explicit employee weekly_holiday_policy (when non-empty and not just the untouched
+         model default 'Friday, Saturday' when a branch OfficeSchedule is configured)
       2. Configured branch OfficeSchedule.working_days (if configured)
-      3. Company fallback (settings.WORKING_DAYS)
+      3. Employee default / Company fallback (settings.WORKING_DAYS)
     Public/branch date holidays apply separately on top of the resolved weekly schedule.
     """
     day_name = target_date.strftime('%A').lower()
@@ -205,22 +206,22 @@ def resolve_employee_holiday(
     master_employee = getattr(employee, 'master_employee', None)
     raw_policy = getattr(master_employee, 'weekly_holiday_policy', None) if master_employee else None
     employee_holidays = [d.strip().lower() for d in raw_policy.split(',') if d.strip()] if raw_policy else []
+    is_untouched_default = set(employee_holidays) == {'friday', 'saturday'}
 
-    if employee_holidays:
+    # 2. Configured branch schedule working_days
+    has_branch_cfg = getattr(schedule, 'has_branch_working_days', None)
+    if has_branch_cfg is None:
+        has_branch_cfg = bool(schedule and getattr(schedule, 'working_days', None))
+
+    if employee_holidays and not (has_branch_cfg and is_untouched_default):
         is_weekly_holiday = day_name in employee_holidays
+    elif has_branch_cfg and getattr(schedule, 'working_days', None):
+        branch_working = {w.lower() for w in schedule.working_days}
+        is_weekly_holiday = day_name not in branch_working
     else:
-        # 2. Configured branch schedule working_days
-        has_branch_cfg = getattr(schedule, 'has_branch_working_days', None)
-        if has_branch_cfg is None:
-            has_branch_cfg = bool(schedule and getattr(schedule, 'working_days', None))
-
-        if has_branch_cfg and getattr(schedule, 'working_days', None):
-            branch_working = {w.lower() for w in schedule.working_days}
-            is_weekly_holiday = day_name not in branch_working
-        else:
-            # 3. Company weekly holiday fallback
-            working_days = getattr(settings, 'WORKING_DAYS', [0, 1, 2, 3, 5, 6])
-            is_weekly_holiday = target_date.weekday() not in working_days
+        # 3. Company weekly holiday fallback
+        working_days = getattr(settings, 'WORKING_DAYS', [0, 1, 2, 3, 5, 6])
+        is_weekly_holiday = target_date.weekday() not in working_days
 
     if is_weekly_holiday:
         return True
