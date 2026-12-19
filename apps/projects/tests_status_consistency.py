@@ -227,3 +227,41 @@ class StatusProgressConsistencyTests(TestCase):
     def test_progress_percent_removed_from_project_form(self):
         form = ProjectForm(user=self.admin)
         self.assertNotIn("progress_percent", form.fields)
+
+    def test_overdue_under_review_task_is_not_delayed(self):
+        from apps.projects.services.status import aggregate_task_counts, effective_status_expression
+
+        today = timezone.localdate()
+        project = Project.objects.create(
+            name="Under Review Overdue Project",
+            project_type=self.ptype,
+            client_name="Client",
+            location="Dhaka",
+            branch=self.branch,
+            start_date=today - timedelta(days=20),
+            completion_date=today + timedelta(days=20),
+        )
+        task = ProjectTask.objects.create(
+            project=project,
+            order=1,
+            activity="Submitted Overdue Task",
+            responsible_person=self.emp,
+            planned_start=today - timedelta(days=10),
+            planned_finish=today - timedelta(days=2),
+            status="Under Review",
+            progress_percent=90,
+        )
+
+        self.assertFalse(task.is_delayed)
+        self.assertEqual(task.effective_status, "Under Review")
+        self.assertEqual(task_effective_status(task), "Under Review")
+
+        counts = aggregate_task_counts(project.tasks.all())
+        self.assertEqual(counts["under_review_count"], 1)
+        self.assertEqual(counts["delayed_count"], 0)
+
+        annotated = project.tasks.annotate(eff=effective_status_expression(today)).values_list("eff", flat=True).first()
+        self.assertEqual(annotated, "Under Review")
+
+        project.refresh_from_db()
+        self.assertEqual(project.status, "In Progress")

@@ -288,3 +288,66 @@ class ProjectManagerAssignmentEndToEndTests(TestCase):
         resp = self.client.get(reverse("employees:employee_detail", kwargs={"pk": emp.pk}))
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "No Login Account Linked")
+        self.assertContains(resp, "Create login")
+        self.assertContains(
+            resp,
+            reverse("employees:employee_wizard_step", kwargs={"uuid": emp.uuid, "step": 4}),
+        )
+
+        # Once user is linked, warning and Create login button disappear
+        _, emp_with_user, _ = self._make_employee_with_user("402")
+        resp_linked = self.client.get(reverse("employees:employee_detail", kwargs={"pk": emp_with_user.pk}))
+        self.assertEqual(resp_linked.status_code, 200)
+        self.assertNotContains(resp_linked, "No Login Account Linked")
+        self.assertNotContains(resp_linked, "Create login")
+
+    def test_rbac_registry_sync_ensures_project_manager_role_active(self):
+        from apps.accounts.rbac_registry import RBACRegistryService
+
+        Role.objects.filter(code="project_manager").delete()
+        self.assertFalse(Role.objects.filter(code="project_manager").exists())
+        RBACRegistryService.sync_database()
+        pm_role = Role.objects.filter(code="project_manager").first()
+        self.assertIsNotNone(pm_role)
+        self.assertTrue(pm_role.is_active)
+
+    def test_pm_toggle_off_removes_flag_but_keeps_existing_projects(self):
+        user, emp, profile = self._make_employee_with_user("401", is_pm=True)
+        proj = Project.objects.create(
+            name="Assigned PM Project",
+            project_type=self.project_type,
+            client_name="Client",
+            location="Dhaka",
+            branch=self.branch_a,
+            start_date=date(2026, 1, 1),
+            completion_date=date(2026, 12, 31),
+        )
+        proj.project_managers.add(profile)
+
+        # Toggle off via EmployeeMasterForm
+        form = EmployeeMasterForm(
+            data={
+                "employee_number": emp.employee_number,
+                "first_name": emp.first_name,
+                "last_name": emp.last_name,
+                "phone": emp.phone,
+                "branch": self.branch_a.pk,
+                "joined_date": "2026-01-01",
+                "user": user.pk,
+                "data_scope": "branch",
+                "is_project_manager": False,
+            },
+            instance=emp,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        profile.refresh_from_db()
+        self.assertFalse(profile.is_project_manager)
+
+        # Existing project remains assigned, and profile stays in instance's ProjectForm queryset
+        self.assertTrue(proj.project_managers.filter(pk=profile.pk).exists())
+        p_form = ProjectForm(instance=proj, user=self.admin)
+        self.assertIn(profile, p_form.fields["project_managers"].queryset)
+        # But for a brand new project, unflagged profile is excluded
+        new_p_form = ProjectForm(user=self.admin)
+        self.assertNotIn(profile, new_p_form.fields["project_managers"].queryset)

@@ -992,6 +992,7 @@ class RBACRegistryService:
 
         standard_roles = [
             ('manager', 'Branch Manager', 'Branch and department supervisory access over team activities and approvals.', False),
+            ('project_manager', 'Project Manager', 'Project management access for assigned projects, tasks, and sign-offs.', False),
             ('staff', 'Staff', 'Standard employee access for self-service attendance, leave, tasks, and profile.', False),
         ]
         for r_code, r_name, r_desc, is_prot in standard_roles:
@@ -1004,10 +1005,22 @@ class RBACRegistryService:
                     'is_active': True
                 }
             )
+            if not r_obj.is_active:
+                r_obj.is_active = True
+                r_obj.save(update_fields=['is_active'])
             if r_code == 'manager':
                 for p in all_perms_to_grant:
                     mod_code = p.module.code
                     if any(mod_code.startswith(m) for m in ['attendance', 'leave', 'schedule', 'projects', 'tasks', 'employees', 'branches']):
+                        RolePermission.objects.get_or_create(
+                            role=r_obj,
+                            permission=p,
+                            defaults={'data_scope': DataScope.BRANCH}
+                        )
+            elif r_code == 'project_manager':
+                for p in all_perms_to_grant:
+                    mod_code = p.module.code
+                    if mod_code.startswith('projects') or mod_code.startswith('tasks'):
                         RolePermission.objects.get_or_create(
                             role=r_obj,
                             permission=p,

@@ -1914,9 +1914,9 @@ class PublicSignOffView(View):
             return render(request, 'projects/public_signoff.html', {'error': err}, status=400)
 
         project = get_object_or_404(Project.objects.only('id', 'name'), pk=payload['project_id'])
-        sign_off, _ = ProjectSignOff.objects.get_or_create(project=project)
+        sign_off = ProjectSignOff.objects.filter(project=project).first()
         role = payload['role']
-        already_signed = getattr(sign_off, f"{role}_signed_at", None) is not None
+        already_signed = bool(sign_off and getattr(sign_off, f"{role}_signed_at", None) is not None)
         return render(request, 'projects/public_signoff.html', {
             'project_name': project.name,
             'role_label': 'Consultant' if role == 'consultant' else 'Client Representative',
@@ -1927,6 +1927,7 @@ class PublicSignOffView(View):
     def post(self, request, token):
         from django.utils import timezone
         from apps.audit.services import AuditService
+        from apps.audit.utils import get_trusted_client_ip
 
         payload, err = self._decode_token(token)
         if err:
@@ -1935,10 +1936,7 @@ class PublicSignOffView(View):
         role = payload['role']
         role_label = 'Consultant' if role == 'consultant' else 'Client Representative'
         name = (request.POST.get('name') or '').strip()
-        client_ip = (
-            request.META.get('HTTP_X_FORWARDED_FOR', '').split(',')[0].strip()
-            or request.META.get('REMOTE_ADDR')
-        )
+        client_ip = get_trusted_client_ip(request) or None
 
         with transaction.atomic():
             project = get_object_or_404(Project.objects.only('id', 'name'), pk=payload['project_id'])

@@ -65,7 +65,18 @@
             title="No Login Account Linked"
             message="This employee does not have a login account and cannot be added to projects until a login user is created or linked."
             extra_class="mb-6"
-        ></c-alert>
+        >
+            <div class="pt-2">
+                <c-button
+                    href="{% url 'employees:employee_wizard_step' uuid=employee.uuid step=4 %}"
+                    variant="primary"
+                    size="sm"
+                    icon="user-plus"
+                    label="Create login"
+                    extra_class="rounded-xl"
+                ></c-button>
+            </div>
+        </c-alert>
         {% endif %}
 
         <div class="grid grid-cols-1 lg:grid-cols-4 gap-6">

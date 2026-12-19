@@ -136,7 +136,7 @@ class Project(models.Model):
         from django.utils import timezone
 
         today = timezone.localdate()
-        overdue_q = Q(planned_finish__lt=today) & ~Q(status='Completed')
+        overdue_q = Q(planned_finish__lt=today) & ~Q(status__in=['Completed', 'Under Review'])
 
         agg = self.tasks.aggregate(
             total_tasks=Count('id'),
@@ -186,7 +186,7 @@ class Project(models.Model):
 
     class Meta:
         indexes = [
-            models.Index(fields=['status', 'branch']),
+            models.Index(fields=['status', 'branch'], name='projects_pr_status_f29d18_idx'),
         ]
 
 
@@ -282,8 +282,8 @@ class ProjectTask(models.Model):
             ('assign_projecttask', 'Can assign project task'),
         ]
         indexes = [
-            models.Index(fields=['project', 'order']),
-            models.Index(fields=['responsible_person', 'status']),
+            models.Index(fields=['project', 'order'], name='projects_pr_project_743b2a_idx'),
+            models.Index(fields=['responsible_person', 'status'], name='projects_pr_respons_4cf0ef_idx'),
         ]
 
     # ── Computed properties ────────────────────────────────────────────────────
@@ -292,9 +292,9 @@ class ProjectTask(models.Model):
     def is_delayed(self):
         """
         Auto-detect delay (G3): True when planned_finish has passed and the
-        task is not yet Completed.  Does NOT require manual status editing.
+        task is not yet Completed or Under Review.  Does NOT require manual status editing.
         """
-        if self.status == 'Completed':
+        if self.status in ('Completed', 'Under Review'):
             return False
         from django.utils import timezone
         if self.planned_finish and self.planned_finish < timezone.localdate():
@@ -304,7 +304,7 @@ class ProjectTask(models.Model):
     @property
     def effective_status(self):
         """Returns 'Delayed' if auto-detected, else the stored status."""
-        if self.is_delayed and self.status not in ('Delayed', 'Completed'):
+        if self.is_delayed and self.status not in ('Delayed', 'Completed', 'Under Review'):
             return 'Delayed'
         return self.status
 

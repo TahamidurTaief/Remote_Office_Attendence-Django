@@ -104,6 +104,19 @@ def get_request_ip(request):
     return request.META.get("REMOTE_ADDR", "")
 
 
+def get_trusted_client_ip(request):
+    """Return client IP from REMOTE_ADDR, trusting X-Forwarded-For only when configured."""
+    if not request:
+        return ""
+    from django.conf import settings
+
+    if getattr(settings, "TRUST_X_FORWARDED_FOR", False):
+        forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.META.get("REMOTE_ADDR", "")
+
+
 def get_request_device(request):
     if not request or not getattr(request, "user", None) or not request.user.is_authenticated:
         return ""

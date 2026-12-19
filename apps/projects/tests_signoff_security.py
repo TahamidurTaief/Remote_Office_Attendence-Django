@@ -196,3 +196,32 @@ class SignOffAndRoleSecurityTests(TestCase):
         self.client.force_login(staff_user)
         resp = self.client.get(reverse("projects:project_add"))
         self.assertEqual(resp.status_code, 403)
+
+    def test_public_signoff_ignores_forged_xff_and_get_does_not_create_row(self):
+        self.client.logout()
+        signer = TimestampSigner(salt="project-signoff")
+        token = signer.sign_object({"project_id": self.project.pk, "role": "client_representative"})
+        pub_url = reverse("projects:public_signoff", kwargs={"token": token})
+
+        # GET must not create a ProjectSignOff row
+        self.assertFalse(ProjectSignOff.objects.filter(project=self.project).exists())
+        get_resp = self.client.get(pub_url)
+        self.assertEqual(get_resp.status_code, 200)
+        self.assertFalse(ProjectSignOff.objects.filter(project=self.project).exists())
+
+        # POST with forged X-Forwarded-For must store REMOTE_ADDR, not the forged IP
+        post_resp = self.client.post(
+            pub_url,
+            {"name": "Client Rep"},
+            REMOTE_ADDR="198.51.100.42",
+            HTTP_X_FORWARDED_FOR="203.0.113.99, 10.0.0.1",
+        )
+        self.assertEqual(post_resp.status_code, 200)
+        sign_off = ProjectSignOff.objects.get(project=self.project)
+        self.assertEqual(sign_off.client_representative_ip, "198.51.100.42")
+
+        # Used token cannot be reused
+        reuse_resp = self.client.post(pub_url, {"name": "Another Rep"}, REMOTE_ADDR="198.51.100.43")
+        self.assertEqual(reuse_resp.status_code, 400)
+        sign_off.refresh_from_db()
+        self.assertEqual(sign_off.client_representative_name, "Client Rep")
