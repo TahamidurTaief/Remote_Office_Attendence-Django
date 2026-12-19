@@ -304,7 +304,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
-SESSION_COOKIE_AGE = 86400  # 1 day
+SESSION_COOKIE_AGE = 30 * 24 * 60 * 60  # 30 days
+SESSION_SAVE_EVERY_REQUEST = True
 
 AUTH_USER_MODEL = 'accounts.CustomUser'
 

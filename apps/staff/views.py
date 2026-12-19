@@ -207,7 +207,7 @@ def check_in_page(request):
     today = timezone.localdate()
 
     from apps.attendance.views import get_attendance_policy
-    from apps.attendance.schedule_utils import get_current_active_session_info
+    from apps.attendance.schedule_utils import get_branch_schedule, get_current_active_session_info
     policy = get_attendance_policy(employee)
     session_info = get_current_active_session_info(employee, policy=policy)
     active = session_info['active_session']
@@ -219,9 +219,6 @@ def check_in_page(request):
         attendance_type='check_in',
         is_expired=False
     ).order_by('-check_in_time').first()
-
-    from apps.attendance.views import get_attendance_policy
-    policy = get_attendance_policy(employee)
 
     # Recent attendances for the employee
     recent_attendances = Attendance.objects.filter(
@@ -236,12 +233,13 @@ def check_in_page(request):
     from apps.branches.utils import resolve_employee_office, serialize_office_config
     office = resolve_employee_office(employee)
     branch = office.get('branch')
-    shift_info = "09:00 AM – 06:00 PM"
-    grace_period = 15
-    if branch and hasattr(branch, 'schedule'):
-        sched = branch.schedule
-        shift_info = f"{sched.office_start_time.strftime('%I:%M %p')} – {sched.office_end_time.strftime('%I:%M %p')}"
-        grace_period = sched.late_after_minutes
+    schedule = get_branch_schedule(employee)
+    if schedule:
+        shift_info = f"{schedule.office_start_time.strftime('%I:%M %p')} – {schedule.office_end_time.strftime('%I:%M %p')}"
+        grace_period = schedule.late_after_minutes
+    else:
+        shift_info = "09:00 AM – 06:00 PM"
+        grace_period = 15
 
     return render(request, 'staff/check_in.html', {
         'employee': employee,

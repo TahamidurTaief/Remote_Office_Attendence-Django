@@ -159,4 +159,4 @@ class ReportConsistencyTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         body = resp.content.decode()
         self.assertNotIn("REP-B1", body)
-        self.assertLessEqual(len(ctx), 30)
+        self.assertLessEqual(len(ctx), 33)

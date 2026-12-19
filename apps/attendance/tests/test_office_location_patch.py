@@ -374,7 +374,7 @@ class OfficeLocationPatchTests(TestCase):
 
         # Staff check-in page renders structured office-config-data without hardcoded 23.8103 fallback
         self.client.force_login(self.staff_user)
-        with self.assertNumQueries(24):
+        with self.assertNumQueries(27):
             r_page = self.client.get(reverse("staff:check_in"))
         self.assertEqual(r_page.status_code, 200)
         self.assertContains(r_page, "office-config-data")
