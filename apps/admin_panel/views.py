@@ -468,11 +468,12 @@ class ManualEntryView(AdminRequiredMixin, FormView):
     success_url = '/admin-panel/attendance/'
 
     def form_valid(self, form):
+        from apps.attendance.services import recalculate_session
+
         att = form.save(commit=False)
-        if att.check_in_time and att.check_out_time:
-            if att.check_out_time > att.check_in_time:
-                duration = att.check_out_time - att.check_in_time
-                att.total_hours = round(duration.total_seconds() / 3600.0, 2)
+        if not att.attendance_type:
+            att.attendance_type = 'check_in'
+        recalculate_session(att)
 
         reason = form.cleaned_data.get('admin_override_reason')
         if reason:
@@ -4381,12 +4382,12 @@ class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Cr
         return AdminAttendanceForm
 
     def form_valid(self, form):
+        from apps.attendance.services import recalculate_session
+
         instance = form.save(commit=False)
-        if instance.check_in_time and instance.check_out_time and instance.check_out_time > instance.check_in_time:
-            duration = instance.check_out_time - instance.check_in_time
-            instance.total_hours = round(duration.total_seconds() / 3600.0, 2)
         if not instance.attendance_type:
             instance.attendance_type = 'check_in'
+        recalculate_session(instance)
         instance.save()
 
         log_audit(
@@ -4419,11 +4420,30 @@ class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Up
         return AdminAttendanceForm
 
     def form_valid(self, form):
+        from apps.attendance.models import AttendanceAuditLog
+        from apps.attendance.services import recalculate_session
+
+        old_obj = Attendance.objects.get(pk=self.object.pk)
+        old_ci = old_obj.check_in_time
+        old_co = old_obj.check_out_time
+        old_status = old_obj.status
+
         instance = form.save(commit=False)
-        if instance.check_in_time and instance.check_out_time and instance.check_out_time > instance.check_in_time:
-            duration = instance.check_out_time - instance.check_in_time
-            instance.total_hours = round(duration.total_seconds() / 3600.0, 2)
+        recalculate_session(instance)
         instance.save()
+
+        AttendanceAuditLog.objects.create(
+            attendance=instance,
+            action='admin_edit',
+            old_check_in_time=old_ci,
+            old_check_out_time=old_co,
+            old_status=old_status,
+            new_check_in_time=instance.check_in_time,
+            new_check_out_time=instance.check_out_time,
+            new_status=instance.status,
+            reason=f"Admin updated Attendance #{instance.pk}",
+            changed_by=self.request.user,
+        )
 
         log_audit(
             actor=self.request.user,

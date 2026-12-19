@@ -116,20 +116,21 @@ class AttendanceLifecycleService:
                     diff_hours = duration.total_seconds() / 3600.0
                     if diff_hours < 0 or diff_hours > 999.99:
                         raise AttendanceLifecycleError('Session duration exceeds system limits (999.99 hours).', 400)
-                    attendance.total_hours = decimal.Decimal(str(round(diff_hours, 2)))
 
-                    from .schedule_utils import get_branch_schedule, calculate_overtime, calculate_early_checkout
-                    schedule = get_branch_schedule(attendance.employee)
-                    overtime_minutes = calculate_overtime(req.check_out_time, schedule, attendance.employee, attendance.date)
-                    attendance.is_early_checkout = calculate_early_checkout(req.check_out_time, schedule, attendance.date)
+                    from apps.attendance.services import find_overlapping_session, recalculate_session
+                    overlap = find_overlapping_session(
+                        attendance.employee,
+                        attendance.check_in_time,
+                        attendance.check_out_time,
+                        exclude_pk=attendance.pk,
+                    )
+                    if overlap is not None:
+                        raise AttendanceLifecycleError(
+                            f'Session overlaps with existing attendance record #{overlap.pk}.',
+                            400,
+                        )
 
-                    if overtime_minutes > 0:
-                        attendance.overtime_minutes = overtime_minutes
-                        attendance.ot_status = 'pending'
-                    else:
-                        attendance.overtime_minutes = 0
-                        attendance.ot_status = 'none'
-
+                    recalculate_session(attendance)
                     attendance.save()
 
                     AttendanceLocation.objects.create(
@@ -257,39 +258,24 @@ class AttendanceLifecycleService:
                 if req.note:
                     attendance.note = req.note
 
-                if attendance.check_in_time and attendance.check_out_time:
-                    duration = attendance.check_out_time - attendance.check_in_time
-                    attendance.total_hours = round(duration.total_seconds() / 3600.0, 2)
+                if attendance.check_in_time and attendance.check_out_time and attendance.check_out_time <= attendance.check_in_time:
+                    raise AttendanceLifecycleError('Check-out time must be after check-in time.', 400)
 
-                    from .schedule_utils import get_branch_schedule, calculate_overtime, calculate_early_checkout, calculate_attendance_status, is_employee_holiday
-                    schedule = get_branch_schedule(attendance.employee)
-                    overtime_minutes = calculate_overtime(attendance.check_out_time, schedule, attendance.employee, attendance.date)
-                    attendance.is_early_checkout = calculate_early_checkout(attendance.check_out_time, schedule, attendance.date)
+                from apps.attendance.services import find_overlapping_session, recalculate_session
+                if attendance.check_in_time:
+                    overlap = find_overlapping_session(
+                        attendance.employee,
+                        attendance.check_in_time,
+                        attendance.check_out_time,
+                        exclude_pk=attendance.pk,
+                    )
+                    if overlap is not None:
+                        raise AttendanceLifecycleError(
+                            f'Session overlaps with existing attendance record #{overlap.pk}.',
+                            400,
+                        )
 
-                    if overtime_minutes > 0:
-                        attendance.overtime_minutes = overtime_minutes
-                        attendance.ot_status = 'pending'
-                    else:
-                        attendance.overtime_minutes = 0
-                        attendance.ot_status = 'none'
-
-                    # Recalculate status (late status) if check-in time corrected
-                    if req.check_in_time:
-                        if is_employee_holiday(attendance.employee, attendance.date):
-                            attendance.status = 'holiday_attendance'
-                        else:
-                            first_checkin_today = Attendance.objects.filter(
-                                employee=attendance.employee,
-                                date=attendance.date,
-                                attendance_type='check_in',
-                                is_expired=False
-                            ).exclude(pk=attendance.pk).order_by('check_in_time').first()
-
-                            if first_checkin_today is None or attendance.check_in_time < first_checkin_today.check_in_time:
-                                attendance.status = calculate_attendance_status(attendance.check_in_time, schedule)
-                            else:
-                                attendance.status = 'on_time'
-
+                recalculate_session(attendance)
                 attendance.save()
 
                 AttendanceAuditLog.objects.create(
