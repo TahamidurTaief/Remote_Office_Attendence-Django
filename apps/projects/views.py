@@ -2710,85 +2710,187 @@ class ProjectGanttView(RoleRequiredMixin, View):
 
         today_pct = to_pct(today) if chart_start <= today <= chart_end else None
 
-        # ── 1. Authentic Monthly Master Schedule (matching GANTT CHART (2).xlsx) ──
-        from apps.projects.services.gantt_reference import GanttReferenceService
-        monthly_data = GanttReferenceService.get_monthly_master_schedule()
+        # ── 1. Monthly Master Schedule (from real scoped tasks) ──
+        monthly_months = []
+        monthly_slots = []
+        monthly_tasks = []
+        monthly_phases = []
 
-        # ── 2. Daily Planner Matrix Dataset (matching PROJECT SCHEDULE GANTT CHART.xlsx) ──
-        # Provide authentic 33-task HVAC planner schedule with exact day highlights
-        ref_planner = GanttReferenceService.get_hvac_planner_tasks(base_date=chart_start, display_days=60)
-        planner_days = ref_planner['planner_days']
+        if tasks:
+            cursor = chart_start.replace(day=1)
+            end_month = chart_end.replace(day=1)
+            m_idx = 0
+            while cursor <= end_month:
+                next_month = (cursor.replace(day=28) + timedelta(days=4)).replace(day=1)
+                month_end_day = next_month - timedelta(days=1)
+                mid_day = cursor.replace(day=15)
+                label = cursor.strftime('%b %Y')
+                start_col = 2 + (m_idx * 2)
+                end_col = start_col + 1
 
-        # If project has real imported/custom tasks (> 12 or distinct), use project tasks;
-        # otherwise provide authentic 33 activities matching reference Project Planner sheet
-        if len(tasks) > 12 and not any('contract award & kick-off' in t.activity.lower() for t in tasks[:2]):
-            planner_tasks = []
+                monthly_months.append({
+                    'label': label,
+                    'year': cursor.year,
+                    'month': cursor.month,
+                    'start_col': start_col,
+                    'end_col': end_col,
+                })
+                monthly_slots.append({
+                    'slot_idx': len(monthly_slots),
+                    'col_idx': start_col,
+                    'month_label': label,
+                    'half_label': '1st',
+                    'date_range': '1-15',
+                    'is_second_half': False,
+                    '_start': cursor,
+                    '_end': min(mid_day, month_end_day),
+                })
+                monthly_slots.append({
+                    'slot_idx': len(monthly_slots),
+                    'col_idx': end_col,
+                    'month_label': label,
+                    'half_label': '2nd',
+                    'date_range': '16-end',
+                    'is_second_half': True,
+                    '_start': cursor.replace(day=16),
+                    '_end': month_end_day,
+                })
+                cursor = next_month
+                m_idx += 1
+
+            status_theme = {
+                'Completed': (5, 'bg-[#196B24] text-white'),
+                'In Progress': (7, 'bg-[#0F9ED5] text-white'),
+                'Not Started': (3, 'bg-[#156082] text-white'),
+            }
             for t in tasks:
-                dur = t.duration_days
-                if not dur and t.planned_start and t.planned_finish:
-                    dur = max(1, (t.planned_finish - t.planned_start).days + 1)
-                dur = dur or 1
                 p_start = t.planned_start
-                p_finish = t.planned_finish or (p_start + timedelta(days=dur - 1) if p_start else None)
-                pct = t.progress_percent or 0
-                completed_days = round((pct / 100.0) * dur) if dur else 0
+                p_finish = t.planned_finish or p_start
+                theme_num, color_cls = status_theme.get(t.status, (0, 'bg-[#3B82F6] text-white'))
+                if t.is_delayed:
+                    theme_num, color_cls = (1, 'bg-[#DC2626] text-white')
+
+                active_cols = set()
+                if p_start and p_finish:
+                    for slot in monthly_slots:
+                        if p_start <= slot['_end'] and p_finish >= slot['_start']:
+                            active_cols.add(slot['col_idx'])
 
                 cells = []
-                for d_info in planner_days:
-                    d_obj = chart_start + timedelta(days=d_info['day_num'] - 1)
-                    in_plan = bool(p_start and p_finish and p_start <= d_obj <= p_finish)
-                    in_progress = bool(in_plan and p_start and (d_obj - p_start).days < completed_days)
-                    is_act = bool(t.actual_start and d_obj == t.actual_start)
-                    is_beyond = bool(t.actual_finish and p_finish and p_finish < d_obj <= t.actual_finish)
+                for slot in monthly_slots:
+                    col_num = slot['col_idx']
+                    has_bar = col_num in active_cols
+                    cells.append({
+                        'slot_idx': slot['slot_idx'],
+                        'col_idx': col_num,
+                        'has_bar': has_bar,
+                        'theme': theme_num if has_bar else None,
+                        'color_class': color_cls if has_bar else '',
+                        'badge': 'MILESTONE' if (has_bar and t.is_milestone and (col_num - 1 not in active_cols)) else None,
+                        'is_start': has_bar and (col_num - 1 not in active_cols),
+                        'is_end': has_bar and (col_num + 1 not in active_cols),
+                    })
 
-                    if in_progress:
-                        cells.append('progress')
-                    elif in_plan:
-                        cells.append('plan')
-                    elif is_beyond:
-                        cells.append('beyond')
-                    elif is_act:
-                        cells.append('actual')
-                    else:
-                        cells.append('empty')
-
-                act_dur = None
-                if t.actual_start and t.actual_finish:
-                    act_dur = max(1, (t.actual_finish - t.actual_start).days + 1)
-                elif t.actual_start:
-                    act_dur = max(1, (today - t.actual_start).days + 1)
-
-                planner_tasks.append({
+                monthly_tasks.append({
                     'id': t.id,
                     'order': t.order,
                     'activity': t.activity,
-                    'is_milestone': t.is_milestone,
-                    'is_delayed': t.is_delayed,
-                    'status': t.status,
-                    'plan_start': t.planned_start.strftime('%Y-%m-%d') if t.planned_start else '—',
-                    'plan_duration': dur,
-                    'plan_end': p_finish.strftime('%Y-%m-%d') if p_finish else '—',
-                    'actual_start': t.actual_start.strftime('%Y-%m-%d') if t.actual_start else '—',
-                    'actual_duration': act_dur or '—',
-                    'progress_percent': t.progress_percent,
+                    'phase': 'Project Schedule',
+                    'is_group_header': False,
+                    'duration_slots': len(active_cols),
                     'cells': cells,
                 })
-        else:
-            planner_tasks = ref_planner['planner_tasks']
 
-        # ── 3. Work / Zone Schedule Matrix (matching PROJECT SCHEDULE GANTT CHART.xlsx DATE) ──
-        zone_ref = GanttReferenceService.get_zone_schedule_matrix()
-        zone_stages = zone_ref['zone_stages']
-        zone_rows = zone_ref['zone_rows']
-        project_milestones = zone_ref['project_milestones']
+            for slot in monthly_slots:
+                slot.pop('_start', None)
+                slot.pop('_end', None)
+
+            monthly_phases = [
+                {'name': 'Project Schedule', 'task_count': len(monthly_tasks), 'color': 'text-sky-700 dark:text-sky-400'}
+            ]
+
+        # ── 2. Daily Planner Matrix Dataset (from real scoped tasks) ──
+        planner_days = []
+        for i in range(60):
+            d = chart_start + timedelta(days=i)
+            planner_days.append({
+                'day_num': i + 1,
+                'weekday': d.strftime('%a').upper(),
+                'date_str': d.strftime('%d-%b'),
+                'iso': d.isoformat(),
+            })
+
+        planner_tasks = []
+        for t in tasks:
+            dur = t.duration_days
+            if not dur and t.planned_start and t.planned_finish:
+                dur = max(1, (t.planned_finish - t.planned_start).days + 1)
+            dur = dur or 1
+            p_start = t.planned_start
+            p_finish = t.planned_finish or (p_start + timedelta(days=dur - 1) if p_start else None)
+            pct = t.progress_percent or 0
+            completed_days = round((pct / 100.0) * dur) if dur else 0
+
+            cells = []
+            for d_info in planner_days:
+                d_obj = chart_start + timedelta(days=d_info['day_num'] - 1)
+                in_plan = bool(p_start and p_finish and p_start <= d_obj <= p_finish)
+                in_progress = bool(in_plan and p_start and (d_obj - p_start).days < completed_days)
+                is_act = bool(t.actual_start and d_obj == t.actual_start)
+                is_beyond = bool(t.actual_finish and p_finish and p_finish < d_obj <= t.actual_finish)
+
+                if in_progress:
+                    cells.append('progress')
+                elif in_plan:
+                    cells.append('plan')
+                elif is_beyond:
+                    cells.append('beyond')
+                elif is_act:
+                    cells.append('actual')
+                else:
+                    cells.append('empty')
+
+            act_dur = None
+            if t.actual_start and t.actual_finish:
+                act_dur = max(1, (t.actual_finish - t.actual_start).days + 1)
+            elif t.actual_start:
+                act_dur = max(1, (today - t.actual_start).days + 1)
+
+            planner_tasks.append({
+                'id': t.id,
+                'order': t.order,
+                'activity': t.activity,
+                'is_milestone': t.is_milestone,
+                'is_delayed': t.is_delayed,
+                'status': t.status,
+                'plan_start': t.planned_start.strftime('%Y-%m-%d') if t.planned_start else '—',
+                'plan_duration': dur,
+                'plan_end': p_finish.strftime('%Y-%m-%d') if p_finish else '—',
+                'actual_start': t.actual_start.strftime('%Y-%m-%d') if t.actual_start else '—',
+                'actual_duration': act_dur or '—',
+                'progress_percent': t.progress_percent,
+                'cells': cells,
+            })
+
+        # ── 3. Work / Zone Schedule Matrix (milestones from real scoped tasks) ──
+        zone_stages = []
+        zone_rows = []
+        project_milestones = [
+            {
+                'name': t.activity,
+                'date': (t.planned_finish or t.planned_start).strftime('%d-%b-%Y')
+                if (t.planned_finish or t.planned_start) else '—',
+            }
+            for t in tasks if t.is_milestone
+        ]
 
         gantt_payload = {
             'allTasks': gantt_tasks,
             'rulerMonths': ruler_months,
-            'monthlySchedule': monthly_data['tasks'],
-            'monthlySlots': monthly_data['slots'],
-            'monthlyMonths': monthly_data['months'],
-            'monthlyPhases': monthly_data['phases'],
+            'monthlySchedule': monthly_tasks,
+            'monthlySlots': monthly_slots,
+            'monthlyMonths': monthly_months,
+            'monthlyPhases': monthly_phases,
             'plannerDays': planner_days,
             'plannerTasks': planner_tasks,
             'zoneStages': zone_stages,

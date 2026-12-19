@@ -102,6 +102,12 @@
         </template>
       </tbody>
     </table>
+
+    <template x-if="filteredMonthlyTasks.length === 0">
+      <div class="p-8 text-center">
+        <c-empty-state icon="calendar" title="No monthly schedule tasks" description="Add tasks with planned dates or import a Gantt schedule to view the monthly timeline."></c-empty-state>
+      </div>
+    </template>
   </div>
 
   {# Visual Timeline Legend #}

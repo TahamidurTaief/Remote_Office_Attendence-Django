@@ -42,6 +42,12 @@
         </template>
       </tbody>
     </table>
+
+    <template x-if="zoneRows.length === 0">
+      <div class="p-8 text-center">
+        <c-empty-state icon="layers" title="No zone schedule data" description="Zone-level schedule stages will appear here when configured for this project."></c-empty-state>
+      </div>
+    </template>
   </div>
 
   {# Key Project Milestones Section #}
