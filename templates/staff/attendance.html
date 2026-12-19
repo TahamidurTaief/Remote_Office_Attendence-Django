@@ -220,7 +220,7 @@ function submitForgotCheckoutForm(e) {
     const form = e.target;
     const formData = new FormData(form);
 
-    fetch('/attendance/forgot-checkout/', {
+    fetch('{% url "attendance:submit_forgot_checkout" %}', {
         method: 'POST',
         headers: { 'X-CSRFToken': '{{ csrf_token }}' },
         body: formData
@@ -244,7 +244,7 @@ function submitCorrectionForm(e) {
     const form = e.target;
     const formData = new FormData(form);
 
-    fetch('/attendance/correction/', {
+    fetch('{% url "attendance:submit_attendance_correction" %}', {
         method: 'POST',
         headers: { 'X-CSRFToken': '{{ csrf_token }}' },
         body: formData
