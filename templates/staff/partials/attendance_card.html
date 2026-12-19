@@ -10,6 +10,9 @@
 
 <input type="hidden" id="tracking-interval" value="{{ tracking_interval|default:0 }}">
 
+<c-unresolved-session-alert :session="unresolved_session" extra_class="mb-4" />
+<c-forgot-checkout-sheet />
+
 {% if active_session %}
 <div class="bg-emerald-900 rounded-2xl p-6 text-white shadow-sm mb-4">
     <div class="flex items-center justify-between mb-4">
@@ -354,6 +357,9 @@
                             else window.location.reload();
                         } else {
                             window.showToast('Error: ' + res.error, 'error');
+                            if (res.code === 'UNRESOLVED_PREVIOUS_SESSION' && res.unresolved_session_id && window.openForgotCheckoutModal) {
+                                window.openForgotCheckoutModal(res.unresolved_session_id);
+                            }
                             btn.innerHTML = 'Check Out';
                             btn.disabled = false;
                         }

@@ -69,6 +69,9 @@
     </button>
   </div>
 
+  {# ── Unresolved Previous Session Alert ───────────────────────────────── #}
+  <c-unresolved-session-alert :session="unresolved_session" />
+
   {# ── Form Container ─────────────────────────────────────────────────── #}
   <form id="check-in-form" onsubmit="event.preventDefault(); submitCheckIn();">
     {% csrf_token %}
@@ -441,6 +444,8 @@
   {# ── 9. Android Bottom Navigation (< 768px) ─────────────────────────── #}
   <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
 </div>
+
+<c-forgot-checkout-sheet />
 
 <c-slot name="scripts">
 {{ office_config|json_script:"office-config-data" }}
@@ -1094,6 +1099,9 @@
           }
         }
         if (window.showToast) showToast(data.error || 'Check-in failed', 'error');
+        if (data.code === 'UNRESOLVED_PREVIOUS_SESSION' && data.unresolved_session_id && window.openForgotCheckoutModal) {
+          window.openForgotCheckoutModal(data.unresolved_session_id);
+        }
         if (data.error && data.error.includes('already checked in')) {
           setTimeout(() => { window.location.reload(); }, 1200);
           return;
@@ -1286,6 +1294,9 @@
         setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
       } else {
         if (window.showToast) showToast(data.error || 'Check-out failed', 'error');
+        if (data.code === 'UNRESOLVED_PREVIOUS_SESSION' && data.unresolved_session_id && window.openForgotCheckoutModal) {
+          window.openForgotCheckoutModal(data.unresolved_session_id);
+        }
         btn.disabled = false;
         btn.innerHTML = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
       }

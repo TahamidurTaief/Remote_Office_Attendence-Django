@@ -16,11 +16,14 @@ Props:
 - total_expenses: integer or float
 - extra_class: string
 {% endcomment %}
-<c-vars employee="" active_session="" is_checked_in="" total_leave_left="12" pending_leave_count="0" pending_tasks="" field_visits="" my_expenses="" unread_notifications="2" month_days_count="22" total_expenses="3450" extra_class="" />
+<c-vars employee="" active_session="" unresolved_session="" is_checked_in="" total_leave_left="12" pending_leave_count="0" pending_tasks="" field_visits="" my_expenses="" unread_notifications="2" month_days_count="22" total_expenses="3450" extra_class="" />
 
 <div class="space-y-3.5 max-w-md mx-auto pb-16 select-none {{ extra_class }}">
   {# ── 1. Mobile App Header (< 768px) ────────────────────────────────── #}
   <c-mobile-app-header :employee="employee" :active_session="active_session" :unread_notifications="unread_notifications"></c-mobile-app-header>
+
+  <c-unresolved-session-alert :session="unresolved_session" />
+  <c-forgot-checkout-sheet />
 
   {# ── 2. Primary Attendance Card (Image 2) ───────────────────────────── #}
   <div class="bg-white dark:bg-slate-900 rounded-2xl border border-blue-200/90 dark:border-slate-800 p-4 shadow-xs relative overflow-hidden">

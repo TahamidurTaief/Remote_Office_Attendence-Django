@@ -586,7 +586,7 @@ def get_current_active_session_info(employee, now=None, policy=None):
     from apps.attendance.models import Attendance
 
     if not employee:
-        return {'active_session': None, 'unresolved_past_count': 0}
+        return {'active_session': None, 'unresolved_past_count': 0, 'unresolved_session': None}
 
     ref_now = now or timezone.localtime()
     local_today = timezone.localdate(ref_now)
@@ -601,15 +601,22 @@ def get_current_active_session_info(employee, now=None, policy=None):
     )
 
     if not open_sessions:
-        return {'active_session': None, 'unresolved_past_count': 0}
+        return {'active_session': None, 'unresolved_past_count': 0, 'unresolved_session': None}
 
     active = None
     past_count = 0
+    unresolved_session = None
     for s in open_sessions:
         eligible = is_session_open_for_event(s, ref_now, employee=employee, local_today=local_today)
         if eligible and active is None:
             active = s
         elif not eligible:
             past_count += 1
+            if unresolved_session is None:
+                unresolved_session = s
 
-    return {'active_session': active, 'unresolved_past_count': past_count}
+    return {
+        'active_session': active,
+        'unresolved_past_count': past_count,
+        'unresolved_session': unresolved_session,
+    }

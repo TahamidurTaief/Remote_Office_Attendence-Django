@@ -115,6 +115,9 @@ class MissingCheckoutReminderIntegrationTests(TestCase):
         self.assertTrue(res_legacy["sent"])
         self.assertEqual(res_legacy["action"], "checkout")
 
+        legacy_att.check_out_time = datetime(2026, 11, 23, 18, 0, 0, tzinfo=BD_TZ)
+        legacy_att.save(update_fields=["check_out_time"])
+
         # Snapshotted session with 18:00 end and 09:00 next-day deadline, even after schedule edit
         snap_att = Attendance.objects.create(
             employee=self.emp,
@@ -167,18 +170,7 @@ class MissingCheckoutReminderIntegrationTests(TestCase):
             r1 = evaluate_and_send_missing_checkout_reminder(self.emp, now=t0)
         self.assertTrue(r1["sent"])
 
-        # Another session becomes eligible at 18:15 today; evaluating at 18:30 must deduplicate
-        Attendance.objects.create(
-            employee=self.emp,
-            date=datetime(2026, 11, 25).date(),
-            check_in_time=datetime(2026, 11, 25, 9, 5, 0, tzinfo=BD_TZ),
-            attendance_type="check_in",
-            type="office",
-            shift_date=datetime(2026, 11, 25).date(),
-            shift_start_time=time(9, 0),
-            shift_end_time=time(18, 0),
-            checkout_deadline_at=datetime(2026, 11, 26, 9, 0, 0, tzinfo=BD_TZ),
-        )
+        # Evaluating again 15m later must deduplicate without resetting anchor
         with patch("apps.attendance.reminder_service.send_web_push", return_value=True):
             r_early = evaluate_and_send_missing_checkout_reminder(
                 self.emp, now=t0 + timedelta(minutes=15)

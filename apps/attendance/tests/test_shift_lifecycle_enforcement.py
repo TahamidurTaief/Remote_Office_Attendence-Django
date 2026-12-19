@@ -67,8 +67,8 @@ class ShiftLifecycleEnforcementTests(TestCase):
             joined_date=datetime(2026, 10, 1, tzinfo=BD_TZ).date(),
         )
 
-    def test_1_default_policy_is_unactivated_and_legacy_sessions_stay_compatible(self):
-        """Default policy leaves shift_lifecycle_enforced=False; unsnapshotted sessions have no invented deadline."""
+    def test_1_default_policy_is_unactivated_and_expired_checkout_blocked(self):
+        """Default policy leaves shift_lifecycle_enforced=False; expired sessions cannot be closed via check_out."""
         self.assertFalse(self.policy.shift_lifecycle_enforced)
         self.assertIsNone(self.policy.shift_lifecycle_activated_at)
 
@@ -83,22 +83,22 @@ class ShiftLifecycleEnforcementTests(TestCase):
         self.assertIsNone(legacy_att.checkout_deadline_at)
         self.assertIsNone(legacy_att.shift_date)
 
-        # Legacy explicit checkout still works even days later when unsnapshotted
+        # Expired session cannot be checked out days later even when shift_lifecycle_enforced=False
         later = datetime(2026, 11, 25, 17, 0, 0, tzinfo=BD_TZ)
-        with patch("django.utils.timezone.now", return_value=later), patch(
-            "django.utils.timezone.localtime", return_value=later
-        ), patch("apps.attendance.transaction_service.notify_admins"):
-            res = AttendanceTransactionService.check_out(
-                self.user,
-                {
-                    "session_id": legacy_att.id,
-                    "latitude": 23.8103,
-                    "longitude": 90.4125,
-                    "accuracy": 20,
-                },
-                validate_photo=False,
-            )
-            self.assertTrue(res["success"])
+        with patch("django.utils.timezone.now", return_value=later):
+            with self.assertRaises(AttendanceTransactionError) as cm:
+                AttendanceTransactionService.check_out(
+                    self.user,
+                    {
+                        "session_id": legacy_att.id,
+                        "latitude": 23.8103,
+                        "longitude": 90.4125,
+                        "accuracy": 20,
+                    },
+                    validate_photo=False,
+                )
+            self.assertEqual(cm.exception.status_code, 400)
+            self.assertEqual(cm.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
 
     def test_2_activated_snapshot_is_immutable_across_schedule_edits(self):
         """Activated check-in stores immutable snapshot; subsequent OfficeSchedule edits do not move deadline."""
@@ -200,22 +200,13 @@ class ShiftLifecycleEnforcementTests(TestCase):
             )
             self.assertTrue(co["success"])
 
-    def test_4_old_unresolved_never_blocks_new_shift_and_offline_chain_idempotent(self):
-        """Multiple historical open sessions do not block today's check-in; duplicate same-shift rejected; bulk_sync chain works."""
+    def test_4_old_unresolved_returns_409_and_offline_chain_idempotent_after_resolution(self):
+        """Historical open session returns 409 UNRESOLVED_PREVIOUS_SESSION; once resolved, bulk_sync chain works."""
         self.policy.shift_lifecycle_enforced = True
         self.policy.save()
 
-        # Two historical unresolved sessions (yesterday and day before)
+        # Historical unresolved session from yesterday
         h1 = Attendance.objects.create(
-            employee=self.emp,
-            date=datetime(2026, 11, 23).date(),
-            check_in_time=datetime(2026, 11, 23, 9, 0, 0, tzinfo=BD_TZ),
-            attendance_type="check_in",
-            type="office",
-            shift_date=datetime(2026, 11, 23).date(),
-            checkout_deadline_at=datetime(2026, 11, 24, 9, 0, 0, tzinfo=BD_TZ),
-        )
-        h2 = Attendance.objects.create(
             employee=self.emp,
             date=datetime(2026, 11, 24).date(),
             check_in_time=datetime(2026, 11, 24, 9, 0, 0, tzinfo=BD_TZ),
@@ -226,6 +217,23 @@ class ShiftLifecycleEnforcementTests(TestCase):
         )
 
         today_now = datetime(2026, 11, 25, 17, 0, 0, tzinfo=BD_TZ)
+        with patch("django.utils.timezone.now", return_value=today_now), patch(
+            "django.utils.timezone.localtime", return_value=today_now
+        ):
+            with self.assertRaises(AttendanceTransactionError) as cm_409:
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
+                    validate_photo=False,
+                )
+            self.assertEqual(cm_409.exception.status_code, 409)
+            self.assertEqual(cm_409.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
+            self.assertEqual(cm_409.exception.payload.get("unresolved_session_id"), h1.id)
+
+        # Resolve historical session (e.g., via approved forgot-checkout)
+        h1.check_out_time = datetime(2026, 11, 24, 18, 0, 0, tzinfo=BD_TZ)
+        h1.save(update_fields=["check_out_time"])
+
         ci_uuid = str(uuid.uuid4())
         co_uuid = str(uuid.uuid4())
         ci_time = datetime(2026, 11, 25, 9, 10, 0, tzinfo=BD_TZ).isoformat()
@@ -255,13 +263,14 @@ class ShiftLifecycleEnforcementTests(TestCase):
             self.assertEqual(r1.status_code, 200)
             self.assertEqual(r1.json()["synced"], 1)
 
-            # Same-shift duplicate check-in must be rejected
-            with self.assertRaises(AttendanceTransactionError):
+            # Same-shift duplicate check-in must be rejected with 400
+            with self.assertRaises(AttendanceTransactionError) as cm_dup:
                 AttendanceTransactionService.check_in(
                     self.user,
                     {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 20},
                     validate_photo=False,
                 )
+            self.assertEqual(cm_dup.exception.status_code, 400)
 
             # Dependent offline checkout targets the new session cleanly and is idempotent on retry
             bulk_co = {
@@ -285,12 +294,6 @@ class ShiftLifecycleEnforcementTests(TestCase):
             r2 = self.client.post(reverse("attendance:bulk_sync"), data=json.dumps(bulk_co), content_type="application/json")
             self.assertEqual(r2.status_code, 200)
             self.assertEqual(r2.json()["synced"], 2)
-
-        # Historical open sessions remain completely untouched
-        h1.refresh_from_db()
-        h2.refresh_from_db()
-        self.assertIsNone(h1.check_out_time)
-        self.assertIsNone(h2.check_out_time)
 
     def test_5_surfaces_expose_consistent_active_session_and_unresolved_past_count(self):
         """attendance_status, staff:home, staff:attendance_card, and staff:check_in ignore expired past sessions."""

@@ -160,7 +160,7 @@ class MissingCheckoutReminderTests(TestCase):
             self.assertEqual(mock_push.call_count, 4)
 
     def test_3_resolved_checkout_stops_reminders_and_unresolved_sessions_group(self):
-        """Grouped reminder covers multiple unresolved sessions; once checked out, reminders stop."""
+        """Reminder covers unresolved session; once checked out, reminders stop."""
         s1 = Attendance.objects.create(
             employee=self.emp,
             date=datetime(2026, 11, 24, 9, 0, 0, tzinfo=BD_TZ).date(),
@@ -173,26 +173,26 @@ class MissingCheckoutReminderTests(TestCase):
             shift_end_time=time(18, 0),
             checkout_deadline_at=datetime(2026, 11, 25, 9, 0, 0, tzinfo=BD_TZ),
         )
-        s2 = Attendance.objects.create(
-            employee=self.emp,
-            date=datetime(2026, 11, 25, 9, 0, 0, tzinfo=BD_TZ).date(),
-            check_in_time=datetime(2026, 11, 25, 9, 0, 0, tzinfo=BD_TZ),
-            attendance_type="check_in",
-            type="office",
-            status="on_time",
-        )
 
         with patch("apps.attendance.reminder_service.send_web_push", return_value=True):
-            r_grouped = evaluate_and_send_missing_checkout_reminder(
+            r_corr = evaluate_and_send_missing_checkout_reminder(
                 self.emp, now=datetime(2026, 11, 25, 18, 15, 0, tzinfo=BD_TZ)
             )
-            self.assertTrue(r_grouped["sent"])
-            self.assertEqual(r_grouped["session_ids"], [s1.id, s2.id])
-            self.assertEqual(r_grouped["action"], "correction")
+            self.assertTrue(r_corr["sent"])
+            self.assertEqual(r_corr["session_ids"], [s1.id])
+            self.assertEqual(r_corr["action"], "correction")
 
-            # Resolve both sessions -> no further reminder
+            # Resolve s1, open s2 for today, resolve s2 -> no further reminder
             s1.check_out_time = datetime(2026, 11, 24, 18, 0, 0, tzinfo=BD_TZ)
             s1.save(update_fields=["check_out_time"])
+            s2 = Attendance.objects.create(
+                employee=self.emp,
+                date=datetime(2026, 11, 25, 9, 0, 0, tzinfo=BD_TZ).date(),
+                check_in_time=datetime(2026, 11, 25, 9, 0, 0, tzinfo=BD_TZ),
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
             s2.check_out_time = datetime(2026, 11, 25, 18, 20, 0, tzinfo=BD_TZ)
             s2.save(update_fields=["check_out_time"])
 

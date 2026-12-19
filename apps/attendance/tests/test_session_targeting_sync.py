@@ -263,8 +263,8 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
                 type="office",
                 status="on_time",
             )
-            session_b = Attendance.objects.create(
-                employee=self.staff_emp,
+            other_open = Attendance.objects.create(
+                employee=self.other_emp,
                 date=today,
                 check_in_time=self._bd_dt(today, 9, 0),
                 attendance_type="check_in",
@@ -298,10 +298,21 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             self.assertEqual(resp.status_code, 200)
             self.assertEqual(resp.json()["synced"], 1)
 
+            session_b = Attendance.objects.create(
+                employee=self.staff_emp,
+                date=today,
+                check_in_time=self._bd_dt(today, 9, 0),
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
+
             session_a.refresh_from_db()
             session_b.refresh_from_db()
+            other_open.refresh_from_db()
             self.assertEqual(session_a.check_out_time, self._bd_dt(yesterday, 18, 0))
             self.assertIsNone(session_b.check_out_time)
+            self.assertIsNone(other_open.check_out_time)
             self.assertEqual(Attendance.objects.filter(employee=self.staff_emp).count(), 2)
             self.assertEqual(
                 AttendanceLocation.objects.filter(attendance=session_a, event="check_out").count(),
@@ -389,17 +400,8 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             "apps.attendance.transaction_service.notify_admins"
         ):
             today = FIXED_NOW.date()
-            yesterday = today - timedelta(days=1)
 
-            # Existing open session A (yesterday) and B (today)
-            sess_a = Attendance.objects.create(
-                employee=self.staff_emp,
-                date=yesterday,
-                check_in_time=self._bd_dt(yesterday, 9, 0),
-                attendance_type="check_in",
-                type="office",
-                status="on_time",
-            )
+            # Existing open session B (today)
             sess_b = Attendance.objects.create(
                 employee=self.staff_emp,
                 date=today,
@@ -452,22 +454,10 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             self.assertTrue(co_res["blocked"])
             self.assertTrue(co_res["permanent"])
 
-            # Neither sess_a nor sess_b was touched
-            sess_a.refresh_from_db()
             sess_b.refresh_from_db()
-            self.assertIsNone(sess_a.check_out_time)
             self.assertIsNone(sess_b.check_out_time)
 
-            # Legacy no-session_id online checkout when 2 open sessions exist -> rejected with 400
-            with self.assertRaises(AttendanceTransactionError) as cm_online_ambig:
-                AttendanceTransactionService.check_out(
-                    self.staff_user,
-                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15},
-                    validate_photo=False,
-                )
-            self.assertEqual(cm_online_ambig.exception.status_code, 400)
-
-            # Malformed / foreign / missing session_id while multiple sessions exist -> rejected
+            # Malformed / foreign / missing session_id -> rejected
             for bad_sid in ["abc", -1, True, 999999]:
                 with self.assertRaises(AttendanceTransactionError):
                     AttendanceTransactionService.check_out(
@@ -879,7 +869,7 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
                 sync_uuid=uuid_a,
             )
             sess_b = Attendance.objects.create(
-                employee=self.staff_emp,
+                employee=self.other_emp,
                 date=today,
                 check_in_time=self._bd_dt(today, 9, 0),
                 attendance_type="check_in",
@@ -905,7 +895,7 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
                                     "latitude": 23.8103,
                                     "longitude": 90.4125,
                                     "accuracy": 15,
-                                    "client_event_time": self._bd_dt(today, 17, 0).isoformat(),
+                                    "client_event_time": self._bd_dt(yesterday, 18, 0).isoformat(),
                                 },
                             }
                         ]
@@ -1015,14 +1005,6 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
                 type="office",
                 status="on_time",
             )
-            sess_b = Attendance.objects.create(
-                employee=self.staff_emp,
-                date=today,
-                check_in_time=self._bd_dt(today, 9, 0),
-                attendance_type="check_in",
-                type="office",
-                status="on_time",
-            )
 
             co_uuid = str(uuid.uuid4())
             self.client.force_login(self.staff_user)
@@ -1052,6 +1034,15 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             self.assertEqual(first_resp.status_code, 200)
             self.assertEqual(first_resp.json()["synced"], 1)
 
+            sess_b = Attendance.objects.create(
+                employee=self.staff_emp,
+                date=today,
+                check_in_time=self._bd_dt(today, 9, 0),
+                attendance_type="check_in",
+                type="office",
+                status="on_time",
+            )
+
             # Retry with same sync_uuid but changed target sess_b -> rejected, sess_b untouched
             changed_resp = self.client.post(
                 reverse("attendance:bulk_sync"),
@@ -1079,7 +1070,7 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             sess_b.refresh_from_db()
             self.assertIsNone(sess_b.check_out_time)
 
-    # Group 13: Stale historical open session does not block today's client_event_time checkout
+    # Group 13: Stale historical open session blocks checkout with UNRESOLVED_PREVIOUS_SESSION; today session closes cleanly
     def test_group_13_stale_previous_day_open_session_disambiguates_today_checkout(self):
         with patch("django.utils.timezone.now", return_value=FIXED_NOW), patch(
             "apps.attendance.transaction_service.notify_admins"
@@ -1095,58 +1086,41 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
                 type="office",
                 status="on_time",
             )
+            with self.assertRaises(AttendanceTransactionError) as cm_stale:
+                AttendanceTransactionService.check_out(
+                    self.staff_user,
+                    {
+                        "latitude": 23.8103,
+                        "longitude": 90.4125,
+                        "accuracy": 15,
+                        "client_event_time": self._bd_dt(today, 17, 30).isoformat(),
+                    },
+                    validate_photo=False,
+                )
+            self.assertEqual(cm_stale.exception.status_code, 400)
+            self.assertEqual(cm_stale.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
+            stale_sess.refresh_from_db()
+            self.assertIsNone(stale_sess.check_out_time)
+
             today_sess = Attendance.objects.create(
-                employee=self.staff_emp,
+                employee=self.other_emp,
                 date=today,
                 check_in_time=self._bd_dt(today, 12, 4),
                 attendance_type="check_in",
                 type="office",
                 status="late",
             )
-
             res = AttendanceTransactionService.check_out(
-                self.staff_user,
+                self.other_user,
                 {
                     "latitude": 23.8103,
                     "longitude": 90.4125,
                     "accuracy": 15,
-                    "client_event_time": self._bd_dt(today, 19, 8).isoformat(),
+                    "client_event_time": self._bd_dt(today, 17, 30).isoformat(),
                 },
                 validate_photo=False,
             )
             self.assertTrue(res["success"])
             self.assertEqual(res["session_id"], today_sess.id)
             today_sess.refresh_from_db()
-            stale_sess.refresh_from_db()
             self.assertIsNotNone(today_sess.check_out_time)
-            self.assertIsNone(stale_sess.check_out_time)
-
-            # Two open sessions on the same day without session_id still fail as ambiguous
-            Attendance.objects.create(
-                employee=self.other_emp,
-                date=today,
-                check_in_time=self._bd_dt(today, 9, 0),
-                attendance_type="check_in",
-                type="office",
-                status="on_time",
-            )
-            Attendance.objects.create(
-                employee=self.other_emp,
-                date=today,
-                check_in_time=self._bd_dt(today, 13, 0),
-                attendance_type="check_in",
-                type="office",
-                status="late",
-            )
-            with self.assertRaises(AttendanceTransactionError) as cm:
-                AttendanceTransactionService.check_out(
-                    self.other_user,
-                    {
-                        "latitude": 23.8103,
-                        "longitude": 90.4125,
-                        "accuracy": 15,
-                        "client_event_time": self._bd_dt(today, 19, 8).isoformat(),
-                    },
-                    validate_photo=False,
-                )
-            self.assertEqual(cm.exception.status_code, 400)

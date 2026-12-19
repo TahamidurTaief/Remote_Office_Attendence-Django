@@ -1,0 +1,117 @@
+<div x-data="{ open: false }"
+     @open-forgot-modal.window="open = true"
+     @keydown.escape.window="open = false"
+     id="forgot-checkout-bottomsheet">
+    <div x-show="open"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0"
+         x-transition:enter-end="opacity-100"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100"
+         x-transition:leave-end="opacity-0"
+         class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs"
+         @click="open = false"
+         x-cloak>
+    </div>
+
+    <div x-show="open"
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="translate-y-full"
+         x-transition:enter-end="translate-y-0"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="translate-y-0"
+         x-transition:leave-end="translate-y-full"
+         class="fixed bottom-0 left-0 right-0 z-50 max-w-md mx-auto bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl p-5 select-none"
+         x-cloak>
+        <div class="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3"></div>
+
+        <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+            <h3 class="text-base font-bold text-slate-900 dark:text-white">Forgot Check-out Request</h3>
+            <button type="button" @click="open = false" class="p-1 text-slate-400 hover:text-slate-600 transition-colors">
+                <i data-lucide="x" class="w-5 h-5 stroke-[2]"></i>
+            </button>
+        </div>
+
+        <form onsubmit="submitForgotCheckoutForm(event)" class="space-y-3.5 pt-3">
+            {% csrf_token %}
+            <input type="hidden" name="attendance_id" id="forgot-checkout-att-id">
+
+            <div>
+                <label class="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1.5">Check-out Time</label>
+                <div class="relative">
+                    <span class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                        <i data-lucide="clock" class="w-4 h-4 stroke-[2]"></i>
+                    </span>
+                    <input type="datetime-local"
+                           name="check_out_time"
+                           required
+                           class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none transition-all">
+                </div>
+            </div>
+
+            <div>
+                <label class="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1.5">Reason</label>
+                <textarea name="reason"
+                          rows="3"
+                          required
+                          placeholder="Explain reason for missed checkout..."
+                          class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none resize-none transition-all"></textarea>
+            </div>
+
+            <div class="flex items-center justify-end gap-3 pt-2">
+                <c-button type="button" variant="secondary" size="sm" label="Cancel" attrs="@click=&quot;open = false&quot;"></c-button>
+                <c-button type="submit" variant="primary" size="sm" label="Submit"></c-button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<script>
+if (typeof window.openForgotCheckoutModal !== 'function') {
+    window.openForgotCheckoutModal = function(attId) {
+        const el = document.getElementById('forgot-checkout-att-id');
+        if (el) el.value = attId;
+        window.dispatchEvent(new CustomEvent('open-forgot-modal'));
+    };
+}
+
+if (typeof window.submitForgotCheckoutForm !== 'function') {
+    window.submitForgotCheckoutForm = function(e) {
+        e.preventDefault();
+        const form = e.target;
+        const formData = new FormData(form);
+        const csrfInput = form.querySelector('[name=csrfmiddlewaretoken]');
+        const csrfToken = (window.CSRFProvider && typeof window.CSRFProvider.getToken === 'function')
+            ? window.CSRFProvider.getToken()
+            : (csrfInput ? csrfInput.value : '');
+
+        fetch("{% url 'attendance:submit_forgot_checkout' %}", {
+            method: 'POST',
+            headers: csrfToken ? { 'X-CSRFToken': csrfToken } : {},
+            credentials: 'same-origin',
+            body: formData
+        })
+        .then(r => {
+            const contentType = r.headers.get('content-type') || '';
+            if ((r.redirected && r.url && r.url.includes('/login')) || !contentType.includes('application/json')) {
+                if (window.showToast) window.showToast('Session expired, please log in again', 'warning');
+                setTimeout(() => { window.location.href = '/login/'; }, 1000);
+                return null;
+            }
+            return r.json();
+        })
+        .then(data => {
+            if (!data) return;
+            if (data.success) {
+                if (window.showToast) window.showToast('Request submitted successfully!', 'success');
+                setTimeout(() => window.location.reload(), 1000);
+            } else {
+                if (window.showToast) window.showToast('Error: ' + (data.error || 'Failed to submit'), 'error');
+            }
+        })
+        .catch(() => {
+            if (window.showToast) window.showToast('Network error. Please try again.', 'error');
+        });
+    };
+}
+</script>

@@ -487,6 +487,17 @@ class AttendanceTransactionService:
                     }
                 raise AttendanceTransactionError('You are already checked in. Please check out first.', 400)
 
+            if open_sessions:
+                unresolved = open_sessions[0]
+                raise AttendanceTransactionError(
+                    'You have an unresolved previous check-in session. Please submit a forgot-checkout request.',
+                    409,
+                    payload={
+                        'unresolved_session_id': unresolved.id,
+                        'code': 'UNRESOLVED_PREVIOUS_SESSION',
+                    },
+                )
+
             from django.conf import settings
             require_gps = getattr(settings, 'REQUIRE_GPS', True)
 
@@ -917,10 +928,15 @@ class AttendanceTransactionService:
             if not attendance.check_in_time:
                 raise AttendanceTransactionError('Malformed session: missing check-in time. Please submit an attendance correction request.', 400)
 
-            if attendance.checkout_deadline_at is not None and event_time >= attendance.checkout_deadline_at:
+            from .schedule_utils import is_session_open_for_event
+            if not is_session_open_for_event(attendance, event_time, employee=emp_locked, local_today=today):
                 raise AttendanceTransactionError(
-                    'Checkout window has expired (deadline passed at next shift start). Please submit a forgot-checkout or attendance correction request.',
+                    'Checkout window has expired. Please submit a forgot-checkout or attendance correction request instead.',
                     400,
+                    payload={
+                        'code': 'UNRESOLVED_PREVIOUS_SESSION',
+                        'unresolved_session_id': attendance.id,
+                    },
                 )
 
             duration = event_time - attendance.check_in_time

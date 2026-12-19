@@ -39,6 +39,7 @@ def home(request):
     from apps.attendance.schedule_utils import get_current_active_session_info
     session_info = get_current_active_session_info(employee)
     active_session_obj = session_info['active_session']
+    unresolved_session = session_info['unresolved_session']
     active_session = bool(active_session_obj)
 
     total_leave_left = None
@@ -98,6 +99,7 @@ def home(request):
         'field_visits': field_visits,
         'is_checked_in': active_session,
         'active_session': active_session_obj,
+        'unresolved_session': unresolved_session,
         'total_leave_left': total_leave_left if total_leave_left is not None else 12,
         'pending_leave_count': pending_leave_count,
         'pending_tasks': pending_tasks,
@@ -130,6 +132,7 @@ def attendance_card(request):
     policy = get_attendance_policy(employee)
     session_info = get_current_active_session_info(employee, policy=policy)
     active_session = session_info['active_session']
+    unresolved_session = session_info['unresolved_session']
 
     # All completed sessions today (for history strip)
     all_sessions_today = Attendance.objects.filter(
@@ -179,6 +182,7 @@ def attendance_card(request):
     context = {
         'employee':                 employee,
         'active_session':           active_session,
+        'unresolved_session':       unresolved_session,
         'all_sessions_today':       all_sessions_today,
         'stats':                    stats,
         'now':                      timezone.localtime(),
@@ -207,6 +211,7 @@ def check_in_page(request):
     policy = get_attendance_policy(employee)
     session_info = get_current_active_session_info(employee, policy=policy)
     active = session_info['active_session']
+    unresolved_session = session_info['unresolved_session']
 
     today_attendance = Attendance.objects.filter(
         employee=employee,
@@ -242,6 +247,7 @@ def check_in_page(request):
         'employee': employee,
         'policy': policy,
         'active_session': active,
+        'unresolved_session': unresolved_session,
         'today_attendance': today_attendance,
         'recent_attendances': recent_attendances,
         'unread_notifications': unread_notifications,

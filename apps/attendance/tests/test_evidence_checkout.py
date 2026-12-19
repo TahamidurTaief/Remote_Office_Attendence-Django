@@ -163,17 +163,21 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                 # auto_close_past_sessions must be a no-op
                 self.assertEqual(auto_close_past_sessions(self.staff_emp, today), 0)
 
-                res_t = AttendanceTransactionService.check_in(
-                    self.staff_user,
-                    {
-                        "latitude": 23.8103,
-                        "longitude": 90.4125,
-                        "accuracy": 15,
-                        "type": "office",
-                    },
-                    validate_photo=False,
-                )
-                self.assertTrue(res_t["success"])
+                # Today's check_in is blocked with 409 UNRESOLVED_PREVIOUS_SESSION while att_y is open
+                with self.assertRaises(AttendanceTransactionError) as cm_409:
+                    AttendanceTransactionService.check_in(
+                        self.staff_user,
+                        {
+                            "latitude": 23.8103,
+                            "longitude": 90.4125,
+                            "accuracy": 15,
+                            "type": "office",
+                        },
+                        validate_photo=False,
+                    )
+                self.assertEqual(cm_409.exception.status_code, 409)
+                self.assertEqual(cm_409.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
+                self.assertEqual(cm_409.exception.payload.get("unresolved_session_id"), att_y.id)
 
             att_y.refresh_from_db()
             self.assertIsNone(att_y.check_out_time)
@@ -297,7 +301,7 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             self.assertEqual(len(row["field_visits"]), 1)
 
     def test_4_overnight_and_offline_retry_session_matching_and_idempotency(self):
-        """Scenario 4: Overnight & offline retry match yesterday's session even after today's check-in."""
+        """Scenario 4: Overnight 22:00->02:00 checkout succeeds and is idempotent before today's check-in."""
         with patch("django.utils.timezone.now", return_value=self.FROZEN_NOW), \
              patch("apps.attendance.transaction_service.notify_admins"):
             today = timezone.localdate()
@@ -313,19 +317,9 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                 },
                 validate_photo=False,
             )
-            t_in = AttendanceTransactionService.check_in(
-                self.staff_user,
-                {
-                    "latitude": 23.8103,
-                    "longitude": 90.4125,
-                    "accuracy": 15,
-                    "client_event_time": self._bd_dt(today, 9, 0).isoformat(),
-                },
-                validate_photo=False,
-            )
 
             retry_uuid = uuid.uuid4()
-            # Overnight checkout at 02:00 today (before today's 09:00 check-in)
+            # Overnight checkout at 02:00 today (within window)
             out_res = AttendanceTransactionService.check_out(
                 self.staff_user,
                 {
@@ -362,6 +356,17 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                     validate_photo=False,
                 )
             self.assertEqual(cm.exception.status_code, 400)
+
+            t_in = AttendanceTransactionService.check_in(
+                self.staff_user,
+                {
+                    "latitude": 23.8103,
+                    "longitude": 90.4125,
+                    "accuracy": 15,
+                    "client_event_time": self._bd_dt(today, 9, 0).isoformat(),
+                },
+                validate_photo=False,
+            )
 
             y_att = Attendance.objects.get(pk=y_in["session_id"])
             t_att = Attendance.objects.get(pk=t_in["session_id"])
@@ -451,25 +456,16 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             self.assertLessEqual(len(ctx_monthly), 15)
             print(f"\n[BENCHMARK] Daily: {len(ctx_daily)} queries, {daily_ms:.2f}ms | Monthly: {len(ctx_monthly)} queries, {monthly_ms:.2f}ms")
 
-    def test_8_cross_employee_session_id_and_ambiguous_offline_checkout_rejected(self):
-        """Another employee's session_id and ambiguous multiple open sessions fail explicitly without mutation."""
+    def test_8_cross_employee_session_id_and_expired_checkout_rejected(self):
+        """Another employee's session_id and expired checkout fail explicitly without mutation."""
         with patch("django.utils.timezone.now", return_value=self.FROZEN_NOW):
             today = timezone.localdate()
             d1 = today - timedelta(days=2)
-            d2 = today - timedelta(days=1)
 
             s1 = Attendance.objects.create(
                 employee=self.staff_emp,
                 date=d1,
                 check_in_time=self._bd_dt(d1, 9, 0),
-                attendance_type="check_in",
-                type="office",
-                status="on_time",
-            )
-            s2 = Attendance.objects.create(
-                employee=self.staff_emp,
-                date=d2,
-                check_in_time=self._bd_dt(d2, 9, 0),
                 attendance_type="check_in",
                 type="office",
                 status="on_time",
@@ -486,9 +482,9 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             s1.refresh_from_db()
             self.assertIsNone(s1.check_out_time)
 
-            # Ambiguous offline checkout (2 older open sessions, no session_id)
+            # Expired session checkout rejected with UNRESOLVED_PREVIOUS_SESSION
             offline_dt = timezone.localtime(timezone.now() - timedelta(hours=2), BD_TZ)
-            with self.assertRaises(AttendanceTransactionError) as cm_ambig:
+            with self.assertRaises(AttendanceTransactionError) as cm_exp:
                 AttendanceTransactionService.check_out(
                     self.staff_user,
                     {
@@ -499,11 +495,10 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                     },
                     validate_photo=False,
                 )
-            self.assertEqual(cm_ambig.exception.status_code, 400)
+            self.assertEqual(cm_exp.exception.status_code, 400)
+            self.assertEqual(cm_exp.exception.payload.get("code"), "UNRESOLVED_PREVIOUS_SESSION")
             s1.refresh_from_db()
-            s2.refresh_from_db()
             self.assertIsNone(s1.check_out_time)
-            self.assertIsNone(s2.check_out_time)
 
     def test_9_checkout_notification_failure_after_commit_does_not_fail_punch(self):
         """Notification failure in on_commit during check_out does not fail or roll back committed punch."""
@@ -527,7 +522,7 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             self.assertIsNotNone(att.check_out_time)
 
     def test_10_explicit_session_id_yesterday_retry_and_cross_employee_isolation(self):
-        """Explicit session_id closes targeted yesterday session, preserves today's, rejects foreign/malformed IDs, and avoids duplicate writes."""
+        """Explicit session_id closes targeted yesterday session within window, rejects foreign/malformed IDs, and avoids duplicate writes."""
         from apps.attendance.models import AttendanceLocation
 
         with patch("django.utils.timezone.now", return_value=self.FROZEN_NOW), \
@@ -542,16 +537,6 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                     "longitude": 90.4125,
                     "accuracy": 15,
                     "client_event_time": self._bd_dt(yesterday, 20, 0).isoformat(),
-                },
-                validate_photo=False,
-            )
-            t_in = AttendanceTransactionService.check_in(
-                self.staff_user,
-                {
-                    "latitude": 23.8103,
-                    "longitude": 90.4125,
-                    "accuracy": 15,
-                    "client_event_time": self._bd_dt(today, 9, 0).isoformat(),
                 },
                 validate_photo=False,
             )
@@ -582,13 +567,13 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                     "longitude": 90.4125,
                     "accuracy": 15,
                     "session_id": y_in["session_id"],
-                    "client_event_time": self._bd_dt(today, 10, 0).isoformat(),
+                    "client_event_time": self._bd_dt(today, 5, 0).isoformat(),
                     "sync_uuid": checkout_uuid,
                 },
                 validate_photo=False,
             )
             self.assertTrue(out_res["success"])
-            self.assertEqual(out_res["total_hours"], 14.0)
+            self.assertEqual(out_res["total_hours"], 9.0)
 
             loc_count_before = AttendanceLocation.objects.filter(attendance_id=y_in["session_id"], event="check_out").count()
             self.assertEqual(loc_count_before, 1)
@@ -615,16 +600,27 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
                 },
                 validate_photo=False,
             )
-            self.assertEqual(retry_uuid_res["total_hours"], 14.0)
-            self.assertEqual(retry_sid_res["total_hours"], 14.0)
+            self.assertEqual(retry_uuid_res["total_hours"], 9.0)
+            self.assertEqual(retry_sid_res["total_hours"], 9.0)
             self.assertEqual(
                 AttendanceLocation.objects.filter(attendance_id=y_in["session_id"], event="check_out").count(),
                 1,
             )
 
+            t_in = AttendanceTransactionService.check_in(
+                self.staff_user,
+                {
+                    "latitude": 23.8103,
+                    "longitude": 90.4125,
+                    "accuracy": 15,
+                    "client_event_time": self._bd_dt(today, 9, 0).isoformat(),
+                },
+                validate_photo=False,
+            )
+
             y_att = Attendance.objects.get(pk=y_in["session_id"])
             t_att = Attendance.objects.get(pk=t_in["session_id"])
-            self.assertEqual(y_att.check_out_time, self._bd_dt(today, 10, 0))
+            self.assertEqual(y_att.check_out_time, self._bd_dt(today, 5, 0))
             self.assertIsNone(t_att.check_out_time)
 
 
@@ -744,14 +740,14 @@ class OfflineTimestampValidationTests(TestCase):
                 {"latitude": 23.8103, "longitude": 90.4125, "client_event_time": y_in_dt.isoformat(), "accuracy": 15},
                 validate_photo=False,
             )
-            t_in = AttendanceTransactionService.check_in(
-                self.user,
-                {"latitude": 23.8103, "longitude": 90.4125, "client_event_time": t_in_dt.isoformat(), "accuracy": 15},
-                validate_photo=False,
-            )
             y_out = AttendanceTransactionService.check_out(
                 self.user,
                 {"latitude": 23.8103, "longitude": 90.4125, "client_event_time": y_out_dt.isoformat(), "accuracy": 15},
+                validate_photo=False,
+            )
+            t_in = AttendanceTransactionService.check_in(
+                self.user,
+                {"latitude": 23.8103, "longitude": 90.4125, "client_event_time": t_in_dt.isoformat(), "accuracy": 15},
                 validate_photo=False,
             )
             self.assertEqual(y_out["total_hours"], 4.0)

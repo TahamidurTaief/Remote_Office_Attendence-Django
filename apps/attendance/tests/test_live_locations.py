@@ -174,10 +174,10 @@ class LiveLocationsScopeAndBoundsTests(TestCase):
         now = timezone.now()
         yesterday = timezone.localdate() - timedelta(days=1)
 
-        # Older overnight active session
+        # Closed earlier session must not appear as active
         att_old = Attendance.objects.create(
             employee=self.prof_a, date=yesterday, attendance_type="check_in",
-            check_in_time=now - timedelta(hours=14), is_expired=False,
+            check_in_time=now - timedelta(hours=14), check_out_time=now - timedelta(hours=12), is_expired=False,
         )
         AttendanceLocation.objects.create(
             attendance=att_old, event="check_in", latitude=Decimal("23.811111"),
@@ -185,7 +185,7 @@ class LiveLocationsScopeAndBoundsTests(TestCase):
             timestamp=now - timedelta(hours=14),
         )
 
-        # Second open session (more recent overnight/earlier today)
+        # Open overnight session (more recent)
         att_newer = Attendance.objects.create(
             employee=self.prof_a, date=yesterday, attendance_type="check_in",
             check_in_time=now - timedelta(hours=10), is_expired=False,

@@ -1,0 +1,16 @@
+<c-vars session="" extra_class="" />
+{% if session %}
+<c-alert variant="warning" extra_class="{{ extra_class }}">
+  <p class="font-bold text-xs text-amber-900 dark:text-amber-100">
+    You didn't check out on {{ session.date|date:"d M Y" }}
+  </p>
+  <div class="pt-1">
+    <c-button type="button"
+              variant="primary"
+              size="sm"
+              icon="clock"
+              label="Submit forgot checkout"
+              attrs="onclick=&quot;openForgotCheckoutModal('{{ session.id }}')&quot;"></c-button>
+  </div>
+</c-alert>
+{% endif %}
