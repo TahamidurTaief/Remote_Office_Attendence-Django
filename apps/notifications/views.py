@@ -110,18 +110,22 @@ def notification_list(request):
     })
 
 
-@login_required
-def notification_count(request):
+def _get_unread_count(user):
     from apps.accounts.engine import PermissionEngine
     count_query = Notification.objects.filter(
-        recipient=request.user, is_read=False
+        recipient=user, is_read=False
     )
-    is_admin = request.user.is_superuser or PermissionEngine.evaluate(request.user, 'notifications.view').allowed
+    is_admin = user.is_superuser or PermissionEngine.evaluate(user, 'notifications.view').allowed
     if not is_admin:
         count_query = count_query.filter(
             notif_type__in=['task_assigned', 'task_completed', 'task_delayed', 'schedule_event']
         )
-    count = count_query.count()
+    return count_query.count()
+
+
+@login_required
+def notification_count(request):
+    count = _get_unread_count(request.user)
     badge = str(count) if count else ''
     display_class = 'flex' if count else 'hidden'
     return HttpResponse(
@@ -173,6 +177,7 @@ def notification_feed(request):
         response = JsonResponse({
             'notifications': [],
             'next_cursor': latest_id,
+            'unread_count': _get_unread_count(request.user),
         })
         response['Cache-Control'] = 'no-store'
         return response
@@ -221,6 +226,7 @@ def notification_feed(request):
     response = JsonResponse({
         'notifications': results,
         'next_cursor': next_cursor,
+        'unread_count': _get_unread_count(request.user),
     })
     response['Cache-Control'] = 'no-store'
     return response

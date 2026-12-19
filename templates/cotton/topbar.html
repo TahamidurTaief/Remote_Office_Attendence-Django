@@ -100,11 +100,7 @@
     </button>
 
     {# Notifications bell #}
-    <div class="relative"
-         hx-get="{% url 'notifications:count' %}"
-         hx-trigger="load, every 30s"
-         hx-target="#ft-notif-badge"
-         hx-swap="outerHTML">
+    <div class="relative">
       <button type="button"
               data-notification-permission-trigger
               @click.prevent="$dispatch('open-drawer', {id: 'notifications-drawer'}); $dispatch('open-drawer-notifications')"

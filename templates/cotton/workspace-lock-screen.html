@@ -79,17 +79,37 @@
          });
        },
 
+       sendHeartbeat() {
+         if (document.hidden) return;
+         fetch('{% url "accounts:security_heartbeat" %}')
+           .then(res => {
+             if (res.status === 401) {
+               // Force-logged out by admin or session killed -> hard redirect to login
+               window.location.href = '/login/?device_notice=logged_in_elsewhere';
+             }
+           })
+           .catch(err => console.error('Heartbeat check error:', err));
+       },
+
+       startHeartbeatInterval() {
+         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+         if (document.hidden) return;
+         this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), 30000); // 30s polling
+       },
+
        startHeartbeat() {
-         this.heartbeatTimer = setInterval(() => {
-           fetch('{% url "accounts:security_heartbeat" %}')
-             .then(res => {
-               if (res.status === 401) {
-                 // Force-logged out by admin or session killed -> hard redirect to login
-                 window.location.href = '/login/?device_notice=logged_in_elsewhere';
-               }
-             })
-             .catch(err => console.error('Heartbeat check error:', err));
-         }, 30000); // 30s polling
+         this.startHeartbeatInterval();
+         document.addEventListener('visibilitychange', () => {
+           if (document.hidden) {
+             if (this.heartbeatTimer) {
+               clearInterval(this.heartbeatTimer);
+               this.heartbeatTimer = null;
+             }
+           } else {
+             this.sendHeartbeat();
+             this.startHeartbeatInterval();
+           }
+         });
        }
      }"
      class="relative">
