@@ -9,6 +9,7 @@ urlpatterns = [
     path('dashboard/employee-kpis/', views.EmployeeKPIWidgetView.as_view(), name='employee_kpis'),
     path('global-search/', views.GlobalSearchView.as_view(), name='global_search'),
     path('attendance/', views.AdminAttendanceListView.as_view(), name='attendance_list'),
+    path('attendance/live/', views.AdminLiveAttendanceView.as_view(), name='live_attendance'),
     path('attendance/create/', views.AdminAttendanceCreateView.as_view(), name='attendance_create'),
     path('attendance/<int:pk>/edit/', views.AdminAttendanceUpdateView.as_view(), name='attendance_edit'),
     path('attendance/<int:pk>/approve-time-check/', views.ApproveTimeCheckView.as_view(), name='attendance_approve_time_check'),

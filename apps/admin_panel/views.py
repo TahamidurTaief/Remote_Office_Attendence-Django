@@ -59,6 +59,168 @@ def admin_required(view_func):
         return view_func(request, *args, **kwargs)
     return _wrapped
 
+class AdminLiveAttendanceView(AdminRequiredMixin, TemplateView):
+    """Company-wide live attendance board for authorized admins and managers."""
+    required_permission = 'attendance.view'
+    action_type = 'view'
+    template_name = 'admin_panel/attendance/live_attendance.html'
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        from django.db.models import OuterRef, Subquery
+        from apps.attendance.models import AttendanceLocation
+        from apps.branches.utils import is_within_geofence
+
+        scoped_employees = list(
+            get_scoped_employee_queryset(
+                self.request.user, permission_code='attendance.view', action='view'
+            )
+            .select_related('branch', 'master_employee__branch')
+            .order_by('full_name', 'employee_id')
+        )
+
+        today = timezone.localdate()
+        now = timezone.localtime()
+        emp_ids = [e.id for e in scoped_employees]
+
+        open_sessions_by_emp = {}
+        today_sessions_by_emp = defaultdict(list)
+
+        if emp_ids:
+            att_rows = (
+                Attendance.objects.filter(
+                    employee_id__in=emp_ids,
+                    attendance_type='check_in',
+                    is_expired=False,
+                )
+                .filter(Q(date=today) | Q(check_out_time__isnull=True))
+                .order_by('check_in_time', 'id')
+            )
+            for att in att_rows:
+                if att.check_out_time is None:
+                    open_sessions_by_emp[att.employee_id] = att
+                if att.date == today:
+                    today_sessions_by_emp[att.employee_id].append(att)
+
+            latest_sync_ids = [
+                sid for sid in (
+                    EmployeeProfile.objects.filter(id__in=emp_ids)
+                    .annotate(
+                        latest_sync_id=Subquery(
+                            EmployeeLocationSync.objects.filter(
+                                employee_id=OuterRef('pk')
+                            ).order_by('-timestamp', '-id').values('id')[:1]
+                        )
+                    )
+                    .values_list('latest_sync_id', flat=True)
+                ) if sid
+            ]
+            syncs_by_emp = {
+                s.employee_id: s
+                for s in EmployeeLocationSync.objects.filter(id__in=latest_sync_ids)
+            } if latest_sync_ids else {}
+
+            open_session_ids = [s.id for s in open_sessions_by_emp.values()]
+            ci_loc_ids = [
+                lid for lid in (
+                    Attendance.objects.filter(id__in=open_session_ids)
+                    .annotate(
+                        latest_ci_loc_id=Subquery(
+                            AttendanceLocation.objects.filter(
+                                attendance_id=OuterRef('pk'),
+                                event='check_in',
+                                is_expired=False,
+                                latitude__isnull=False,
+                                longitude__isnull=False,
+                            ).order_by('-timestamp', '-id').values('id')[:1]
+                        )
+                    )
+                    .values_list('latest_ci_loc_id', flat=True)
+                ) if lid
+            ] if open_session_ids else []
+            ci_locs_by_att = {
+                loc.attendance_id: loc
+                for loc in AttendanceLocation.objects.filter(id__in=ci_loc_ids)
+            } if ci_loc_ids else {}
+        else:
+            syncs_by_emp = {}
+            ci_locs_by_att = {}
+
+        checked_in_count = 0
+        checked_out_count = 0
+        not_yet_in_count = 0
+        live_rows = []
+
+        for emp in scoped_employees:
+            master = getattr(emp, 'master_employee', None)
+            branch = (
+                getattr(master, 'branch', None)
+                if (master and getattr(master, 'branch_id', None))
+                else getattr(emp, 'branch', None)
+            )
+            open_sess = open_sessions_by_emp.get(emp.id)
+            today_sess = today_sessions_by_emp.get(emp.id, [])
+
+            if open_sess:
+                status_key = 'checked_in'
+                checked_in_count += 1
+                check_in_dt = open_sess.check_in_time
+                elapsed_hours = max(0.0, (now - check_in_dt).total_seconds() / 3600.0) if check_in_dt else 0.0
+                hours_so_far = f"{elapsed_hours:.2f}"
+                sync = syncs_by_emp.get(emp.id)
+                ci_loc = ci_locs_by_att.get(open_sess.id)
+                if sync and (not check_in_dt or sync.timestamp >= check_in_dt):
+                    chosen = sync
+                else:
+                    chosen = ci_loc or sync
+            elif today_sess:
+                status_key = 'checked_out'
+                checked_out_count += 1
+                check_in_dt = today_sess[-1].check_in_time
+                total_hrs = sum(float(s.total_hours or 0) for s in today_sess)
+                hours_so_far = f"{total_hrs:.2f}"
+                chosen = syncs_by_emp.get(emp.id)
+            else:
+                status_key = 'not_yet_in'
+                not_yet_in_count += 1
+                check_in_dt = None
+                hours_so_far = None
+                chosen = None
+
+            if chosen and chosen.latitude is not None and chosen.longitude is not None:
+                last_location_time = chosen.timestamp
+                if branch:
+                    within_geofence, _ = is_within_geofence(
+                        float(chosen.latitude), float(chosen.longitude), branch
+                    )
+                else:
+                    within_geofence = None
+            else:
+                last_location_time = None
+                within_geofence = None
+
+            live_rows.append({
+                'employee_id': emp.employee_id,
+                'full_name': emp.full_name,
+                'branch_name': branch.name if branch else 'Not assigned',
+                'status_key': status_key,
+                'check_in_time': check_in_dt,
+                'hours_so_far': hours_so_far,
+                'last_location_time': last_location_time,
+                'is_within_geofence': within_geofence,
+            })
+
+        context.update({
+            'checked_in_count': checked_in_count,
+            'checked_out_count': checked_out_count,
+            'not_yet_in_count': not_yet_in_count,
+            'live_rows': live_rows,
+            'total_employees': len(scoped_employees),
+            'live_locations_url': '/attendance/live-locations/',
+        })
+        return context
+
+
 class AdminAttendanceListView(AdminRequiredMixin, ListView):
     required_permission = 'attendance.view'
     action_type = 'view'

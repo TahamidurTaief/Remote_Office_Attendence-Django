@@ -499,6 +499,8 @@ def live_locations(request):
             'id',
             'employee_id',
             'full_name',
+            'branch_id',
+            'master_employee__branch_id',
             'latest_session_id',
             'latest_sync_id',
             'latest_ci_loc_id',
@@ -525,6 +527,16 @@ def live_locations(request):
     ci_locs_by_id = (
         AttendanceLocation.objects.in_bulk(ci_loc_ids) if ci_loc_ids else {}
     )
+
+    from apps.branches.models import Branch
+    from apps.branches.utils import is_within_geofence
+
+    branch_ids = {
+        r['master_employee__branch_id'] or r['branch_id']
+        for r in active_emp_rows
+        if (r['master_employee__branch_id'] or r['branch_id'])
+    }
+    branches_by_id = Branch.objects.in_bulk(branch_ids) if branch_ids else {}
 
     today = timezone.localdate()
     result = []
@@ -557,6 +569,13 @@ def live_locations(request):
         if not chosen or chosen.latitude is None or chosen.longitude is None:
             continue
 
+        effective_branch_id = row['master_employee__branch_id'] or row['branch_id']
+        branch_obj = branches_by_id.get(effective_branch_id)
+        if branch_obj:
+            within_geofence, _ = is_within_geofence(float(chosen.latitude), float(chosen.longitude), branch_obj)
+        else:
+            within_geofence = None
+
         result.append({
             'employee_id': row['employee_id'],
             'full_name': row['full_name'],
@@ -568,6 +587,7 @@ def live_locations(request):
             'location_state': location_state,
             'is_overnight': is_overnight,
             'check_in_time': check_in_dt.isoformat() if check_in_dt else None,
+            'is_within_geofence': within_geofence,
         })
 
     resp = JsonResponse({'success': True, 'employees': result})

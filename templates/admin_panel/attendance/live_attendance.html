@@ -1,0 +1,175 @@
+<c-app-shell page_title="Live Attendance | FieldTrack Admin" active_href="{{ request.path }}">
+<div class="p-6 max-w-7xl mx-auto space-y-5"
+     x-data="{
+       loading: false,
+       lastRefreshed: '',
+       liveMap: {},
+       init() {
+         this.refreshLocations();
+       },
+       async refreshLocations() {
+         this.loading = true;
+         try {
+           const res = await fetch('{% url 'attendance:live_locations' %}', {
+             headers: { 'Accept': 'application/json' },
+             credentials: 'same-origin'
+           });
+           if (!res.ok) return;
+           const data = await res.json();
+           const nextMap = {};
+           for (const item of (data.employees || [])) {
+             nextMap[item.employee_id] = item;
+           }
+           this.liveMap = nextMap;
+           this.lastRefreshed = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+         } catch (e) {
+           console.error('Failed to refresh live locations', e);
+         } finally {
+           this.loading = false;
+         }
+       },
+       formatTime(iso) {
+         if (!iso) return '—';
+         const d = new Date(iso);
+         if (isNaN(d.getTime())) return '—';
+         return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+       },
+       formatHours(checkInIso) {
+         if (!checkInIso) return null;
+         const diffMs = Date.now() - new Date(checkInIso).getTime();
+         if (isNaN(diffMs) || diffMs < 0) return '0.00 hrs';
+         return (diffMs / 3600000).toFixed(2) + ' hrs';
+       }
+     }">
+
+  {# ── Header Zone ───────────────────────────────────────────────────────── #}
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div>
+      <h1 class="text-xl font-bold" style="color:var(--text)">Live Attendance Board</h1>
+      <p class="text-xs mt-0.5" style="color:var(--text-muted)">
+        Company-wide real-time attendance and geofence status across scoped employees.
+        <span x-show="lastRefreshed" x-cloak class="ml-1">Last refreshed: <span x-text="lastRefreshed"></span></span>
+      </p>
+    </div>
+    <div class="flex items-center gap-2.5 flex-wrap">
+      <c-button type="button" @click="refreshLocations()" variant="primary" icon="refresh-cw" label="Refresh" size="sm"></c-button>
+      <c-button href="{% url 'admin_panel:attendance_list' %}" variant="secondary" icon="list" label="Attendance Logs" size="sm"></c-button>
+    </div>
+  </div>
+
+  {# ── Summary KPI Cards (Cotton c-kpi-widget) ─────────────────────────────── #}
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <c-kpi-widget
+      label="Checked In Now"
+      value="{{ checked_in_count }}"
+      icon="user-check"
+      color="accent"></c-kpi-widget>
+
+    <c-kpi-widget
+      label="Checked Out"
+      value="{{ checked_out_count }}"
+      icon="log-out"
+      color="primary"></c-kpi-widget>
+
+    <c-kpi-widget
+      label="Not Yet In"
+      value="{{ not_yet_in_count }}"
+      icon="user-x"
+      color="warning"></c-kpi-widget>
+  </div>
+
+  {# ── Live Employee Attendance Table (Cotton c-card + c-table) ────────────── #}
+  <c-card title="Employee Attendance Status" subtitle="Live check-ins, hours worked today, and latest geofence pings">
+    <c-slot name="actions">
+      <c-badge variant="info" label="{{ total_employees }} employee(s)"></c-badge>
+    </c-slot>
+
+    <c-table>
+      <c-slot name="header">
+        <th>Employee</th>
+        <th>Branch</th>
+        <th>Check-In Time</th>
+        <th>Hours So Far</th>
+        <th>Last Location Time</th>
+        <th>Geofence</th>
+      </c-slot>
+
+      {% for row in live_rows %}
+      <tr>
+        <td>
+          <div class="flex items-center gap-2">
+            <div>
+              <p class="font-medium text-gray-900 dark:text-white">{{ row.full_name }}</p>
+              <p class="text-[11px]" style="color:var(--text-muted)">{{ row.employee_id }}</p>
+            </div>
+            {% if row.status_key == 'checked_in' %}
+              <c-badge variant="success" label="Checked In" dot="true"></c-badge>
+            {% elif row.status_key == 'checked_out' %}
+              <c-badge variant="info" label="Checked Out"></c-badge>
+            {% else %}
+              <c-badge variant="neutral" label="Not Yet In"></c-badge>
+            {% endif %}
+          </div>
+        </td>
+        <td class="text-xs" style="color:var(--text-secondary)">{{ row.branch_name }}</td>
+        <td class="text-xs font-medium text-gray-900 dark:text-white">
+          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
+                x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+                x-cloak></span>
+          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+            {% if row.check_in_time %}{{ row.check_in_time|date:"h:i A" }}{% else %}—{% endif %}
+          </span>
+        </td>
+        <td class="text-xs font-semibold text-gray-900 dark:text-white">
+          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
+                x-text="formatHours(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+                x-cloak></span>
+          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+            {% if row.hours_so_far %}{{ row.hours_so_far }} hrs{% else %}—{% endif %}
+          </span>
+        </td>
+        <td class="text-xs" style="color:var(--text-secondary)">
+          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp"
+                x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.timestamp)"
+                x-cloak></span>
+          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp)">
+            {% if row.last_location_time %}{{ row.last_location_time|date:"h:i A" }}{% else %}—{% endif %}
+          </span>
+        </td>
+        <td>
+          <template x-if="liveMap['{{ row.employee_id|escapejs }}']">
+            <span>
+              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === true">
+                <c-badge variant="success" label="Inside Geofence"></c-badge>
+              </template>
+              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === false">
+                <c-badge variant="warning" label="Outside Geofence"></c-badge>
+              </template>
+              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === null">
+                <c-badge variant="neutral" label="No Branch"></c-badge>
+              </template>
+            </span>
+          </template>
+          <span x-show="!liveMap['{{ row.employee_id|escapejs }}']">
+            {% if row.is_within_geofence is True %}
+              <c-badge variant="success" label="Inside Geofence"></c-badge>
+            {% elif row.is_within_geofence is False %}
+              <c-badge variant="warning" label="Outside Geofence"></c-badge>
+            {% else %}
+              <c-badge variant="neutral" label="—"></c-badge>
+            {% endif %}
+          </span>
+        </td>
+      </tr>
+      {% empty %}
+      <tr>
+        <td colspan="6" class="py-6">
+          <c-empty-state icon="users" title="No employees found" description="No active employees match your attendance scope."></c-empty-state>
+        </td>
+      </tr>
+      {% endfor %}
+    </c-table>
+  </c-card>
+
+</div>
+</c-app-shell>

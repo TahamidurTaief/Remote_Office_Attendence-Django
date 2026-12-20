@@ -626,8 +626,8 @@
                x-collapse.duration.200ms
                class="pl-4 pr-1 py-0.5 space-y-0.5"
                x-cloak>
-            <c-sidebar-link href="{% url 'attendance:status' %}" label="Live Attendance" key="live_attendance" :pinned_keys="pinned_keys" is_active="{% if '/attendance/status' in path %}true{% endif %}"></c-sidebar-link>
-            <c-sidebar-link href="{% url 'admin_panel:attendance_list' %}" label="Attendance Logs" key="attendance_logs" :pinned_keys="pinned_keys" is_active="{% if path == '/admin-panel/attendance/' or '/admin-panel/attendance/' in path and '/manual' not in path %}true{% endif %}"></c-sidebar-link>
+            <c-sidebar-link href="{% url 'admin_panel:live_attendance' %}" label="Live Attendance" key="live_attendance" :pinned_keys="pinned_keys" is_active="{% if '/admin-panel/attendance/live' in path %}true{% endif %}"></c-sidebar-link>
+            <c-sidebar-link href="{% url 'admin_panel:attendance_list' %}" label="Attendance Logs" key="attendance_logs" :pinned_keys="pinned_keys" is_active="{% if path == '/admin-panel/attendance/' or '/admin-panel/attendance/' in path and '/manual' not in path and '/live' not in path %}true{% endif %}"></c-sidebar-link>
             <c-sidebar-link href="{% url 'admin_panel:manual_entry' %}" label="Manual Attendance" key="manual_attendance" :pinned_keys="pinned_keys" is_active="{% if '/manual' in path %}true{% endif %}"></c-sidebar-link>
             <c-sidebar-link href="{% url 'admin_panel:reports_main' %}" label="Reports & Analytics Hub" key="reports_hub" :pinned_keys="pinned_keys" is_active="{% if path == '/admin-panel/reports/' %}true{% endif %}"></c-sidebar-link>
             <c-sidebar-link href="{% url 'admin_panel:reports_daily' %}" label="Daily Report" key="daily_report" :pinned_keys="pinned_keys" is_active="{% if '/reports/daily' in path or '/reports/attendance' in path %}true{% endif %}"></c-sidebar-link>
