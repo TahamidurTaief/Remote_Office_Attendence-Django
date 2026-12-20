@@ -235,7 +235,7 @@
 
           <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-800">
             <span class="text-[12px] text-gray-500 dark:text-gray-400 font-medium">Geofence Radius</span>
-            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{% if branch %}{% if branch.radius_meters is not None %}{{ branch.radius_meters }} meters{% elif branch.geofence_radius is not None %}{{ branch.geofence_radius }} meters{% else %}Not assigned{% endif %}{% else %}Not assigned{% endif %}</span>
+            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{% if branch and branch.radius_meters is not None %}{{ branch.radius_meters }} meters{% else %}Not assigned{% endif %}</span>
           </div>
 
           <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-800">

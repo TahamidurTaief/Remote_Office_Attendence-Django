@@ -217,7 +217,7 @@ def check_in_page(request):
     today = timezone.localdate()
 
     from apps.attendance.views import get_attendance_policy
-    from apps.attendance.schedule_utils import get_branch_schedule, get_effective_tracking_interval, get_current_active_session_info
+    from apps.attendance.schedule_utils import get_branch_schedule, get_current_active_session_info
     policy = get_attendance_policy(employee)
     session_info = get_current_active_session_info(employee, policy=policy)
     active = session_info['active_session']

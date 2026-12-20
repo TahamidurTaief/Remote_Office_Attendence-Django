@@ -371,10 +371,7 @@ def location_sync(request):
         else:
             synced_at = None
 
-        from apps.attendance.schedule_utils import (
-            get_current_active_session_info,
-            get_effective_tracking_interval,
-        )
+        from apps.attendance.schedule_utils import get_current_active_session_info
         policy = get_attendance_policy(employee)
         event_ref = client_time or timezone.localtime()
         active = get_current_active_session_info(employee, now=event_ref, policy=policy)['active_session']
