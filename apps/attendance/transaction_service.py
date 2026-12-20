@@ -422,6 +422,12 @@ def _is_admin_or_hr(user):
 
 def _validate_active_employee_actor(user):
     """Validate that user has an active, authorized, non-suspended employee profile."""
+    from apps.attendance.schedule_utils import _SCHEDULE_REQUEST_CACHE
+    req_cache = _SCHEDULE_REQUEST_CACHE.get()
+    user_id = getattr(user, 'pk', None)
+    if req_cache is not None and user_id is not None and user_id in req_cache['actors']:
+        return req_cache['actors'][user_id]
+
     from apps.attendance.views import check_role, get_employee
 
     employee = get_employee(user)
@@ -437,6 +443,8 @@ def _validate_active_employee_actor(user):
         master = user.employee_profile.master_employee
     if master and (master.is_suspended or master.business_status == 'suspended'):
         raise AttendanceTransactionError('Account is suspended.', 403)
+    if req_cache is not None and user_id is not None:
+        req_cache['actors'][user_id] = employee
     return employee
 
 
@@ -462,6 +470,12 @@ def _resolve_project(emp_locked, project_id, today):
         return project
 
     try:
+        from apps.attendance.schedule_utils import _SCHEDULE_REQUEST_CACHE
+        req_cache = _SCHEDULE_REQUEST_CACHE.get()
+        proj_key = (emp_locked.pk, today)
+        if req_cache is not None and proj_key in req_cache['default_projects']:
+            return req_cache['default_projects'][proj_key]
+
         project = Project.objects.filter(Q(project_managers=emp_locked) | Q(site_engineers=emp_locked)).first()
         if not project:
             task = ProjectTask.objects.filter(
@@ -471,6 +485,8 @@ def _resolve_project(emp_locked, project_id, today):
                 project = task.project
         if not project and emp_locked.branch:
             project = Project.objects.filter(branch=emp_locked.branch).first()
+        if req_cache is not None:
+            req_cache['default_projects'][proj_key] = project
         return project
     except Exception:
         return None
@@ -921,12 +937,15 @@ class AttendanceTransactionService:
                 if not attendance:
                     raise AttendanceTransactionError('Invalid attendance session target.', 400)
                 if dep_uuid_obj is not None:
-                    dep_attendance = Attendance.objects.filter(
-                        sync_uuid=dep_uuid_obj,
-                        employee=emp_locked,
-                        attendance_type='check_in',
-                        is_expired=False
-                    ).select_for_update().first()
+                    if attendance.sync_uuid == dep_uuid_obj:
+                        dep_attendance = attendance
+                    else:
+                        dep_attendance = Attendance.objects.filter(
+                            sync_uuid=dep_uuid_obj,
+                            employee=emp_locked,
+                            attendance_type='check_in',
+                            is_expired=False
+                        ).select_for_update().first()
                     if not dep_attendance or dep_attendance.id != attendance.id:
                         raise AttendanceTransactionError(
                             'Conflicting checkout session target and dependency reference.',

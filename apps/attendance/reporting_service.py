@@ -1882,6 +1882,13 @@ def get_monthly_report_data(
     policies = list(AttendancePolicy.objects.all())
     policies_by_branch = {p.branch_id: p for p in policies if p.branch_id is not None}
     global_policy = next((p for p in policies if p.branch_id is None), None)
+    from apps.attendance.schedule_utils import _SCHEDULE_REQUEST_CACHE
+    req_cache = _SCHEDULE_REQUEST_CACHE.get()
+    if req_cache is not None:
+        req_cache['all_policies_loaded'] = True
+        req_cache['policies'][None] = global_policy
+        for b_id, pol in policies_by_branch.items():
+            req_cache['policies'][b_id] = pol
 
     holidays = list(Holiday.objects.filter(date__gte=month_start, date__lte=month_end))
     branch_holidays = defaultdict(set)

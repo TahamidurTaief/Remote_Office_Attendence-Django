@@ -175,6 +175,23 @@ def filter_employees_by_canonical_branch(qs, branch_id, prefix=''):
     )
 
 
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+_SCHEDULE_REQUEST_CACHE = ContextVar('_schedule_request_cache', default=None)
+
+
+@contextmanager
+def schedule_request_cache():
+    """Cache resolved schedules, policies, holidays, actors, and default projects for a request/batch."""
+    cache = {'schedules': {}, 'policies': {}, 'holidays': {}, 'actors': {}, 'default_projects': {}}
+    token = _SCHEDULE_REQUEST_CACHE.set(cache)
+    try:
+        yield cache
+    finally:
+        _SCHEDULE_REQUEST_CACHE.reset(token)
+
+
 class DynamicSchedule:
     def __init__(self, employee):
         self.employee = employee
@@ -217,15 +234,30 @@ class DynamicSchedule:
             if e_time is not None:
                 self.office_end_time = e_time
 
-        # Override late grace minutes with policy settings
+        # Override late grace minutes with policy settings (single query, cached per request if active)
         try:
             from apps.attendance.models import AttendancePolicy
             branch = canonical_branch
-            policy = None
-            if branch:
-                policy = AttendancePolicy.objects.filter(branch=branch).first()
-            if not policy:
-                policy = AttendancePolicy.objects.filter(branch__isnull=True).first()
+            branch_id = branch.id if branch else None
+            req_cache = _SCHEDULE_REQUEST_CACHE.get()
+            if req_cache is not None and branch_id in req_cache['policies']:
+                policy = req_cache['policies'][branch_id]
+            elif req_cache is not None and req_cache.get('all_policies_loaded'):
+                policy = req_cache['policies'].get(None)
+            else:
+                if branch:
+                    policies = list(
+                        AttendancePolicy.objects.filter(
+                            Q(branch=branch) | Q(branch__isnull=True)
+                        )
+                    )
+                    policy = next((p for p in policies if p.branch_id == branch_id), None)
+                    if policy is None:
+                        policy = next((p for p in policies if p.branch_id is None), None)
+                else:
+                    policy = AttendancePolicy.objects.filter(branch__isnull=True).first()
+                if req_cache is not None:
+                    req_cache['policies'][branch_id] = policy
             if policy:
                 self.late_after_minutes = policy.late_grace_minutes
         except Exception:
@@ -243,7 +275,14 @@ def get_branch_schedule(employee):
     """Get office schedule wrapper for employee"""
     if not employee:
         return None
-    return DynamicSchedule(employee)
+    req_cache = _SCHEDULE_REQUEST_CACHE.get()
+    emp_id = getattr(employee, 'pk', None)
+    if req_cache is not None and emp_id is not None and emp_id in req_cache['schedules']:
+        return req_cache['schedules'][emp_id]
+    schedule = DynamicSchedule(employee)
+    if req_cache is not None and emp_id is not None:
+        req_cache['schedules'][emp_id] = schedule
+    return schedule
 
 def resolve_employee_holiday(
     employee,
@@ -287,36 +326,48 @@ def resolve_employee_holiday(
         return True
 
     # 4. Public / Branch date holidays (independent of weekly fallback)
-    if global_holidays is not None:
+    branch_id = _get_canonical_branch_id(employee)
+    req_cache = _SCHEDULE_REQUEST_CACHE.get()
+
+    if global_holidays is not None and (not branch_id or branch_holidays is not None):
         if target_date in global_holidays:
             return True
-    else:
-        try:
-            from apps.branches.models import Holiday
-            if Holiday.objects.filter(date=target_date, branch__isnull=True).exists():
+        if branch_id:
+            if isinstance(branch_holidays, dict) and target_date in branch_holidays.get(branch_id, set()):
                 return True
-        except Exception:
-            pass
+            if isinstance(branch_holidays, (set, list, tuple)) and target_date in branch_holidays:
+                return True
+        return False
 
-    branch_id = _get_canonical_branch_id(employee)
+    if global_holidays is not None and target_date in global_holidays:
+        return True
 
-    if branch_id:
-        if branch_holidays is not None:
-            if isinstance(branch_holidays, dict):
-                if target_date in branch_holidays.get(branch_id, set()):
-                    return True
-            elif isinstance(branch_holidays, (set, list, tuple)):
-                if target_date in branch_holidays:
-                    return True
-        else:
-            try:
-                from apps.branches.models import Holiday
-                if Holiday.objects.filter(date=target_date, branch_id=branch_id).exists():
-                    return True
-            except Exception:
-                pass
+    if branch_id and branch_holidays is not None:
+        if isinstance(branch_holidays, dict) and target_date in branch_holidays.get(branch_id, set()):
+            return True
+        if isinstance(branch_holidays, (set, list, tuple)) and target_date in branch_holidays:
+            return True
 
-    return False
+    cache_key = (target_date, branch_id)
+    if req_cache is not None and cache_key in req_cache['holidays']:
+        return req_cache['holidays'][cache_key]
+
+    is_date_holiday = False
+    try:
+        from apps.branches.models import Holiday
+        q = Q()
+        if global_holidays is None:
+            q |= Q(branch__isnull=True)
+        if branch_id and branch_holidays is None:
+            q |= Q(branch_id=branch_id)
+        if q:
+            is_date_holiday = Holiday.objects.filter(date=target_date).filter(q).exists()
+    except Exception:
+        pass
+
+    if req_cache is not None:
+        req_cache['holidays'][cache_key] = is_date_holiday
+    return is_date_holiday
 
 
 def is_employee_holiday(employee, target_date):

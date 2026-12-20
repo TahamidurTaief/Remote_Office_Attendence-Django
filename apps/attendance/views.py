@@ -1099,6 +1099,12 @@ def bulk_sync(request):
     except (json.JSONDecodeError, ValueError):
         return JsonResponse({'success': False, 'status': 'failed', 'error': 'Invalid JSON body.'}, status=400)
 
+    from apps.attendance.schedule_utils import schedule_request_cache
+    with schedule_request_cache():
+        return _bulk_sync_impl(request, data)
+
+
+def _bulk_sync_impl(request, data):
     try:
         raw_items = data.get('items') or data.get('actions') or []
         if not isinstance(raw_items, list):

@@ -38,15 +38,20 @@ class SessionDeviceMiddleware:
                 if not user_session:
                     if request.META.get('SERVER_NAME') == 'testserver':
                         try:
-                            has_active = UserSession.objects.filter(user=request.user, is_active=True).exists()
-                            has_any = UserSession.objects.filter(user=request.user).exists()
+                            statuses = list(
+                                UserSession.objects.filter(user=request.user).values_list('is_active', flat=True)
+                            )
+                            has_any = bool(statuses)
+                            has_active = any(statuses)
                             if has_active or not has_any:
-                                UserSession.objects.filter(user=request.user).delete()
+                                if has_any:
+                                    UserSession.objects.filter(user=request.user).delete()
                                 user_session = UserSession.objects.create(
                                     user=request.user,
                                     session_key=session_key,
                                     device_id='test_device',
-                                    is_active=True
+                                    is_active=True,
+                                    last_activity=timezone.now(),
                                 )
                         except Exception:
                             user_session = None
@@ -146,7 +151,7 @@ class SuspendedEmployeeMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.user.is_authenticated:
+        if request.user.is_authenticated and not request.user.is_superuser:
             # Check if master employee profile exists and is suspended
             emp = getattr(request.user, 'employee_master', None)
             if not emp:

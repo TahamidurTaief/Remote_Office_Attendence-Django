@@ -1,7 +1,4 @@
 import json
-from googleapiclient.discovery import build
-from googleapiclient.http import MediaFileUpload
-from google.oauth2 import service_account
 
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 
@@ -10,6 +7,9 @@ def get_drive_service(service_account_json_str):
     """
     Create Google Drive service from service account JSON string.
     """
+    from googleapiclient.discovery import build
+    from google.oauth2 import service_account
+
     try:
         key_data = json.loads(service_account_json_str)
         credentials = service_account.Credentials.from_service_account_info(
@@ -28,6 +28,8 @@ def get_drive_service(service_account_json_str):
 
 def upload_to_drive(backup_record, filepath, config, filename=None, mimetype="application/json", is_primary=True):
     """Upload backup file to Google Drive."""
+    from googleapiclient.http import MediaFileUpload
+
     if not config.service_account_json:
         raise Exception("Google Drive not configured")
 

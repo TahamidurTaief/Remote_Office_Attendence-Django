@@ -2626,9 +2626,10 @@ def _validate_export_params(request):
 
 @admin_required
 def export_attendance(request):
-    eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
-    if not (request.user.is_superuser or eval_export.allowed):
-        raise PermissionDenied("You do not have permission to export reports.")
+    if not request.user.is_superuser:
+        eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
+        if not eval_export.allowed:
+            raise PermissionDenied("You do not have permission to export reports.")
 
     validated, err_resp = _validate_export_params(request)
     if err_resp is not None:
@@ -2665,9 +2666,10 @@ def export_attendance(request):
 
 @admin_required
 def export_individual_pdf(request, emp_id, year, month):
-    eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
-    if not (request.user.is_superuser or eval_export.allowed):
-        raise PermissionDenied("You do not have permission to export reports.")
+    if not request.user.is_superuser:
+        eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
+        if not eval_export.allowed:
+            raise PermissionDenied("You do not have permission to export reports.")
 
     employee = get_scoped_employee_or_404(request.user, pk=emp_id, permission_code='reports.export', action='export')
     from apps.attendance import reporting_service
@@ -2692,9 +2694,10 @@ def export_individual_pdf(request, emp_id, year, month):
 
 @admin_required
 def export_individual_xlsx(request, emp_id, year, month):
-    eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
-    if not (request.user.is_superuser or eval_export.allowed):
-        raise PermissionDenied("You do not have permission to export reports.")
+    if not request.user.is_superuser:
+        eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
+        if not eval_export.allowed:
+            raise PermissionDenied("You do not have permission to export reports.")
 
     employee = get_scoped_employee_or_404(request.user, pk=emp_id, permission_code='reports.export', action='export')
     from datetime import date
@@ -2852,9 +2855,10 @@ def get_monthly_grid_data(request):
     from datetime import date, datetime
     from apps.attendance import reporting_service
 
-    eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
-    if not (request.user.is_superuser or eval_export.allowed):
-        raise PermissionDenied("You do not have permission to export reports.")
+    if not request.user.is_superuser:
+        eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
+        if not eval_export.allowed:
+            raise PermissionDenied("You do not have permission to export reports.")
 
     today = timezone.localdate()
     date_param = request.GET.get('date')
@@ -2944,7 +2948,9 @@ def export_monthly_xlsx(request):
 def _export_monthly_xlsx_impl(request):
     from datetime import date
     from apps.attendance.reporting_service import format_bd_time_12h
-    data = get_monthly_grid_data(request)
+    from apps.attendance.schedule_utils import schedule_request_cache
+    with schedule_request_cache():
+        data = get_monthly_grid_data(request)
     year = data['year']
     month = data['month']
     all_days = data['all_days']
@@ -3328,7 +3334,9 @@ def export_monthly_csv(request):
 def _export_monthly_csv_impl(request):
     from datetime import date
     from apps.attendance.reporting_service import format_bd_time_12h
-    data = get_monthly_grid_data(request)
+    from apps.attendance.schedule_utils import schedule_request_cache
+    with schedule_request_cache():
+        data = get_monthly_grid_data(request)
     year = data['year']
     month = data['month']
     all_days = data['all_days']
@@ -3424,7 +3432,9 @@ def _export_monthly_pdf_impl(request):
     if err_resp is not None:
         return err_resp
 
-    data = get_monthly_grid_data(request)
+    from apps.attendance.schedule_utils import schedule_request_cache
+    with schedule_request_cache():
+        data = get_monthly_grid_data(request)
     year = data['year']
     month = data['month']
 
