@@ -39,6 +39,41 @@
         </div>
 
         <!-- Expandable Import Panel -->
+        {% if import_result %}
+        <c-alert variant="{% if import_result.skipped > 0 %}warning{% else %}success{% endif %}" title="CSV Import Result: {{ import_result.created }} created, {{ import_result.updated }} updated, {{ import_result.skipped }} skipped">
+            {% if import_result.rows %}
+            <c-table id="csv-import-result-table">
+                <c-slot name="header">
+                    <th>Row</th>
+                    <th>Employee #</th>
+                    <th>Name</th>
+                    <th>Outcome</th>
+                    <th>Reason</th>
+                </c-slot>
+                <c-slot name="body">
+                    {% for item in import_result.rows %}
+                    <tr>
+                        <td class="font-mono">{{ item.row }}</td>
+                        <td class="font-mono font-semibold">{{ item.employee_number|default:"-" }}</td>
+                        <td>{{ item.name|default:"-" }}</td>
+                        <td>
+                            {% if item.outcome == 'created' %}
+                                <c-badge variant="success" label="Created"></c-badge>
+                            {% elif item.outcome == 'updated' %}
+                                <c-badge variant="info" label="Updated"></c-badge>
+                            {% else %}
+                                <c-badge variant="warning" label="Skipped"></c-badge>
+                            {% endif %}
+                        </td>
+                        <td>{{ item.reason|default:"-" }}</td>
+                    </tr>
+                    {% endfor %}
+                </c-slot>
+            </c-table>
+            {% endif %}
+        </c-alert>
+        {% endif %}
+
         <div x-show="showImport" x-transition class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4" x-cloak>
             <div class="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
                 <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Import Employee Directory</h3>

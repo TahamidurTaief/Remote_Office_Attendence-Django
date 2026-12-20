@@ -35,40 +35,102 @@
                     <th>Employee ID</th>
                     <th>Employee Name</th>
                     <th>Department</th>
-                    <th>Bank Name</th>
+                    <th>Bank / Branch</th>
+                    <th>Routing</th>
                     <th>Account Number</th>
                     <th class="text-right">Transfer Amount (BDT)</th>
                 </c-slot>
                 <c-slot name="body">
-                    {% for calc in calculations %}
+                    {% for row in bank_rows %}
                     <tr>
                         <td class="font-mono text-center">{{ forloop.counter }}</td>
-                        <td class="font-mono font-semibold">{{ calc.employee.employee_number }}</td>
+                        <td class="font-mono font-semibold">{{ row.employee_number }}</td>
                         <td>
-                            <span class="font-semibold" style="color:var(--text)">{{ calc.employee.get_full_name }}</span>
+                            <span class="font-semibold" style="color:var(--text)">{{ row.employee_name }}</span>
+                            {% if row.warning %}
+                            <div class="text-[11px] text-amber-600 font-medium">{{ row.warning }}</div>
+                            {% endif %}
                         </td>
-                        <td>{{ calc.employee.department.name|default:"General" }}</td>
-                        <td>{{ calc.employee.bank_name|default:"City Bank Ltd." }}</td>
-                        <td class="font-mono">{{ calc.employee.bank_account|default:"N/A" }}</td>
-                        <td class="text-right font-mono font-bold text-emerald-600">{{ calc.bank_payable|floatformat:2 }}</td>
+                        <td>{{ row.department }}</td>
+                        <td>
+                            {% if row.is_missing %}
+                                <span class="text-rose-600 font-bold">MISSING</span>
+                            {% else %}
+                                {{ row.bank_name }}{% if row.branch_name %} ({{ row.branch_name }}){% endif %}
+                            {% endif %}
+                        </td>
+                        <td class="font-mono">{{ row.routing_number|default:"-" }}</td>
+                        <td class="font-mono {% if row.is_missing %}text-rose-600 font-bold{% endif %}">{{ row.account_number }}</td>
+                        <td class="text-right font-mono font-bold text-emerald-600">{{ row.amount|floatformat:2 }}</td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="7" class="py-12 text-center">
+                        <td colspan="8" class="py-12 text-center">
                             <c-empty-state icon="building" title="No Bank Transfers" description="No employees in this payroll run have bank disbursement amounts."></c-empty-state>
                         </td>
                     </tr>
                     {% endfor %}
-                    {% if calculations %}
+                    {% if bank_rows %}
                     <tr class="bg-gray-50 dark:bg-gray-800 font-bold border-t" style="border-color:var(--border)">
-                        <td colspan="6" class="text-center font-bold">TOTAL BANK PAYABLE</td>
+                        <td colspan="7" class="text-center font-bold">TOTAL BANK PAYABLE</td>
                         <td class="text-right font-mono text-emerald-700 dark:text-emerald-300 font-bold text-sm">
-                            BDT {{ totals.tot_bank|default:0|floatformat:2 }}
+                            BDT {{ bank_total|default:0|floatformat:2 }}
                         </td>
                     </tr>
                     {% endif %}
                 </c-slot>
             </c-table>
         </c-card>
+
+        {% if mfs_rows %}
+        <c-card padding="none">
+            <div class="p-4 border-b flex items-center justify-between" style="border-color:var(--border)">
+                <div>
+                    <h3 class="font-bold text-base" style="color:var(--text)">MFS SALARY TRANSFER SHEET</h3>
+                    <div class="text-xs text-gray-500">Mobile Financial Services (bKash / Nagad / Rocket) &bull; {{ run.period_start|date:"F Y" }}</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs font-mono">Total Transfers: <strong>{{ mfs_rows|length }}</strong></div>
+                    <div class="text-xs font-mono font-bold text-emerald-600">BDT {{ mfs_total|default:0|floatformat:2 }}</div>
+                </div>
+            </div>
+
+            <c-table>
+                <c-slot name="header">
+                    <th>Sl</th>
+                    <th>Employee ID</th>
+                    <th>Employee Name</th>
+                    <th>Department</th>
+                    <th>Provider</th>
+                    <th>Wallet Number</th>
+                    <th class="text-right">Transfer Amount (BDT)</th>
+                </c-slot>
+                <c-slot name="body">
+                    {% for row in mfs_rows %}
+                    <tr>
+                        <td class="font-mono text-center">{{ forloop.counter }}</td>
+                        <td class="font-mono font-semibold">{{ row.employee_number }}</td>
+                        <td>
+                            <span class="font-semibold" style="color:var(--text)">{{ row.employee_name }}</span>
+                            {% if row.warning %}
+                            <div class="text-[11px] text-amber-600 font-medium">{{ row.warning }}</div>
+                            {% endif %}
+                        </td>
+                        <td>{{ row.department }}</td>
+                        <td>{{ row.provider }}</td>
+                        <td class="font-mono">{{ row.wallet_number }}</td>
+                        <td class="text-right font-mono font-bold text-emerald-600">{{ row.amount|floatformat:2 }}</td>
+                    </tr>
+                    {% endfor %}
+                    <tr class="bg-gray-50 dark:bg-gray-800 font-bold border-t" style="border-color:var(--border)">
+                        <td colspan="6" class="text-center font-bold">TOTAL MFS PAYABLE</td>
+                        <td class="text-right font-mono text-emerald-700 dark:text-emerald-300 font-bold text-sm">
+                            BDT {{ mfs_total|default:0|floatformat:2 }}
+                        </td>
+                    </tr>
+                </c-slot>
+            </c-table>
+        </c-card>
+        {% endif %}
     </div>
 </c-app-shell>

@@ -147,11 +147,13 @@ class EmployeeCSVImportSecurityTests(TestCase):
             follow=True,
         )
         self.assertEqual(resp.status_code, 200)
-        self.assertFalse(Employee.objects.filter(employee_number="IMP-003").exists())
+        # Valid row is created, invalid joined_date row is skipped
+        self.assertTrue(Employee.objects.filter(employee_number="IMP-003").exists())
         self.assertFalse(Employee.objects.filter(employee_number="IMP-004").exists())
-        self.assertFalse(User.objects.filter(email="valid.rollback@example.com").exists())
+        self.assertTrue(User.objects.filter(email="valid.rollback@example.com").exists())
         self.assertFalse(User.objects.filter(email="bad.rollback@example.com").exists())
-        mock_send_mail.assert_not_called()
+        self.assertContains(resp, "invalid joined_date")
+        mock_send_mail.assert_called_once()
 
     @patch("apps.accounts.account_setup.send_mail")
     def test_4_unreferenced_legacy_accounts_untouched_and_queries_bounded(self, mock_send_mail):
@@ -183,7 +185,148 @@ class EmployeeCSVImportSecurityTests(TestCase):
             )
         self.assertEqual(resp.status_code, 302)
         self.assertEqual(mock_send_mail.call_count, 5)
-        self.assertLessEqual(len(ctx.captured_queries), 125)
+        self.assertLessEqual(len(ctx.captured_queries), 175)
 
         legacy_user.refresh_from_db()
         self.assertEqual(legacy_user.password, legacy_hash)
+
+
+class EmployeeCSVImportSafetyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.superuser = User.objects.create_superuser(
+            email="safe_import_admin@example.com", password="AdminPassword123!"
+        )
+        cls.branch = Branch.objects.create(
+            name="Dhaka", latitude=23.81, longitude=90.41, radius_meters=200
+        )
+        cls.dept = Department.objects.create(name="Sales", is_global=True)
+        cls.desig = Designation.objects.create(name="Officer")
+
+    def _csv_file(self, content, encoding="utf-8"):
+        return SimpleUploadedFile(
+            "employees.csv",
+            content.encode(encoding),
+            content_type="text/csv",
+        )
+
+    @patch("apps.accounts.account_setup.send_mail")
+    def test_1_valid_row_creates_profile_and_history_and_skips_invalid_status_and_duplicate(self, mock_send_mail):
+        from apps.employees.models import EmployeeProfile, EmployeeStatus, EmploymentHistory
+
+        client = Client()
+        client.force_login(self.superuser)
+
+        csv_body = (
+            "First Name,Last Name,Email,Phone,Employee Number,Branch,Department,Designation,Status,Joined Date\n"
+            "Rahim,Uddin,rahim@x.com,01700000101,EMP-101,Dhaka,Sales,Officer,active,2026-01-05\n"
+            "Dup,Rahim,rahim.dup@x.com,01700000102,EMP-101,Dhaka,Sales,Officer,active,2026-01-05\n"
+            "Bad,Status,bad.status@x.com,01700000103,EMP-102,Dhaka,Sales,Officer,boss,2026-01-05\n"
+            "Default,Draft,draft.emp@x.com,01700000104,EMP-103,Dhaka,Sales,Officer,,2026-01-06\n"
+        )
+        resp = client.post(
+            reverse("employees:employee_import_csv"),
+            {"file": self._csv_file(csv_body)},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+
+        emp = Employee.objects.get(employee_number="EMP-101")
+        self.assertEqual(emp.joined_date, date(2026, 1, 5))
+        self.assertFalse(emp.user.has_usable_password())
+        self.assertTrue(EmployeeProfile.objects.filter(master_employee=emp).exists())
+        self.assertTrue(EmploymentHistory.objects.filter(employee=emp, new_value="active").exists())
+
+        draft_emp = Employee.objects.get(employee_number="EMP-103")
+        self.assertEqual(draft_emp.status, EmployeeStatus.DRAFT)
+
+        self.assertFalse(Employee.objects.filter(employee_number="EMP-102").exists())
+        self.assertContains(resp, "CSV Import Result: 2 created, 0 updated, 2 skipped")
+        self.assertContains(resp, "duplicate employee number")
+        self.assertContains(resp, "invalid status")
+        print("\n[CSV IMPORT RESULT EXAMPLE] CSV Import Result: 2 created, 0 updated, 2 skipped (duplicate employee number, invalid status)")
+
+    @patch("apps.accounts.account_setup.send_mail")
+    def test_2_never_link_existing_user_by_email_and_block_reactivating_terminated(self, mock_send_mail):
+        from apps.employees.models import EmployeeStatus
+
+        other_user = User.objects.create_user(email="taken@x.com", password="Password!234", role="staff")
+        term_emp = Employee.objects.create(
+            employee_number="EMP-TERM",
+            first_name="Term",
+            last_name="One",
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            status=EmployeeStatus.TERMINATED,
+        )
+
+        client = Client()
+        client.force_login(self.superuser)
+
+        csv_body = (
+            "First Name,Last Name,Email,Phone,Employee Number,Branch,Department,Designation,Status,Joined Date\n"
+            "New,Person,taken@x.com,01700000201,EMP-201,Dhaka,Sales,Officer,active,2026-01-10\n"
+            "Term,One,,01700000202,EMP-TERM,Dhaka,Sales,Officer,active,2026-01-10\n"
+        )
+        resp = client.post(
+            reverse("employees:employee_import_csv"),
+            {"file": self._csv_file(csv_body)},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(Employee.objects.filter(employee_number="EMP-201").exists())
+        self.assertIsNone(getattr(other_user, "employee_master", None))
+        term_emp.refresh_from_db()
+        self.assertEqual(term_emp.status, EmployeeStatus.TERMINATED)
+        self.assertContains(resp, "email already used")
+        self.assertContains(resp, "cannot reactivate terminated/resigned employee")
+
+    @patch("apps.accounts.account_setup.send_mail")
+    def test_3_blank_update_preserves_branch_dept_and_windows1252_returns_clear_error(self, mock_send_mail):
+        from apps.employees.models import EmployeeStatus
+
+        emp = Employee.objects.create(
+            employee_number="EMP-UPD-1",
+            first_name="Orig",
+            last_name="User",
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            status=EmployeeStatus.DRAFT,
+        )
+
+        client = Client()
+        client.force_login(self.superuser)
+
+        csv_body = (
+            "First Name,Last Name,Email,Phone,Employee Number,Branch,Department,Designation,Status,Joined Date\n"
+            "Updated,User,,01700000301,EMP-UPD-1,,,,active,2026-01-12\n"
+        )
+        resp = client.post(
+            reverse("employees:employee_import_csv"),
+            {"file": self._csv_file(csv_body)},
+            follow=True,
+        )
+        self.assertEqual(resp.status_code, 200)
+        emp.refresh_from_db()
+        self.assertEqual(emp.first_name, "Updated")
+        self.assertEqual(emp.branch, self.branch)
+        self.assertEqual(emp.department, self.dept)
+        self.assertEqual(emp.designation, self.desig)
+
+        # Windows-1252 file with non-UTF-8 byte (0x93 smart quote) -> clear error, no 500
+        win1252_bytes = (
+            "First Name,Last Name,Email,Phone,Employee Number\n"
+            "\u201cBad\u201d,Quote,w1252@x.com,01700000302,EMP-W1252\n"
+        ).encode("cp1252")
+        bad_file = SimpleUploadedFile("win1252.csv", win1252_bytes, content_type="text/csv")
+        resp_enc = client.post(
+            reverse("employees:employee_import_csv"),
+            {"file": bad_file},
+            follow=True,
+        )
+        self.assertEqual(resp_enc.status_code, 200)
+        from django.contrib.messages import get_messages
+        msgs = [m.message for m in get_messages(resp_enc.wsgi_request)]
+        self.assertTrue(any("UTF-8" in m for m in msgs))

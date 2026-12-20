@@ -581,6 +581,7 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
         from apps.branches.utils import get_cached_branches
         context['branches'] = get_cached_branches()
         context['statuses'] = EmployeeStatus.choices
+        context['import_result'] = self.request.session.pop('employee_import_result', None)
 
         # Batch-resolve completion and status indicators to eliminate per-row N+1 queries
         employees = list(context.get('employees', []))
@@ -3009,6 +3010,7 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
         from django.utils.dateparse import parse_date
         from apps.accounts.account_setup import send_account_setup_invitation
         from apps.branches.models import Branch
+        from apps.employees.models import EmployeeProfile, EmploymentHistory
         User = get_user_model()
 
         csv_file = request.FILES.get('file')
@@ -3021,7 +3023,16 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
             return redirect('employees:master_list')
 
         try:
-            file_data = csv_file.read().decode('utf-8')
+            raw_bytes = csv_file.read()
+            try:
+                file_data = raw_bytes.decode('utf-8')
+            except UnicodeDecodeError:
+                messages.error(
+                    request,
+                    'Invalid file encoding: please upload a UTF-8 encoded CSV file (Windows-1252 / non-UTF-8 is not supported).'
+                )
+                return redirect('employees:master_list')
+
             csv_reader = csv.reader(io.StringIO(file_data))
             next(csv_reader, None)  # Skip header
 
@@ -3032,12 +3043,26 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
 
             created_count = 0
             updated_count = 0
+            skipped_count = 0
             newly_created_users = []
+            seen_emp_numbers = set()
+            result_rows = []
 
             with transaction.atomic():
                 for row_idx, row in enumerate(csv_reader, start=2):
-                    if not row or len(row) < 5:
+                    if not row or not any(cell.strip() for cell in row):
                         continue
+                    if len(row) < 5:
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': row[4].strip() if len(row) > 4 else '',
+                            'name': f"{row[0].strip() if len(row) > 0 else ''} {row[1].strip() if len(row) > 1 else ''}".strip(),
+                            'outcome': 'skipped',
+                            'reason': 'missing required columns',
+                        })
+                        continue
+
                     first_name = row[0].strip()
                     last_name = row[1].strip()
                     email = row[2].strip()
@@ -3046,22 +3071,60 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                     branch_name = row[5].strip() if len(row) > 5 else ''
                     dept_name = row[6].strip() if len(row) > 6 else ''
                     desig_name = row[7].strip() if len(row) > 7 else ''
-                    status = (row[8].strip().lower() if len(row) > 8 and row[8].strip() else EmployeeStatus.ACTIVE)
+                    status = (row[8].strip().lower() if len(row) > 8 and row[8].strip() else EmployeeStatus.DRAFT)
                     joined_date_str = row[9].strip() if len(row) > 9 else ''
+                    full_name = f"{first_name} {last_name}".strip()
 
                     if not first_name or not last_name or not emp_number:
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'missing name or employee number',
+                        })
                         continue
 
+                    if emp_number in seen_emp_numbers:
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'duplicate employee number',
+                        })
+                        continue
+                    seen_emp_numbers.add(emp_number)
+
                     if status not in valid_statuses:
-                        raise ValidationError(f"Row {row_idx}: Invalid status '{status}'.")
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'invalid status',
+                        })
+                        continue
 
                     joined_date = None
                     if joined_date_str:
-                        joined_date = parse_date(joined_date_str)
+                        try:
+                            joined_date = parse_date(joined_date_str)
+                        except ValueError:
+                            joined_date = None
                         if joined_date is None:
-                            raise ValidationError(
-                                f"Row {row_idx}: Invalid joining date '{joined_date_str}'. Expected YYYY-MM-DD."
-                            )
+                            skipped_count += 1
+                            result_rows.append({
+                                'row': row_idx,
+                                'employee_number': emp_number,
+                                'name': full_name,
+                                'outcome': 'skipped',
+                                'reason': 'invalid joined_date',
+                            })
+                            continue
 
                     branch = branches_by_name.get(branch_name.lower()) if branch_name else None
                     dept = depts_by_name.get(dept_name.lower()) if dept_name else None
@@ -3075,10 +3138,44 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                         action='add',
                     )
 
+                    existing_emp = (
+                        Employee.objects.filter(employee_number=emp_number)
+                        .select_related('user', 'branch', 'department', 'designation')
+                        .first()
+                    )
+
+                    if (
+                        existing_emp
+                        and existing_emp.status in (EmployeeStatus.TERMINATED, EmployeeStatus.RESIGNED)
+                        and status == EmployeeStatus.ACTIVE
+                    ):
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'cannot reactivate terminated/resigned employee',
+                        })
+                        continue
+
                     user = None
                     if email:
-                        user = User.objects.filter(email__iexact=email).first()
-                        if not user:
+                        existing_user = User.objects.filter(email__iexact=email).first()
+                        if existing_user:
+                            if existing_emp and existing_emp.user_id == existing_user.id:
+                                user = existing_user
+                            else:
+                                skipped_count += 1
+                                result_rows.append({
+                                    'row': row_idx,
+                                    'employee_number': emp_number,
+                                    'name': full_name,
+                                    'outcome': 'skipped',
+                                    'reason': 'email already used',
+                                })
+                                continue
+                        else:
                             user = User.objects.create_user(
                                 email=email,
                                 password=None,
@@ -3087,40 +3184,87 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                             )
                             newly_created_users.append(user)
 
-                    defaults = {
-                        'first_name': first_name,
-                        'last_name': last_name,
-                        'user': user,
-                        'phone': phone,
-                        'branch': branch,
-                        'department': dept,
-                        'designation': desig,
-                        'status': status,
-                    }
-                    if joined_date is not None:
-                        defaults['joined_date'] = joined_date
-
-                    emp, created = Employee.objects.get_or_create(
-                        employee_number=emp_number,
-                        defaults=defaults,
-                    )
-
-                    if not created:
-                        emp.first_name = first_name
-                        emp.last_name = last_name
-                        if user:
-                            emp.user = user
-                        emp.phone = phone
-                        emp.branch = branch
-                        emp.department = dept
-                        emp.designation = desig
-                        emp.status = status
-                        if joined_date is not None:
-                            emp.joined_date = joined_date
-                        emp.save()
-                        updated_count += 1
-                    else:
+                    if existing_emp is None:
+                        emp = Employee.objects.create(
+                            employee_number=emp_number,
+                            first_name=first_name,
+                            last_name=last_name,
+                            user=user,
+                            phone=phone,
+                            branch=branch,
+                            department=dept,
+                            designation=desig,
+                            status=status,
+                            joined_date=joined_date,
+                        )
+                        if user is not None:
+                            EmployeeProfile.objects.get_or_create(
+                                employee_id=emp.employee_number,
+                                defaults={
+                                    'user': user,
+                                    'master_employee': emp,
+                                    'full_name': emp.get_full_name(),
+                                    'department': dept.name if dept else '',
+                                    'phone': phone or f"000{emp.pk:08d}",
+                                    'branch': branch,
+                                    'is_active': (status == EmployeeStatus.ACTIVE),
+                                    'joined_date': joined_date,
+                                },
+                            )
+                        EmploymentHistory.objects.create(
+                            employee=emp,
+                            field_changed='status',
+                            old_value='',
+                            new_value=status,
+                            reason='Imported via CSV',
+                            approved_by=request.user,
+                            effective_date=joined_date or timezone.localdate(),
+                        )
                         created_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'created',
+                            'reason': '',
+                        })
+                    else:
+                        old_status = existing_emp.status
+                        existing_emp.first_name = first_name
+                        existing_emp.last_name = last_name
+                        if user is not None:
+                            existing_emp.user = user
+                        if phone:
+                            existing_emp.phone = phone
+                        if branch_name and branch is not None:
+                            existing_emp.branch = branch
+                        if dept_name and dept is not None:
+                            existing_emp.department = dept
+                        if desig_name and desig is not None:
+                            existing_emp.designation = desig
+                        existing_emp.status = status
+                        if joined_date is not None:
+                            existing_emp.joined_date = joined_date
+                        existing_emp.save()
+
+                        if old_status != status:
+                            EmploymentHistory.objects.create(
+                                employee=existing_emp,
+                                field_changed='status',
+                                old_value=old_status,
+                                new_value=status,
+                                reason='Updated via CSV import',
+                                approved_by=request.user,
+                                effective_date=joined_date or timezone.localdate(),
+                            )
+                        updated_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'updated',
+                            'reason': '',
+                        })
 
                 log_audit(
                     actor=request.user,
@@ -3128,7 +3272,7 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                     target=None,
                     summary=(
                         f"Imported employees via CSV. Created: {created_count}, "
-                        f"Updated: {updated_count}, Invitations: {len(newly_created_users)}"
+                        f"Updated: {updated_count}, Skipped: {skipped_count}, Invitations: {len(newly_created_users)}"
                     ),
                 )
 
@@ -3140,9 +3284,15 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                 except Exception:
                     pass
 
+            request.session['employee_import_result'] = {
+                'created': created_count,
+                'updated': updated_count,
+                'skipped': skipped_count,
+                'rows': result_rows,
+            }
             messages.success(
                 request,
-                f'Successfully imported employees. Created: {created_count}, Updated: {updated_count}, Invitations sent: {invited_count}',
+                f'CSV import complete. Created: {created_count}, Updated: {updated_count}, Skipped: {skipped_count}, Invitations sent: {invited_count}',
             )
         except ValidationError as e:
             err_msg = '; '.join(e.messages) if hasattr(e, 'messages') else str(e)

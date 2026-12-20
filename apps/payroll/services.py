@@ -1,3 +1,4 @@
+import logging
 import math
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, ROUND_FLOOR
 from django.core.exceptions import ValidationError
@@ -17,6 +18,8 @@ from apps.payroll.models import (
     NegativeNetPayPolicy,
 )
 from apps.employees.models import Employee
+
+logger = logging.getLogger(__name__)
 
 class PayrollCalculationEngine:
     """
@@ -546,6 +549,8 @@ class PayrollService:
             'payment_snapshot': dict(payment_snapshot),
             'proration_method': proration_method,
             'proration_factor': proration_factor,
+            'employed_days': policy_snap.get('employed_days', calc_snap.get('employed_days')),
+            'total_period_days': policy_snap.get('total_period_days', calc_snap.get('total_period_days')),
             'rounding_rule': rounding_rule,
             'negative_net_pay_policy': negative_net_pay_policy,
         }
@@ -585,6 +590,8 @@ class PayrollService:
             proration_method=basis['proration_method'],
             rounding_rule=basis['rounding_rule'],
             negative_net_pay_policy=basis['negative_net_pay_policy'],
+            employed_days=basis.get('employed_days'),
+            total_period_days=basis.get('total_period_days'),
         )
 
     @classmethod
@@ -608,6 +615,8 @@ class PayrollService:
         proration_method: str = None,
         rounding_rule: str = None,
         negative_net_pay_policy: str = None,
+        employed_days: int = None,
+        total_period_days: int = None,
     ) -> EmployeePayrollCalculation:
         """
         Runs payroll for a single employee, snapshots their salary structures, and saves the calculations.
@@ -746,13 +755,25 @@ class PayrollService:
                 return [serialize_decimals(i) for i in obj]
             return obj
 
+        if total_period_days is None and payroll_run.period_start and payroll_run.period_end:
+            total_period_days = (payroll_run.period_end - payroll_run.period_start).days + 1
+
+        if employed_days is None and payroll_run.period_start and payroll_run.period_end:
+            active_start = max(payroll_run.period_start, employee.joined_date) if employee.joined_date else payroll_run.period_start
+            employed_days = max(0, (payroll_run.period_end - active_start).days + 1)
+
         serialized_snapshot = serialize_decimals(calc_result)
+        serialized_snapshot['employed_days'] = employed_days
+        serialized_snapshot['total_period_days'] = total_period_days
+        serialized_snapshot['proration_factor'] = str(effective_proration_factor)
         serialized_snapshot['policy_snapshot'] = {
             'absence_divisor': int(absence_divisor),
             'ot_multiplier': str(effective_ot_multiplier),
             'ot_policy_name': ot_policy_name or '',
             'proration_method': effective_proration_method,
             'proration_factor': str(effective_proration_factor),
+            'employed_days': employed_days,
+            'total_period_days': total_period_days,
             'rounding_rule': effective_rounding_rule,
             'negative_net_pay_policy': effective_negative_policy,
         }
@@ -788,7 +809,7 @@ class PayrollService:
 
     @classmethod
     @transaction.atomic
-    def sync_payroll_inputs(cls, payroll_run: PayrollRun) -> list:
+    def sync_payroll_inputs(cls, payroll_run: PayrollRun, user=None) -> list:
         """
         Pulls a deterministic snapshot of Attendance, Leave and approved OT
         for the exact inclusive [payroll_run.period_start, payroll_run.period_end] period,
@@ -890,55 +911,74 @@ class PayrollService:
                     leave_by_emp_date[key] = (day_weight, ded_pct)
                 curr_d += timedelta(days=1)
 
-        # Preflight before any persistence: reject runs with unresolved employment dates, unavailable history, ambiguous checkouts, or overlapping approved leaves
-        unresolved_employees = []
-        history_unavailable_employees = []
-        checkout_review_employees = []
-        overlap_employees = []
+        # Preflight per-employee: collect employees with bad attendance/leave/eligibility data
+        # into `skipped` instead of blocking the entire payroll run.
+        from apps.attendance.models import AttendanceAbsentLog, AttendanceCoverageRecord
+
+        yesterday = timezone.localdate() - timedelta(days=1)
+        if not AttendanceCoverageRecord.objects.filter(date=yesterday).exists():
+            logger.warning(
+                "No AttendanceCoverageRecord found for yesterday (%s); reconcile_coverage cron may not be running.",
+                yesterday,
+            )
+
+        skipped = []
+        skipped_master_ids = set()
         for profile in report['employees']:
             if not profile.master_employee:
                 continue
             emp_rows = rows_by_emp.get(profile.id, [])
-            if any(r.get('eligibility_unresolved') or r.get('status') == 'eligibility_unresolved' for r in emp_rows):
-                unresolved_employees.append(f"{profile.full_name} ({profile.employee_id})")
-            if any(r.get('history_unavailable') or r.get('status') == 'history_unavailable' for r in emp_rows):
-                history_unavailable_employees.append(f"{profile.full_name} ({profile.employee_id})")
-            if any(r.get('checkout_needs_review') or (r.get('needs_review') and not r.get('eligibility_unresolved') and not r.get('history_unavailable') and r.get('status') not in ('eligibility_unresolved', 'history_unavailable')) for r in emp_rows):
-                checkout_review_employees.append(f"{profile.full_name} ({profile.employee_id})")
-            if any(r['status'] == 'on_leave' and (profile.id, r['date']) in overlapping_leave_keys for r in emp_rows):
-                overlap_employees.append(f"{profile.full_name} ({profile.employee_id})")
-        if unresolved_employees:
-            sample = ", ".join(unresolved_employees[:5])
-            extra = f" (+{len(unresolved_employees) - 5} more)" if len(unresolved_employees) > 5 else ""
-            raise ValidationError(
-                f"Cannot sync payroll: unresolved employment dates require review for {sample}{extra}. "
-                "Update the missing joining or exit date in Employment History before running payroll."
-            )
-        if history_unavailable_employees:
-            sample = ", ".join(history_unavailable_employees[:5])
-            extra = f" (+{len(history_unavailable_employees) - 5} more)" if len(history_unavailable_employees) > 5 else ""
-            raise ValidationError(
-                f"Cannot sync payroll: unavailable or expired attendance history requires review for {sample}{extra}. "
-                "Resolve the missing or expired attendance records before running payroll."
-            )
-        if checkout_review_employees:
-            sample = ", ".join(checkout_review_employees[:5])
-            extra = f" (+{len(checkout_review_employees) - 5} more)" if len(checkout_review_employees) > 5 else ""
-            raise ValidationError(
-                f"Cannot sync payroll: ambiguous checkout provenance requires review for {sample}{extra}. "
-                "Resolve the flagged attendance checkout records before running payroll."
-            )
-        if overlap_employees:
-            sample = ", ".join(overlap_employees[:5])
-            extra = f" (+{len(overlap_employees) - 5} more)" if len(overlap_employees) > 5 else ""
-            raise ValidationError(
-                f"Cannot sync payroll: overlapping approved leave requests found for {sample}{extra}. "
-                "Resolve duplicate approved leave requests before running payroll."
-            )
+            reason = None
+            first_bad_date = None
+
+            for r in emp_rows:
+                if r.get('eligibility_unresolved') or r.get('status') == 'eligibility_unresolved':
+                    reason = "eligibility unresolved"
+                    first_bad_date = r.get('date')
+                    break
+                if r.get('history_unavailable') or r.get('status') == 'history_unavailable':
+                    reason = "history unavailable"
+                    first_bad_date = r.get('date')
+                    break
+                if r.get('checkout_needs_review') or (
+                    r.get('needs_review')
+                    and not r.get('eligibility_unresolved')
+                    and not r.get('history_unavailable')
+                    and r.get('status') not in ('eligibility_unresolved', 'history_unavailable')
+                ):
+                    reason = "checkout needs review"
+                    first_bad_date = r.get('date')
+                    break
+                if r['status'] == 'on_leave' and (profile.id, r['date']) in overlapping_leave_keys:
+                    reason = "overlapping leave"
+                    first_bad_date = r.get('date')
+                    break
+
+            if reason is not None:
+                skipped_master_ids.add(profile.master_employee.id)
+                date_display = f"{first_bad_date.day} {first_bad_date.strftime('%b')}" if first_bad_date else ""
+                summary = f"{reason} – {date_display}" if date_display else reason
+                skipped.append({
+                    'employee_id': profile.master_employee.id,
+                    'employee_number': profile.master_employee.employee_number,
+                    'name': profile.full_name,
+                    'reason': reason,
+                    'first_bad_date': first_bad_date.isoformat() if first_bad_date else None,
+                    'first_bad_date_display': date_display,
+                    'summary': summary,
+                })
+
+        if skipped_master_ids:
+            EmployeePayrollCalculation.objects.filter(
+                payroll_run=payroll_run,
+                employee_id__in=skipped_master_ids,
+            ).delete()
 
         # Surface late-offline reconciliation discrepancies without auto-reversing financial/leave records
-        from apps.attendance.models import AttendanceAbsentLog, AttendanceCoverageRecord
-        payroll_emp_ids = [p.id for p in report['employees'] if p.master_employee]
+        payroll_emp_ids = [
+            p.id for p in report['employees']
+            if p.master_employee and p.master_employee.id not in skipped_master_ids
+        ]
         late_reconciled = set(
             AttendanceCoverageRecord.objects.filter(
                 employee_id__in=payroll_emp_ids,
@@ -1014,7 +1054,7 @@ class PayrollService:
 
         for profile in report['employees']:
             master_employee = profile.master_employee
-            if not master_employee:
+            if not master_employee or master_employee.id in skipped_master_ids:
                 continue
 
             emp_rows = rows_by_emp.get(profile.id, [])
@@ -1108,8 +1148,73 @@ class PayrollService:
                 proration_method=proration_method,
                 rounding_rule=run_policies['rounding_rule'],
                 negative_net_pay_policy=run_policies['negative_net_pay_policy'],
+                employed_days=eligible_days,
+                total_period_days=len(period_dates),
             )
             calculations.append(calc)
+
+        # Remove stale calculations for employees no longer eligible/calculated (DRAFT/REVIEW only)
+        calculated_emp_ids = [c.employee_id for c in calculations]
+        stale_calcs = list(
+            EmployeePayrollCalculation.objects.filter(payroll_run=payroll_run)
+            .exclude(employee_id__in=calculated_emp_ids)
+            .select_related('employee')
+            .order_by('employee__employee_number')
+        )
+        removed_emp_numbers = [c.employee.employee_number for c in stale_calcs]
+        adjustments_for_removed = []
+        if stale_calcs:
+            from apps.payroll.models import PayrollAdjustment, PayrollWorkflowAudit
+            removed_emp_ids = [c.employee_id for c in stale_calcs]
+            for adj in (
+                PayrollAdjustment.objects.filter(
+                    payroll_run=payroll_run,
+                    employee_id__in=removed_emp_ids,
+                )
+                .select_related('employee', 'component')
+                .order_by('id')
+            ):
+                adjustments_for_removed.append(
+                    f"{adj.employee.employee_number} ({adj.component.code}: {adj.amount})"
+                )
+
+            EmployeePayrollCalculation.objects.filter(pk__in=[c.pk for c in stale_calcs]).delete()
+
+            audit_user = user
+            if audit_user is None:
+                audit_user_id = (
+                    payroll_run.workflow_audits.order_by('-action_at')
+                    .values_list('action_by_id', flat=True)
+                    .first()
+                )
+                if audit_user_id:
+                    from django.contrib.auth import get_user_model
+                    audit_user = get_user_model().objects.filter(pk=audit_user_id).first()
+                if audit_user is None:
+                    from django.contrib.auth import get_user_model
+                    UserModel = get_user_model()
+                    audit_user = UserModel.objects.filter(is_superuser=True).order_by('id').first() or UserModel.objects.order_by('id').first()
+
+            if audit_user is not None:
+                PayrollWorkflowAudit.objects.create(
+                    payroll_run=payroll_run,
+                    from_status=payroll_run.status,
+                    to_status=payroll_run.status,
+                    action_by=audit_user,
+                    note=f"Removed {len(stale_calcs)} stale calculations: {', '.join(removed_emp_numbers)}",
+                    snapshot_data={
+                        'removed_employees': removed_emp_numbers,
+                        'adjustments_for_removed_employees': adjustments_for_removed,
+                    },
+                )
+
+        snap = dict(payroll_run.configuration_snapshot) if isinstance(payroll_run.configuration_snapshot, dict) else {}
+        snap['skipped_employees'] = skipped
+        snap['removed_stale_employees'] = removed_emp_numbers
+        snap['adjustments_for_removed_employees'] = adjustments_for_removed
+        payroll_run.configuration_snapshot = snap
+        payroll_run.save(update_fields=['configuration_snapshot'])
+        payroll_run.skipped_employees = skipped
 
         return calculations
 
@@ -1159,6 +1264,12 @@ class PayrollService:
         if old_status == PayrollRunStatus.DRAFT and target_status == PayrollRunStatus.REVIEW:
             allowed = True
         elif old_status == PayrollRunStatus.REVIEW and target_status == PayrollRunStatus.APPROVED_LOCKED:
+            skipped_employees = (locked_run.configuration_snapshot or {}).get('skipped_employees', [])
+            if skipped_employees and not (note or '').strip():
+                raise ValidationError(
+                    f"Cannot approve payroll run: {len(skipped_employees)} employee(s) were skipped during sync. "
+                    "Write an approval note to proceed."
+                )
             allowed = True
         elif old_status == PayrollRunStatus.APPROVED_LOCKED and target_status == PayrollRunStatus.DISBURSED:
             allowed = True

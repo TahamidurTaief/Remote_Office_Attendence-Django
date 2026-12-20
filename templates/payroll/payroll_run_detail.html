@@ -85,9 +85,12 @@
                 <c-button type="submit" variant="primary" size="sm" icon="check-circle" label="Submit for Review"></c-button>
                 </form>
                 {% elif run.status == 'review' %}
-                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}">
+                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" class="flex items-center gap-2">
                 {% csrf_token %}
                 <input type="hidden" name="target_status" value="approved_locked">
+                {% if skipped_employees %}
+                <input type="text" name="note" placeholder="Approval note (required with skipped)" required class="ft-input text-xs py-1 px-2 w-56">
+                {% endif %}
                 <c-button type="submit" variant="primary" size="sm" icon="lock" label="Approve & Lock"></c-button>
                 </form>
                 {% elif run.status == 'approved_locked' %}
@@ -119,6 +122,29 @@
                        step7="Disburse"
             ></c-stepper>
         </c-card>
+
+        <!-- Skipped Employees Alert & Table -->
+        {% if skipped_employees %}
+        <c-alert variant="warning" title="{{ totals.count }} synced, {{ skipped_employees|length }} skipped">
+            <p class="text-[11px] mb-2">The following employees were skipped due to attendance/leave/eligibility issues and have no calculation in this run:</p>
+            <c-table id="skipped-employees-table">
+                <c-slot name="header">
+                    <th>Employee</th>
+                    <th>Reason</th>
+                    <th>First Bad Date</th>
+                </c-slot>
+                <c-slot name="body">
+                    {% for item in skipped_employees %}
+                    <tr>
+                        <td class="font-medium">{{ item.name }}{% if item.employee_number %} <span class="text-gray-400">({{ item.employee_number }})</span>{% endif %}</td>
+                        <td>{{ item.reason }}</td>
+                        <td>{{ item.first_bad_date_display|default:"-" }}</td>
+                    </tr>
+                    {% endfor %}
+                </c-slot>
+            </c-table>
+        </c-alert>
+        {% endif %}
 
         <!-- Payroll Readiness Warning Banner -->
         {% if unassigned_count > 0 %}

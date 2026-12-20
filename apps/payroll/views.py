@@ -1,5 +1,6 @@
 import calendar
 import json
+import logging
 from datetime import date, datetime
 from decimal import Decimal
 from django.shortcuts import render, get_object_or_404, redirect
@@ -8,10 +9,12 @@ from django.views.generic import ListView, DetailView, TemplateView
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db import models, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Sum, Count, Q
 from django.http import HttpResponse, JsonResponse, HttpResponseBadRequest, HttpResponseForbidden
 from django.contrib import messages
+
+logger = logging.getLogger(__name__)
 
 from apps.accounts.mixins import RoleRequiredMixin, AdminRequiredMixin, RBACPermissionRequiredMixin
 from apps.payroll.models import (
@@ -186,6 +189,7 @@ class PayrollRunListView(PayrollManagerMixin, ListView):
         ctx['selected_year'] = self.request.GET.get('year', '')
         ctx['selected_status'] = self.request.GET.get('status', '')
         ctx['statuses'] = PayrollRunStatus.choices
+        ctx['duplicate_run'] = self.request.session.pop('duplicate_payroll_run', None)
         return ctx
 
 
@@ -213,12 +217,35 @@ class PayrollRunCreateView(PayrollManagerMixin, View):
         if not name:
             name = f"{calendar.month_name[m_int]} {y_int} Payroll"
 
-        payroll_run = PayrollRun.objects.create(
-            name=name,
-            period_start=period_start,
-            period_end=period_end,
-            status=PayrollRunStatus.DRAFT
-        )
+        period_label = f"{calendar.month_name[m_int]} {y_int}"
+        existing = PayrollRun.objects.filter(period_start=period_start, period_end=period_end).first()
+        if existing:
+            request.session['duplicate_payroll_run'] = {
+                'id': existing.pk,
+                'label': period_label,
+                'name': existing.name,
+            }
+            messages.error(request, f"{period_label} payroll already exists.")
+            return redirect('payroll:payroll_run_list')
+
+        try:
+            with transaction.atomic():
+                payroll_run = PayrollRun.objects.create(
+                    name=name,
+                    period_start=period_start,
+                    period_end=period_end,
+                    status=PayrollRunStatus.DRAFT
+                )
+        except IntegrityError:
+            existing = PayrollRun.objects.filter(period_start=period_start, period_end=period_end).first()
+            if existing:
+                request.session['duplicate_payroll_run'] = {
+                    'id': existing.pk,
+                    'label': period_label,
+                    'name': existing.name,
+                }
+            messages.error(request, f"{period_label} payroll already exists.")
+            return redirect('payroll:payroll_run_list')
 
         # Log creation audit
         PayrollWorkflowAudit.objects.create(
@@ -287,6 +314,7 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
         ctx['branches'] = Branch.objects.all()
         ctx['payment_modes'] = PaymentMode.choices
         ctx['audits'] = run.workflow_audits.select_related('action_by').order_by('-action_at')[:10]
+        ctx['skipped_employees'] = (run.configuration_snapshot or {}).get('skipped_employees', [])
         ctx['is_locked'] = run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
 
         # Initial calculation pagination
@@ -377,8 +405,18 @@ class PayrollRunSyncView(PayrollManagerMixin, View):
             return redirect('payroll:payroll_run_detail', pk=run.pk)
 
         try:
-            calcs = PayrollService.sync_payroll_inputs(run)
-            messages.success(request, f"Successfully synchronized attendance and leave metrics for {len(calcs)} employee(s).")
+            calcs = PayrollService.sync_payroll_inputs(run, user=request.user)
+            run.refresh_from_db(fields=['configuration_snapshot'])
+            snap = run.configuration_snapshot or {}
+            skipped = snap.get('skipped_employees', [])
+            adj_removed = snap.get('adjustments_for_removed_employees', [])
+            summary = f"{len(calcs)} synced, {len(skipped)} skipped"
+            if adj_removed:
+                summary += f" | Adjustments for removed employees: {', '.join(adj_removed)}"
+            if skipped:
+                messages.warning(request, f"{summary}. Review skipped employees below.")
+            else:
+                messages.success(request, f"{summary}.")
         except ValidationError as e:
             messages.error(request, str(e.message if hasattr(e, 'message') else e))
         except Exception as e:
@@ -585,15 +623,32 @@ class EmployeePayslipDetailView(LoginRequiredMixin, View):
             or (getattr(calc.employee, 'legacy_profile', None) and calc.employee.legacy_profile.user == request.user)
             or (getattr(request.user, 'employee_master', None) and request.user.employee_master == calc.employee)
         )
-        if not user_owns:
-            if not get_scoped_master_employee_queryset(request.user, 'payroll.view', 'view').filter(pk=calc.employee_id).exists():
-                raise PermissionDenied("You are not authorized to view this payslip.")
+        is_scoped_mgr = (
+            is_payroll_manager(request.user)
+            and get_scoped_master_employee_queryset(request.user, 'payroll.view', 'view').filter(pk=calc.employee_id).exists()
+        )
+        if not user_owns and not is_scoped_mgr:
+            raise PermissionDenied("You are not authorized to view this payslip.")
+
+        is_final = calc.payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
+        if not is_final and not is_scoped_mgr:
+            from django.http import Http404
+            raise Http404("Payslip not found.")
 
         # Breakdown parse
         snapshot = calc.structure_snapshot or {}
+        policy_snap = snapshot.get('policy_snapshot', {})
         components = snapshot.get('components', [])
         earnings = [c for c in components if c.get('type') == 'earning']
         deductions = [c for c in components if c.get('type') == 'deduction']
+
+        employed_days = snapshot.get('employed_days', policy_snap.get('employed_days'))
+        total_period_days = snapshot.get('total_period_days', policy_snap.get('total_period_days'))
+        proration_factor_raw = snapshot.get('proration_factor', policy_snap.get('proration_factor', '1'))
+        try:
+            is_prorated = Decimal(str(proration_factor_raw)) < Decimal('1') and employed_days is not None and total_period_days is not None
+        except Exception:
+            is_prorated = False
 
         return render(request, 'payroll/payslip_detail.html', {
             'calc': calc,
@@ -601,6 +656,11 @@ class EmployeePayslipDetailView(LoginRequiredMixin, View):
             'employee': calc.employee,
             'earnings': earnings,
             'deductions': deductions,
+            'employed_days': employed_days,
+            'total_period_days': total_period_days,
+            'proration_factor': proration_factor_raw,
+            'is_prorated': is_prorated,
+            'is_draft': not is_final,
             'is_manager': is_payroll_manager(request.user),
         })
 
@@ -621,9 +681,17 @@ class EmployeePayslipPDFView(LoginRequiredMixin, View):
             or (getattr(calc.employee, 'legacy_profile', None) and calc.employee.legacy_profile.user == request.user)
             or (getattr(request.user, 'employee_master', None) and request.user.employee_master == calc.employee)
         )
-        if not user_owns:
-            if not get_scoped_master_employee_queryset(request.user, 'payroll.view', 'view').filter(pk=calc.employee_id).exists():
-                raise PermissionDenied("You are not authorized to download this payslip.")
+        is_scoped_mgr = (
+            is_payroll_manager(request.user)
+            and get_scoped_master_employee_queryset(request.user, 'payroll.view', 'view').filter(pk=calc.employee_id).exists()
+        )
+        if not user_owns and not is_scoped_mgr:
+            raise PermissionDenied("You are not authorized to download this payslip.")
+
+        is_final = calc.payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
+        if not is_final and not is_scoped_mgr:
+            from django.http import Http404
+            raise Http404("Payslip not found.")
 
         pdf_bytes = generate_payslip_pdf(calc)
         filename = f"Payslip_{calc.employee.employee_number}_{calc.payroll_run.period_start.strftime('%b_%Y')}.pdf"
@@ -637,28 +705,58 @@ class MyPayslipsView(LoginRequiredMixin, ListView):
     template_name = 'payroll/my_payslips.html'
     context_object_name = 'payslips'
 
+    def _resolve_linked_employee(self):
+        if hasattr(self, '_cached_linked_emp'):
+            return self._cached_linked_emp
+
+        user = self.request.user
+        emp_master = getattr(user, 'employee_master', None)
+        profile = getattr(user, 'employee_profile', None)
+        profile_master = getattr(profile, 'master_employee', None) if profile else None
+
+        if emp_master and profile_master and emp_master.pk != profile_master.pk:
+            logger.warning(
+                "User %s (%s) has mismatched employee links: employee_master=%s vs employee_profile.master_employee=%s; using employee_master.",
+                user.pk,
+                getattr(user, 'email', ''),
+                emp_master.pk,
+                profile_master.pk,
+            )
+
+        emp = emp_master or profile_master
+        if not emp:
+            logger.warning(
+                "User %s (%s) is not linked to an employee record in MyPayslipsView.",
+                user.pk,
+                getattr(user, 'email', ''),
+            )
+
+        self._cached_linked_emp = emp
+        return emp
+
     def get_queryset(self):
         user = self.request.user
-        emp = getattr(user, 'employee_master', None)
-        if not emp and hasattr(user, 'employee_profile') and user.employee_profile.master_employee:
-            emp = user.employee_profile.master_employee
-
-        if not emp:
-            # Fallback search by non-empty email / phone only to prevent matching blank fields
-            fallback_q = Q()
-            if getattr(user, 'email', None) and user.email.strip():
-                fallback_q |= Q(personal_email__iexact=user.email.strip())
-            if getattr(user, 'phone', None) and user.phone.strip():
-                fallback_q |= Q(phone=user.phone.strip())
-            if fallback_q:
-                emp = Employee.objects.filter(fallback_q).first()
-
+        emp = self._resolve_linked_employee()
         if not emp:
             return EmployeePayrollCalculation.objects.none()
 
-        return EmployeePayrollCalculation.objects.filter(
+        qs = EmployeePayrollCalculation.objects.filter(
             employee=emp
         ).select_related('payroll_run', 'employee').order_by('-payroll_run__period_start')
+
+        is_scoped_mgr = (
+            is_payroll_manager(user)
+            and get_scoped_master_employee_queryset(user, 'payroll.view', 'view').filter(pk=emp.pk).exists()
+        )
+        if not is_scoped_mgr:
+            qs = qs.filter(payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED])
+
+        return qs
+
+    def get_context_data(self, **kwargs):
+        ctx = super().get_context_data(**kwargs)
+        ctx['unlinked_account'] = self._resolve_linked_employee() is None
+        return ctx
 
 
 class PayrollRegisterView(PayrollManagerMixin, DetailView):
@@ -744,11 +842,18 @@ class BankReportView(PayrollManagerMixin, DetailView):
             bank_payable__gt=Decimal('0.00')
         ).select_related('employee', 'employee__department').order_by('employee__employee_number')
 
+        from apps.payroll.reports import _resolve_bank_and_mfs_rows
+        bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calcs, include_full_numbers=False)
+
         totals = calcs.aggregate(
             tot_count=Count('id'),
             tot_bank=Sum('bank_payable')
         )
         ctx['calculations'] = calcs
+        ctx['bank_rows'] = bank_rows
+        ctx['mfs_rows'] = mfs_rows
+        ctx['bank_total'] = sum((r['amount'] for r in bank_rows), Decimal('0.00'))
+        ctx['mfs_total'] = sum((r['amount'] for r in mfs_rows), Decimal('0.00'))
         ctx['totals'] = totals
         return ctx
 
@@ -769,17 +874,17 @@ class BankReportExportView(PayrollManagerMixin, View):
         filename_base = f"Bank_Salary_Transfer_{run.period_start.strftime('%B_%Y')}"
 
         if format == 'excel':
-            content = export_bank_report_excel(run, calcs)
+            content = export_bank_report_excel(run, calcs, user=request.user)
             response = HttpResponse(content, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
             response['Content-Disposition'] = f'attachment; filename="{filename_base}.xlsx"'
             return response
         elif format == 'csv':
-            content = export_bank_report_csv(run, calcs)
+            content = export_bank_report_csv(run, calcs, user=request.user)
             response = HttpResponse(content, content_type='text/csv')
             response['Content-Disposition'] = f'attachment; filename="{filename_base}.csv"'
             return response
         elif format == 'pdf':
-            content = export_bank_report_pdf(run, calcs)
+            content = export_bank_report_pdf(run, calcs, user=request.user)
             response = HttpResponse(content, content_type='application/pdf')
             response['Content-Disposition'] = f'inline; filename="{filename_base}.pdf"'
             return response

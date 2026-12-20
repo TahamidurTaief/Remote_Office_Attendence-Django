@@ -160,6 +160,12 @@ class PayrollRun(models.Model):
 
     class Meta:
         ordering = ['-period_start']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['period_start', 'period_end'],
+                name='unique_payroll_run_period',
+            )
+        ]
 
     def __str__(self):
         return f"Payroll Run {self.period_start} to {self.period_end} ({self.status})"

@@ -26,7 +26,17 @@
                 <div class="inline-block mt-2 px-3 py-1 bg-gray-100 dark:bg-gray-800 rounded-full text-xs font-semibold" style="color:var(--text)">
                     PAYSLIP FOR {{ run.period_start|date:"F Y"|upper }}
                 </div>
+                {% if is_draft %}
+                <div class="mt-1">
+                    <c-badge variant="warning" label="DRAFT – not final"></c-badge>
+                </div>
+                {% endif %}
                 <div class="text-[11px] text-gray-400 font-mono">Period: {{ run.period_start|date:"d M Y" }} to {{ run.period_end|date:"d M Y" }}</div>
+                {% if is_prorated %}
+                <div class="inline-block mt-1 px-2.5 py-0.5 bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 rounded-full text-[11px] font-semibold">
+                    Prorated: {{ employed_days }}/{{ total_period_days }} days
+                </div>
+                {% endif %}
             </div>
 
             <!-- Employee Info Table -->

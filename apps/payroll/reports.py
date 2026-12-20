@@ -658,7 +658,149 @@ def export_payroll_register_pdf(payroll_run, calculations):
     return buffer.getvalue()
 
 
-def export_bank_report_excel(payroll_run, calculations):
+def _resolve_bank_and_mfs_rows(calculations, include_full_numbers=False, user=None):
+    """
+    Resolve bank and MFS transfer rows from calc.payment_snapshot and
+    decrypted PayrollPaymentDestination (only when include_full_numbers=True
+    and user has payroll.export permission if user is supplied).
+    """
+    from apps.payroll.models import PayrollPaymentDestination, PaymentType
+
+    can_export = include_full_numbers
+    if include_full_numbers and user is not None:
+        from apps.accounts.engine import PermissionEngine
+        can_export = bool(
+            getattr(user, 'is_superuser', False)
+            or PermissionEngine.evaluate(user, 'payroll.export', action_type='export').allowed
+        )
+
+    calc_list = list(calculations)
+    emp_ids = [c.employee_id for c in calc_list]
+    dest_by_emp = {
+        d.employee_id: d
+        for d in PayrollPaymentDestination.objects.filter(employee_id__in=emp_ids).select_related('bank', 'branch')
+    }
+
+    bank_rows = []
+    mfs_rows = []
+
+    for calc in calc_list:
+        emp = calc.employee
+        dept_name = emp.department.name if getattr(emp, 'department', None) else 'General'
+        snap = calc.payment_snapshot if isinstance(calc.payment_snapshot, dict) else {}
+        dest = dest_by_emp.get(calc.employee_id)
+
+        snap_type = snap.get('payment_type', '')
+        dest_type = dest.payment_type if dest else ''
+        effective_type = snap_type or dest_type
+
+        # Detect missing destination (no snapshot bank/MFS info and no PayrollPaymentDestination)
+        has_snap_bank = bool(snap.get('bank_name') or snap.get('account_number_last4'))
+        has_snap_mfs = bool(snap.get('mfs_provider') or snap.get('wallet_number_last4'))
+        is_missing = (dest is None and not has_snap_bank and not has_snap_mfs) or (
+            effective_type == PaymentType.CASH and not has_snap_bank and not has_snap_mfs
+        )
+
+        if is_missing:
+            bank_rows.append({
+                'calc': calc,
+                'employee_number': emp.employee_number,
+                'employee_name': emp.get_full_name(),
+                'department': dept_name,
+                'bank_name': 'MISSING',
+                'branch_name': '',
+                'routing_number': '',
+                'account_holder': '',
+                'account_number': 'MISSING',
+                'amount': calc.bank_payable,
+                'is_missing': True,
+                'warning': '',
+            })
+            continue
+
+        if effective_type == PaymentType.MFS:
+            provider = (
+                snap.get('mfs_provider_display')
+                or snap.get('mfs_provider')
+                or (dest.get_mfs_provider_display() if dest else '')
+                or 'MFS'
+            )
+            last4 = snap.get('wallet_number_last4') or (dest.wallet_number_last4 if dest else '')
+            masked_wallet = f"••••{last4}" if last4 else 'MISSING'
+            if can_export and dest and dest.payment_type in (PaymentType.MFS, PaymentType.SPLIT):
+                wallet_display = dest.get_wallet_number() or masked_wallet
+            else:
+                wallet_display = masked_wallet
+
+            warning = ''
+            if dest and snap_type:
+                if dest.payment_type != snap_type or (
+                    snap.get('mfs_provider') and dest.mfs_provider != snap.get('mfs_provider')
+                ) or (
+                    snap.get('wallet_number_last4') and dest.wallet_number_last4 != snap.get('wallet_number_last4')
+                ):
+                    warning = 'destination changed since calculation'
+
+            mfs_rows.append({
+                'calc': calc,
+                'employee_number': emp.employee_number,
+                'employee_name': emp.get_full_name(),
+                'department': dept_name,
+                'provider': provider,
+                'wallet_number': wallet_display,
+                'amount': calc.bank_payable,
+                'is_missing': wallet_display == 'MISSING',
+                'warning': warning,
+            })
+            continue
+
+        # Bank (or Split with bank info)
+        bank_name = snap.get('bank_name') or ''
+        branch_name = snap.get('branch_name') or ''
+        routing_number = snap.get('routing_number') or ''
+        account_holder = snap.get('account_holder_name') or emp.get_full_name()
+        last4 = snap.get('account_number_last4') or (dest.account_number_last4 if dest else '')
+        masked_acc = f"••••{last4}" if last4 else 'MISSING'
+
+        if can_export and dest and dest.payment_type in (PaymentType.BANK, PaymentType.SPLIT):
+            account_display = dest.get_account_number() or masked_acc
+        else:
+            account_display = masked_acc
+
+        warning = ''
+        if dest and snap_type:
+            dest_bank_name = dest.bank_name or (dest.bank.name if dest.bank else '')
+            dest_branch_name = dest.branch_name or (dest.branch.name if dest.branch else '')
+            if (
+                dest.payment_type != snap_type
+                or (bank_name and dest_bank_name != bank_name)
+                or (branch_name and dest_branch_name != branch_name)
+                or (snap.get('account_number_last4') and dest.account_number_last4 != snap.get('account_number_last4'))
+            ):
+                warning = 'destination changed since calculation'
+
+        bank_rows.append({
+            'calc': calc,
+            'employee_number': emp.employee_number,
+            'employee_name': emp.get_full_name(),
+            'department': dept_name,
+            'bank_name': bank_name or 'MISSING',
+            'branch_name': branch_name,
+            'routing_number': routing_number,
+            'account_holder': account_holder,
+            'account_number': account_display,
+            'amount': calc.bank_payable,
+            'is_missing': not bool(bank_name),
+            'warning': warning,
+        })
+
+    # List employees with MISSING destination at the top
+    bank_rows.sort(key=lambda r: (0 if r['is_missing'] else 1, r['employee_number']))
+    mfs_rows.sort(key=lambda r: (0 if r['is_missing'] else 1, r['employee_number']))
+    return bank_rows, mfs_rows
+
+
+def export_bank_report_excel(payroll_run, calculations, user=None):
     wb = openpyxl.Workbook()
     ws = wb.active
     ws.title = "Bank Transfer"
@@ -670,21 +812,28 @@ def export_bank_report_excel(payroll_run, calculations):
     total_fill = PatternFill(start_color='F1F5F9', end_color='F1F5F9', fill_type='solid')
     total_font = Font(name='Calibri', size=10, bold=True, color='0F172A')
     regular_font = Font(name='Calibri', size=9)
+    missing_font = Font(name='Calibri', size=9, bold=True, color='DC2626')
 
     thin = Side(border_style="thin", color="CBD5E1")
     border = Border(left=thin, right=thin, top=thin, bottom=thin)
 
-    ws.merge_cells('A1:G1')
+    bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calculations, include_full_numbers=True, user=user)
+
+    ws.merge_cells('A1:K1')
     ws['A1'] = f"BANK SALARY TRANSFER SHEET - {payroll_run.period_start.strftime('%B %Y').upper()}"
     ws['A1'].font = title_font
     ws['A1'].alignment = Alignment(horizontal='center', vertical='center')
 
-    ws.merge_cells('A2:G2')
+    ws.merge_cells('A2:K2')
     ws['A2'] = f"Period: {payroll_run.period_start} to {payroll_run.period_end} | Status: {payroll_run.get_status_display()}"
     ws['A2'].font = subtitle_font
     ws['A2'].alignment = Alignment(horizontal='center', vertical='center')
 
-    headers = ['Sl', 'Employee ID', 'Employee Name', 'Department', 'Bank Name', 'Account Number', 'Net Payable (BDT)']
+    headers = [
+        'Sl', 'Employee ID', 'Employee Name', 'Department', 'Bank Name',
+        'Branch', 'Routing Number', 'Account Holder', 'Account Number',
+        'Net Payable (BDT)', 'Notes',
+    ]
     for col_num, header in enumerate(headers, 1):
         cell = ws.cell(row=4, column=col_num, value=header)
         cell.font = header_font
@@ -695,34 +844,35 @@ def export_bank_report_excel(payroll_run, calculations):
     row_num = 5
     tot_bank = Decimal('0.00')
 
-    for idx, calc in enumerate(calculations, 1):
-        emp = calc.employee
-        dept_name = emp.department.name if getattr(emp, 'department', None) else 'General'
-
+    for idx, r in enumerate(bank_rows, 1):
         ws.cell(row=row_num, column=1, value=idx).alignment = Alignment(horizontal='center')
-        ws.cell(row=row_num, column=2, value=emp.employee_number).alignment = Alignment(horizontal='center')
-        ws.cell(row=row_num, column=3, value=emp.get_full_name())
-        ws.cell(row=row_num, column=4, value=dept_name)
-        ws.cell(row=row_num, column=5, value=emp.bank_name or 'City Bank Ltd.')
-        ws.cell(row=row_num, column=6, value=emp.bank_account or 'N/A').alignment = Alignment(horizontal='center')
-        cell_amt = ws.cell(row=row_num, column=7, value=float(calc.bank_payable))
+        ws.cell(row=row_num, column=2, value=r['employee_number']).alignment = Alignment(horizontal='center')
+        ws.cell(row=row_num, column=3, value=r['employee_name'])
+        ws.cell(row=row_num, column=4, value=r['department'])
+        ws.cell(row=row_num, column=5, value=r['bank_name'])
+        ws.cell(row=row_num, column=6, value=r['branch_name'])
+        ws.cell(row=row_num, column=7, value=r['routing_number']).alignment = Alignment(horizontal='center')
+        ws.cell(row=row_num, column=8, value=r['account_holder'])
+        ws.cell(row=row_num, column=9, value=r['account_number']).alignment = Alignment(horizontal='center')
+        cell_amt = ws.cell(row=row_num, column=10, value=float(r['amount']))
         cell_amt.number_format = '#,##0.00'
+        ws.cell(row=row_num, column=11, value=r['warning'])
 
-        for c_idx in range(1, 8):
+        for c_idx in range(1, 12):
             cell = ws.cell(row=row_num, column=c_idx)
-            cell.font = regular_font
+            cell.font = missing_font if (r['is_missing'] and c_idx in (5, 9)) else regular_font
             cell.border = border
 
-        tot_bank += calc.bank_payable
+        tot_bank += r['amount']
         row_num += 1
 
     # Total row
     ws.cell(row=row_num, column=1, value="TOTAL")
-    ws.merge_cells(start_row=row_num, start_column=1, end_row=row_num, end_column=6)
-    cell_tot = ws.cell(row=row_num, column=7, value=float(tot_bank))
+    ws.merge_cells(start_row=row_num, start_column=1, end_row=row_num, end_column=9)
+    cell_tot = ws.cell(row=row_num, column=10, value=float(tot_bank))
     cell_tot.number_format = '#,##0.00'
 
-    for c_idx in range(1, 8):
+    for c_idx in range(1, 12):
         cell = ws.cell(row=row_num, column=c_idx)
         cell.font = total_font
         cell.fill = total_fill
@@ -733,37 +883,109 @@ def export_bank_report_excel(payroll_run, calculations):
         col_letter = get_column_letter(col[0].column)
         ws.column_dimensions[col_letter].width = max(max_len + 3, 12)
 
+    # Separate MFS sheet
+    ws_mfs = wb.create_sheet("MFS Transfer")
+    ws_mfs.merge_cells('A1:H1')
+    ws_mfs['A1'] = f"MFS SALARY TRANSFER SHEET - {payroll_run.period_start.strftime('%B %Y').upper()}"
+    ws_mfs['A1'].font = title_font
+    ws_mfs['A1'].alignment = Alignment(horizontal='center', vertical='center')
+
+    mfs_headers = ['Sl', 'Employee ID', 'Employee Name', 'Department', 'Provider', 'Wallet Number', 'Amount (BDT)', 'Notes']
+    for col_num, header in enumerate(mfs_headers, 1):
+        cell = ws_mfs.cell(row=3, column=col_num, value=header)
+        cell.font = header_font
+        cell.fill = header_fill
+        cell.alignment = Alignment(horizontal='center', vertical='center')
+        cell.border = border
+
+    m_row = 4
+    tot_mfs = Decimal('0.00')
+    for idx, r in enumerate(mfs_rows, 1):
+        ws_mfs.cell(row=m_row, column=1, value=idx).alignment = Alignment(horizontal='center')
+        ws_mfs.cell(row=m_row, column=2, value=r['employee_number']).alignment = Alignment(horizontal='center')
+        ws_mfs.cell(row=m_row, column=3, value=r['employee_name'])
+        ws_mfs.cell(row=m_row, column=4, value=r['department'])
+        ws_mfs.cell(row=m_row, column=5, value=r['provider'])
+        ws_mfs.cell(row=m_row, column=6, value=r['wallet_number']).alignment = Alignment(horizontal='center')
+        c_amt = ws_mfs.cell(row=m_row, column=7, value=float(r['amount']))
+        c_amt.number_format = '#,##0.00'
+        ws_mfs.cell(row=m_row, column=8, value=r['warning'])
+        for c_idx in range(1, 9):
+            c = ws_mfs.cell(row=m_row, column=c_idx)
+            c.font = regular_font
+            c.border = border
+        tot_mfs += r['amount']
+        m_row += 1
+
+    ws_mfs.cell(row=m_row, column=1, value="TOTAL")
+    ws_mfs.merge_cells(start_row=m_row, start_column=1, end_row=m_row, end_column=6)
+    c_mfs_tot = ws_mfs.cell(row=m_row, column=7, value=float(tot_mfs))
+    c_mfs_tot.number_format = '#,##0.00'
+    for c_idx in range(1, 9):
+        c = ws_mfs.cell(row=m_row, column=c_idx)
+        c.font = total_font
+        c.fill = total_fill
+        c.border = border
+
+    for col in ws_mfs.columns:
+        max_len = max(len(str(cell.value or '')) for cell in col)
+        col_letter = get_column_letter(col[0].column)
+        ws_mfs.column_dimensions[col_letter].width = max(max_len + 3, 12)
+
     buffer = io.BytesIO()
     wb.save(buffer)
     buffer.seek(0)
     return buffer.getvalue()
 
 
-def export_bank_report_csv(payroll_run, calculations):
+def export_bank_report_csv(payroll_run, calculations, user=None):
     buffer = io.StringIO()
     writer = csv.writer(buffer)
 
+    bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calculations, include_full_numbers=True, user=user)
+
     writer.writerow([f"BANK SALARY TRANSFER SHEET - {payroll_run.period_start.strftime('%B %Y')}"])
     writer.writerow([])
-    writer.writerow(['Sl', 'Employee ID', 'Employee Name', 'Department', 'Bank Name', 'Account Number', 'Amount (BDT)'])
+    writer.writerow([
+        'Sl', 'Employee ID', 'Employee Name', 'Department', 'Bank Name',
+        'Branch', 'Routing Number', 'Account Holder', 'Account Number', 'Amount (BDT)', 'Notes',
+    ])
 
-    for idx, calc in enumerate(calculations, 1):
-        emp = calc.employee
-        dept_name = emp.department.name if getattr(emp, 'department', None) else 'General'
+    for idx, r in enumerate(bank_rows, 1):
         writer.writerow([
             idx,
-            emp.employee_number,
-            emp.get_full_name(),
-            dept_name,
-            emp.bank_name or 'City Bank Ltd.',
-            emp.bank_account or 'N/A',
-            f"{calc.bank_payable:.2f}"
+            r['employee_number'],
+            r['employee_name'],
+            r['department'],
+            r['bank_name'],
+            r['branch_name'],
+            r['routing_number'],
+            r['account_holder'],
+            r['account_number'],
+            f"{r['amount']:.2f}",
+            r['warning'],
         ])
+
+    if mfs_rows:
+        writer.writerow([])
+        writer.writerow([f"MFS SALARY TRANSFER SHEET - {payroll_run.period_start.strftime('%B %Y')}"])
+        writer.writerow(['Sl', 'Employee ID', 'Employee Name', 'Department', 'Provider', 'Wallet Number', 'Amount (BDT)', 'Notes'])
+        for idx, r in enumerate(mfs_rows, 1):
+            writer.writerow([
+                idx,
+                r['employee_number'],
+                r['employee_name'],
+                r['department'],
+                r['provider'],
+                r['wallet_number'],
+                f"{r['amount']:.2f}",
+                r['warning'],
+            ])
 
     return buffer.getvalue().encode('utf-8')
 
 
-def export_bank_report_pdf(payroll_run, calculations):
+def export_bank_report_pdf(payroll_run, calculations, user=None):
     buffer = io.BytesIO()
     doc = SimpleDocTemplate(
         buffer,
@@ -794,10 +1016,13 @@ def export_bank_report_pdf(payroll_run, calculations):
         textColor=colors.HexColor('#64748B'),
         alignment=1
     )
-    cell_h = ParagraphStyle('BCH', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.white, alignment=1)
-    cell_n = ParagraphStyle('BCN', fontName='Helvetica', fontSize=8, leading=10, textColor=colors.HexColor('#1E293B'))
-    cell_r = ParagraphStyle('BCR', fontName='Helvetica', fontSize=8, leading=10, textColor=colors.HexColor('#1E293B'), alignment=2)
-    cell_rb = ParagraphStyle('BCRB', fontName='Helvetica-Bold', fontSize=8, leading=10, textColor=colors.HexColor('#0F172A'), alignment=2)
+    cell_h = ParagraphStyle('BCH', fontName='Helvetica-Bold', fontSize=7, leading=9, textColor=colors.white, alignment=1)
+    cell_n = ParagraphStyle('BCN', fontName='Helvetica', fontSize=7, leading=9, textColor=colors.HexColor('#1E293B'))
+    cell_missing = ParagraphStyle('BCM', fontName='Helvetica-Bold', fontSize=7, leading=9, textColor=colors.HexColor('#DC2626'))
+    cell_r = ParagraphStyle('BCR', fontName='Helvetica', fontSize=7, leading=9, textColor=colors.HexColor('#1E293B'), alignment=2)
+    cell_rb = ParagraphStyle('BCRB', fontName='Helvetica-Bold', fontSize=7, leading=9, textColor=colors.HexColor('#0F172A'), alignment=2)
+
+    bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calculations, include_full_numbers=True, user=user)
 
     story.append(Paragraph("SIGNTECH COMMUNICATIONS - BANK SALARY TRANSFER SHEET", title_style))
     story.append(Paragraph(f"Period: {payroll_run.period_start.strftime('%B %Y')} | Status: {payroll_run.get_status_display()}", sub_title))
@@ -807,23 +1032,26 @@ def export_bank_report_pdf(payroll_run, calculations):
         Paragraph("<b>Sl</b>", cell_h),
         Paragraph("<b>ID</b>", cell_h),
         Paragraph("<b>Employee Name</b>", cell_h),
-        Paragraph("<b>Bank Name</b>", cell_h),
+        Paragraph("<b>Bank / Branch</b>", cell_h),
+        Paragraph("<b>Routing</b>", cell_h),
         Paragraph("<b>Account Number</b>", cell_h),
         Paragraph("<b>Amount (BDT)</b>", cell_h),
     ]
     table_data = [headers]
     tot_bank = Decimal('0.00')
 
-    for idx, calc in enumerate(calculations, 1):
-        emp = calc.employee
-        tot_bank += calc.bank_payable
+    for idx, r in enumerate(bank_rows, 1):
+        tot_bank += r['amount']
+        bank_label = "MISSING" if r['is_missing'] else f"{r['bank_name']}{(' - ' + r['branch_name']) if r['branch_name'] else ''}"
+        style_b = cell_missing if r['is_missing'] else cell_n
         table_data.append([
             Paragraph(str(idx), cell_n),
-            Paragraph(emp.employee_number, cell_n),
-            Paragraph(emp.get_full_name(), cell_n),
-            Paragraph(emp.bank_name or 'City Bank Ltd.', cell_n),
-            Paragraph(emp.bank_account or 'N/A', cell_n),
-            Paragraph(f"{calc.bank_payable:,.2f}", cell_r),
+            Paragraph(r['employee_number'], cell_n),
+            Paragraph(r['employee_name'], cell_n),
+            Paragraph(bank_label, style_b),
+            Paragraph(r['routing_number'], cell_n),
+            Paragraph(r['account_number'], style_b),
+            Paragraph(f"{r['amount']:,.2f}", cell_r),
         ])
 
     table_data.append([
@@ -832,10 +1060,11 @@ def export_bank_report_pdf(payroll_run, calculations):
         Paragraph("", cell_n),
         Paragraph("", cell_n),
         Paragraph("", cell_n),
+        Paragraph("", cell_n),
         Paragraph(f"<b>{tot_bank:,.2f}</b>", cell_rb),
     ])
 
-    col_widths = [30, 65, 145, 110, 95, 75]
+    col_widths = [25, 55, 115, 120, 60, 80, 65]
     table = Table(table_data, colWidths=col_widths, repeatRows=1)
     table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
@@ -846,6 +1075,50 @@ def export_bank_report_pdf(payroll_run, calculations):
         ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
     ]))
     story.append(table)
+
+    if mfs_rows:
+        story.append(Spacer(1, 20))
+        story.append(Paragraph("MFS SALARY TRANSFER SHEET", sub_title))
+        story.append(Spacer(1, 8))
+        mfs_headers = [
+            Paragraph("<b>Sl</b>", cell_h),
+            Paragraph("<b>ID</b>", cell_h),
+            Paragraph("<b>Employee Name</b>", cell_h),
+            Paragraph("<b>Provider</b>", cell_h),
+            Paragraph("<b>Wallet Number</b>", cell_h),
+            Paragraph("<b>Amount (BDT)</b>", cell_h),
+        ]
+        mfs_data = [mfs_headers]
+        tot_mfs = Decimal('0.00')
+        for idx, r in enumerate(mfs_rows, 1):
+            tot_mfs += r['amount']
+            mfs_data.append([
+                Paragraph(str(idx), cell_n),
+                Paragraph(r['employee_number'], cell_n),
+                Paragraph(r['employee_name'], cell_n),
+                Paragraph(r['provider'], cell_n),
+                Paragraph(r['wallet_number'], cell_n),
+                Paragraph(f"{r['amount']:,.2f}", cell_r),
+            ])
+        mfs_data.append([
+            Paragraph("<b>TOTAL</b>", cell_n),
+            Paragraph("", cell_n),
+            Paragraph("", cell_n),
+            Paragraph("", cell_n),
+            Paragraph("", cell_n),
+            Paragraph(f"<b>{tot_mfs:,.2f}</b>", cell_rb),
+        ])
+        mfs_table = Table(mfs_data, colWidths=[30, 65, 150, 90, 105, 80], repeatRows=1)
+        mfs_table.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
+            ('BOX', (0, 0), (-1, -1), 0.5, colors.HexColor('#94A3B8')),
+            ('INNERGRID', (0, 0), (-1, -1), 0.25, colors.HexColor('#CBD5E1')),
+            ('BACKGROUND', (0, -1), (-1, -1), colors.HexColor('#F1F5F9')),
+            ('TOPPADDING', (0, 0), (-1, -1), 5),
+            ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+        ]))
+        story.append(mfs_table)
+
     story.append(Spacer(1, 40))
 
     # Authorizations

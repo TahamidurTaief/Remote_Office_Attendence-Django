@@ -12,6 +12,16 @@
                 <c-button variant="primary" icon="plus" label="Create Payroll Run" @click="$dispatch('open-modal', {id: 'create-payroll-modal'})"></c-button>
             </c-slot>
         </c-page-header>
+
+        {% if duplicate_run %}
+        <c-alert variant="danger" title="{{ duplicate_run.label }} payroll already exists">
+            <p class="text-[11px]">
+                A payroll run already exists for this period.
+                <a href="{% url 'payroll:payroll_run_detail' duplicate_run.id %}" class="font-semibold underline">Open {{ duplicate_run.name|default:"existing run" }}</a>
+            </p>
+        </c-alert>
+        {% endif %}
+
         <!-- Filter Card -->
         <c-card padding="sm">
             <c-filter-bar method="get" action="{% url 'payroll:payroll_run_list' %}">
