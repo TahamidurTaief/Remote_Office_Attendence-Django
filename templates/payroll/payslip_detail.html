@@ -70,6 +70,7 @@
                     <div class="p-2 bg-white dark:bg-gray-800 rounded-lg border" style="border-color:var(--border)">
                         <div class="text-rose-600 font-bold text-base">{{ calc.unpaid_absent_days }}</div>
                         <div class="text-[11px] text-gray-500">Unpaid Absences</div>
+                        <div class="text-[10px] text-gray-400 mt-0.5">{{ calc.absent_summary_display }}</div>
                     </div>
                     <div class="p-2 bg-white dark:bg-gray-800 rounded-lg border" style="border-color:var(--border)">
                         <div class="text-indigo-600 font-bold text-base">{{ calc.ot_hours|floatformat:1 }} hrs</div>
@@ -77,6 +78,8 @@
                     </div>
                 </div>
             </div>
+
+            <c-salary-segments :calc="calc" />
 
             <!-- Earnings vs Deductions Grid -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 my-4">

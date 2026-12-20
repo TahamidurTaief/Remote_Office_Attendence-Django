@@ -218,6 +218,72 @@ class EmployeePayrollCalculation(models.Model):
     def __str__(self):
         return f"{self.employee.employee_number} - Net: {self.net_payable} ({self.payroll_run.period_start})"
 
+    @property
+    def leave_covered_absent_days(self) -> Decimal:
+        snap = self.structure_snapshot or {}
+        raw = snap.get('leave_covered_absent_days', '0.00')
+        try:
+            return Decimal(str(raw)).quantize(Decimal('0.01'))
+        except Exception:
+            return Decimal('0.00')
+
+    @property
+    def total_absent_days(self) -> Decimal:
+        snap = self.structure_snapshot or {}
+        raw = snap.get('total_absent_days')
+        if raw is not None:
+            try:
+                return Decimal(str(raw)).quantize(Decimal('0.01'))
+            except Exception:
+                pass
+        return (self.unpaid_absent_days + self.leave_covered_absent_days).quantize(Decimal('0.01'))
+
+    @property
+    def absent_summary_display(self) -> str:
+        def _fmt(val: Decimal) -> str:
+            s = format(Decimal(str(val)).normalize(), 'f')
+            if '.' in s:
+                s = s.rstrip('0').rstrip('.')
+            return s or '0'
+
+        total = _fmt(self.total_absent_days)
+        covered = _fmt(self.leave_covered_absent_days)
+        unpaid = _fmt(self.unpaid_absent_days)
+        return f"Absent: {total} ({covered} covered by leave, {unpaid} unpaid)"
+
+    @property
+    def salary_segments(self) -> list:
+        snap = self.structure_snapshot or {}
+        segs = snap.get('segments')
+        return segs if isinstance(segs, list) else []
+
+    @property
+    def salary_segments_display(self) -> str:
+        from datetime import date as _date
+        segs = self.salary_segments
+        if not segs:
+            return ""
+        parts = []
+        for seg in segs:
+            try:
+                s = _date.fromisoformat(str(seg['from']))
+                e = _date.fromisoformat(str(seg['to']))
+                gross = Decimal(str(seg['gross']))
+                if gross == gross.to_integral_value():
+                    gross_str = f"{int(gross):,}"
+                else:
+                    gross_str = f"{gross:,.2f}"
+                if s == e:
+                    date_str = f"{s.day} {s.strftime('%b')}"
+                elif s.year == e.year and s.month == e.month:
+                    date_str = f"{s.day}–{e.day} {s.strftime('%b')}"
+                else:
+                    date_str = f"{s.day} {s.strftime('%b')}–{e.day} {e.strftime('%b')}"
+                parts.append(f"{date_str} @ {gross_str}")
+            except Exception:
+                continue
+        return " · ".join(parts)
+
 class PayrollAdjustment(models.Model):
     employee = models.ForeignKey(Employee, on_delete=models.CASCADE, related_name='payroll_adjustments')
     payroll_run = models.ForeignKey(PayrollRun, on_delete=models.CASCADE, related_name='adjustments')

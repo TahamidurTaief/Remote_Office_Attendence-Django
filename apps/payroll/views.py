@@ -315,6 +315,7 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
         ctx['payment_modes'] = PaymentMode.choices
         ctx['audits'] = run.workflow_audits.select_related('action_by').order_by('-action_at')[:10]
         ctx['skipped_employees'] = (run.sync_summary or {}).get('skipped_employees', [])
+        ctx['pending_carry_forwards'] = PayrollService.get_pending_carry_forwards(run)
         ctx['is_locked'] = run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
 
         # Initial calculation pagination

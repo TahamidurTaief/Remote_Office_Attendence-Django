@@ -1523,3 +1523,702 @@ class PayrollSyncSummaryMigrationTests(TransactionTestCase):
                 "adjustments_for_removed_employees": ["OLD-2 (BONUS: 500.00)"],
             },
         )
+
+
+class AbsentDoublePenaltyTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="absent_penalty_adm@example.com", password="pass")
+        cls.branch = Branch.objects.create(name="AbsentPenaltyBranch", latitude=23.81, longitude=90.41, radius_meters=200)
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch,
+            defaults={
+                "office_start_time": datetime.strptime("09:00", "%H:%M").time(),
+                "office_end_time": datetime.strptime("18:00", "%H:%M").time(),
+                "late_after_minutes": 15,
+                "working_days": ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"],
+            },
+        )
+        cls.dept = Department.objects.create(name="APDept")
+        cls.desig = Designation.objects.create(name="APDesig")
+        cls.comp = SalaryComponent.objects.create(
+            name="Basic AP",
+            code="BASIC_AP",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.FIXED,
+            value=Decimal("30000.00"),
+        )
+        cls.struct = SalaryStructure.objects.create(name="APStruct")
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct,
+            salary_component=cls.comp,
+            value_type=SalaryComponentValueType.FIXED,
+            value=Decimal("30000.00"),
+        )
+        cls.casual_leave = LeaveType.objects.create(name="Casual Leave AP", category="casual", is_default=True)
+
+    def _make_emp(self, code, full_name, joined_date):
+        u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
+        master = Employee.objects.create(
+            user=u,
+            employee_number=code,
+            first_name=full_name,
+            last_name=code,
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            joined_date=joined_date,
+            status=EmployeeStatus.ACTIVE,
+            weekly_holiday_policy="",
+        )
+        prof = EmployeeProfile.objects.create(
+            user=u,
+            master_employee=master,
+            employee_id=code,
+            full_name=full_name,
+            department="APDept",
+            phone=f"016{abs(hash(code)) % 100000000:08d}",
+            branch=self.branch,
+            is_active=True,
+            joined_date=joined_date,
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=joined_date,
+        )
+        return master, prof
+
+    def _attest_coverage(self, prof, start_d, end_d):
+        curr = start_d
+        while curr <= end_d:
+            AttendanceCoverageRecord.objects.update_or_create(
+                employee=prof,
+                date=curr,
+                defaults={"coverage_state": "complete", "attestation_source": "test"},
+            )
+            curr += timedelta(days=1)
+
+    def test_absent_days_deducted_from_leave_have_zero_salary_cut(self):
+        from apps.attendance.models import AttendanceAbsentLog
+
+        d1, d2 = date(2026, 11, 16), date(2026, 11, 17)
+        master, prof = self._make_emp("AP-1", "Rahim", joined_date=d1 - timedelta(days=10))
+        self._attest_coverage(prof, d1, d2)
+
+        AttendanceAbsentLog.objects.create(employee=prof, date=d1, leave_type_deducted=self.casual_leave)
+        AttendanceAbsentLog.objects.create(employee=prof, date=d2, leave_type_deducted=self.casual_leave)
+
+        run = PayrollRun.objects.create(name="AP-Run-1", period_start=d1, period_end=d2, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        self.assertEqual(calc.total_absent_days, Decimal("2.00"))
+        self.assertEqual(calc.leave_covered_absent_days, Decimal("2.00"))
+        self.assertEqual(calc.unpaid_absent_days, Decimal("0.00"))
+        self.assertEqual(calc.absence_deduction, Decimal("0.00"))
+        self.assertEqual(calc.absent_summary_display, "Absent: 2 (2 covered by leave, 0 unpaid)")
+
+    def test_partial_leave_balance_and_payslip_display(self):
+        from django.urls import reverse
+        from apps.attendance.models import AttendanceAbsentLog
+
+        d1, d2, d3 = date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)
+        master, prof = self._make_emp("AP-2", "Rahim", joined_date=d1 - timedelta(days=10))
+        self._attest_coverage(prof, d1, d3)
+
+        # 2 days covered by leave, 1 day unpaid (no leave_type_deducted)
+        AttendanceAbsentLog.objects.create(employee=prof, date=d1, leave_type_deducted=self.casual_leave)
+        AttendanceAbsentLog.objects.create(employee=prof, date=d2, leave_type_deducted=self.casual_leave)
+        AttendanceAbsentLog.objects.create(employee=prof, date=d3, leave_type_deducted=None)
+
+        run = PayrollRun.objects.create(name="AP-Run-2", period_start=d1, period_end=d3, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        self.assertEqual(calc.total_absent_days, Decimal("3.00"))
+        self.assertEqual(calc.leave_covered_absent_days, Decimal("2.00"))
+        self.assertEqual(calc.unpaid_absent_days, Decimal("1.00"))
+        self.assertEqual(calc.absence_deduction, Decimal("1000.00"))  # 30000 / 30 * 1
+        self.assertEqual(calc.absent_summary_display, "Absent: 3 (2 covered by leave, 1 unpaid)")
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": calc.pk}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Absent: 3 (2 covered by leave, 1 unpaid)")
+        print(f"\n[ABSENT PAYSLIP SUMMARY EXAMPLE] {calc.absent_summary_display} | deduction={calc.absence_deduction}")
+
+    def test_hr_cancels_absent_log_recalculates_on_resync(self):
+        from apps.attendance.models import AttendanceAbsentLog
+
+        d1, d2, d3 = date(2026, 11, 16), date(2026, 11, 17), date(2026, 11, 18)
+        master, prof = self._make_emp("AP-3", "Rahim", joined_date=d1 - timedelta(days=10))
+        self._attest_coverage(prof, d1, d3)
+
+        # Initially 1 covered by leave, 2 unpaid -> cut = gross/30 * 2 = 2000.00
+        AttendanceAbsentLog.objects.create(employee=prof, date=d1, leave_type_deducted=self.casual_leave)
+
+        run = PayrollRun.objects.create(name="AP-Run-3", period_start=d1, period_end=d3, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+        self.assertEqual(calc.unpaid_absent_days, Decimal("2.00"))
+        self.assertEqual(calc.absence_deduction, Decimal("2000.00"))
+
+        # HR cancels the absent log on d1 -> next re-sync recalculates to 3 unpaid
+        AttendanceAbsentLog.objects.filter(employee=prof, date=d1).delete()
+        calcs2 = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc2 = next(c for c in calcs2 if c.employee_id == master.id)
+        self.assertEqual(calc2.leave_covered_absent_days, Decimal("0.00"))
+        self.assertEqual(calc2.unpaid_absent_days, Decimal("3.00"))
+        self.assertEqual(calc2.absence_deduction, Decimal("3000.00"))
+
+    def test_half_day_absence_uses_0_5_not_1(self):
+        from unittest.mock import patch
+
+        d1 = date(2026, 11, 16)
+        master, prof = self._make_emp("AP-4", "Rahim", joined_date=d1 - timedelta(days=10))
+
+        fake_report = {
+            "employees": [prof],
+            "rows": [
+                {
+                    "employee": prof,
+                    "date": d1,
+                    "status": "absent",
+                    "is_present": False,
+                    "is_absent": True,
+                    "absent_weight": Decimal("0.5"),
+                }
+            ],
+        }
+        run = PayrollRun.objects.create(name="AP-Run-4", period_start=d1, period_end=d1, status=PayrollRunStatus.DRAFT)
+        with patch("apps.attendance.reporting_service.get_daily_report_data", return_value=fake_report):
+            calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        self.assertEqual(calc.total_absent_days, Decimal("0.50"))
+        self.assertEqual(calc.unpaid_absent_days, Decimal("0.50"))
+        self.assertEqual(calc.absence_deduction, Decimal("500.00"))  # 30000 / 30 * 0.5
+        self.assertEqual(calc.absent_summary_display, "Absent: 0.5 (0 covered by leave, 0.5 unpaid)")
+
+
+class SplitSalaryAssignmentTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="split_sal_adm@example.com", password="pass")
+        cls.branch = Branch.objects.create(name="SplitSalBranch", latitude=23.81, longitude=90.41, radius_meters=200)
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch,
+            defaults={
+                "office_start_time": datetime.strptime("09:00", "%H:%M").time(),
+                "office_end_time": datetime.strptime("18:00", "%H:%M").time(),
+                "late_after_minutes": 15,
+                "working_days": ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"],
+            },
+        )
+        cls.dept = Department.objects.create(name="SplitDept")
+        cls.desig = Designation.objects.create(name="SplitDesig")
+        cls.comp_basic = SalaryComponent.objects.create(
+            name="Basic Split",
+            code="BASIC_SPLIT",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+        cls.comp_basic_promo = SalaryComponent.objects.create(
+            name="Basic Promo",
+            code="BASIC_PROMO",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("60.00"),
+        )
+        cls.comp_allow_promo = SalaryComponent.objects.create(
+            name="Allowance Promo",
+            code="ALLOW_PROMO",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("40.00"),
+        )
+        cls.struct_std = SalaryStructure.objects.create(name="StandardStruct")
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct_std,
+            salary_component=cls.comp_basic,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+        cls.struct_promo = SalaryStructure.objects.create(name="PromoStruct")
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct_promo,
+            salary_component=cls.comp_basic_promo,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("60.00"),
+        )
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct_promo,
+            salary_component=cls.comp_allow_promo,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("40.00"),
+        )
+
+    def _make_emp(self, code, full_name, joined_date, status=EmployeeStatus.ACTIVE):
+        u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
+        master = Employee.objects.create(
+            user=u,
+            employee_number=code,
+            first_name=full_name,
+            last_name=code,
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            joined_date=joined_date,
+            status=status,
+            weekly_holiday_policy="",
+        )
+        prof = EmployeeProfile.objects.create(
+            user=u,
+            master_employee=master,
+            employee_id=code,
+            full_name=full_name,
+            department="SplitDept",
+            phone=f"017{abs(hash(code)) % 100000000:08d}",
+            branch=self.branch,
+            is_active=True,
+            joined_date=joined_date,
+        )
+        return master, prof
+
+    def _attest_coverage(self, prof, start_d, end_d):
+        curr = start_d
+        while curr <= end_d:
+            AttendanceCoverageRecord.objects.update_or_create(
+                employee=prof,
+                date=curr,
+                defaults={"coverage_state": "complete", "attestation_source": "test"},
+            )
+            curr += timedelta(days=1)
+
+    def _mark_all_present(self, prof, start_d, end_d):
+        curr = start_d
+        while curr <= end_d:
+            if curr.weekday() != 4:  # Not Friday
+                ci = timezone.make_aware(datetime.combine(curr, datetime.strptime("09:00", "%H:%M").time()))
+                Attendance.objects.create(
+                    employee=prof,
+                    date=curr,
+                    attendance_type="check_in",
+                    type="office",
+                    status="on_time",
+                    check_in_time=ci,
+                    check_out_time=ci + timedelta(hours=8),
+                    total_hours=8.0,
+                )
+            curr += timedelta(days=1)
+
+    def test_mid_month_salary_change_splits_by_days_and_renders_payslip(self):
+        from django.urls import reverse
+
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        master, prof = self._make_emp("SP-1", "Rahim", joined_date=date(2026, 10, 1))
+        self._attest_coverage(prof, p_start, p_end)
+        self._mark_all_present(prof, p_start, p_end)
+
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 1),
+            effective_to=date(2026, 11, 15),
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_promo,
+            gross_salary=Decimal("36000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 16),
+            effective_to=None,
+        )
+
+        run = PayrollRun.objects.create(name="SplitNovRun", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        # 15/30 * 30,000 + 15/30 * 36,000 = 15,000 + 18,000 = 33,000
+        self.assertEqual(calc.total_earnings, Decimal("33000.00"))
+        self.assertEqual(calc.net_payable, Decimal("33000"))
+        self.assertEqual(calc.gross_salary, Decimal("33000.00"))  # weighted average gross
+        segs = calc.structure_snapshot["segments"]
+        self.assertEqual(len(segs), 2)
+        self.assertEqual(segs[0], {"from": "2026-11-01", "to": "2026-11-15", "days": 15, "gross": "30000.00", "structure": "StandardStruct"})
+        self.assertEqual(segs[1], {"from": "2026-11-16", "to": "2026-11-30", "days": 15, "gross": "36000.00", "structure": "PromoStruct"})
+        self.assertEqual(calc.salary_segments_display, "1–15 Nov @ 30,000 · 16–30 Nov @ 36,000")
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": calc.pk}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "1–15 Nov @ 30,000 · 16–30 Nov @ 36,000")
+        print(f"\n[SPLIT SALARY SEGMENTS EXAMPLE] {segs} -> {calc.salary_segments_display}")
+
+    def test_resigned_10_nov_with_assignment_ending_10_nov_paid_10_days_no_skip(self):
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        master, prof = self._make_emp("SP-2", "Karim", joined_date=date(2026, 10, 1), status=EmployeeStatus.RESIGNED)
+        EmploymentHistory.objects.create(
+            employee=master,
+            field_changed="status",
+            old_value="active",
+            new_value="resigned",
+            effective_date=date(2026, 11, 10),
+        )
+        self._attest_coverage(prof, p_start, date(2026, 11, 10))
+        self._mark_all_present(prof, p_start, date(2026, 11, 10))
+
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 1),
+            effective_to=date(2026, 11, 10),
+        )
+
+        run = PayrollRun.objects.create(name="ResignedSplitRun", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        self.assertEqual(calc.total_earnings, Decimal("10000.00"))
+        self.assertEqual(calc.net_payable, Decimal("10000"))
+        self.assertEqual(run.sync_summary["skipped_employees"], [])
+
+    def test_assignment_starting_on_last_day_gives_1_day_segment(self):
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        master, prof = self._make_emp("SP-3", "LastDay", joined_date=date(2026, 11, 30))
+        self._attest_coverage(prof, p_end, p_end)
+        self._mark_all_present(prof, p_end, p_end)
+
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 30),
+        )
+
+        run = PayrollRun.objects.create(name="LastDayRun", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        self.assertEqual(calc.total_earnings, Decimal("1000.00"))
+        self.assertEqual(calc.structure_snapshot["segments"][0]["days"], 1)
+        self.assertEqual(calc.salary_segments_display, "30 Nov @ 30,000")
+
+    def test_gap_in_middle_leaves_days_unpaid_and_warns_in_sync_summary(self):
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        master, prof = self._make_emp("SP-4", "GapEmp", joined_date=date(2026, 10, 1))
+        self._attest_coverage(prof, p_start, p_end)
+        self._mark_all_present(prof, p_start, p_end)
+
+        # Gap on 10–12 Nov (3 days)
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 1),
+            effective_to=date(2026, 11, 9),
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 13),
+            effective_to=date(2026, 11, 30),
+        )
+
+        run = PayrollRun.objects.create(name="GapRun", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+        calc = next(c for c in calcs if c.employee_id == master.id)
+
+        # 27 covered days out of 30 -> 27,000.00
+        self.assertEqual(calc.total_earnings, Decimal("27000.00"))
+        self.assertTrue(any("10 Nov–12 Nov" in w for w in run.sync_summary["warnings"]))
+
+    def test_overlapping_assignments_skip_employee_with_reason(self):
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        master, prof = self._make_emp("SP-5", "OverlapEmp", joined_date=date(2026, 10, 1))
+        self._attest_coverage(prof, p_start, p_end)
+        self._mark_all_present(prof, p_start, p_end)
+
+        a1 = EmployeeSalaryAssignment(
+            employee=master,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 1),
+            effective_to=date(2026, 11, 20),
+        )
+        a1.save()
+        # Bypass model clean via bulk_create to simulate bad overlapping data
+        EmployeeSalaryAssignment.objects.bulk_create([
+            EmployeeSalaryAssignment(
+                employee=master,
+                salary_structure=self.struct_promo,
+                gross_salary=Decimal("36000.00"),
+                payment_mode=PaymentMode.BANK,
+                effective_from=date(2026, 11, 15),
+                effective_to=None,
+            )
+        ])
+
+        run = PayrollRun.objects.create(name="OverlapRun", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+        self.assertEqual(calcs, [])
+        skipped = run.sync_summary["skipped_employees"]
+        self.assertEqual(len(skipped), 1)
+        self.assertEqual(skipped[0]["employee_number"], "SP-5")
+        self.assertEqual(skipped[0]["reason"], "overlapping salary assignments")
+
+    def test_readiness_unassigned_uses_overlap_and_working_statuses(self):
+        from apps.payroll.readiness import evaluate_payroll_readiness
+
+        p_start, p_end = date(2026, 11, 1), date(2026, 11, 30)
+        emp_prob, _ = self._make_emp("SP-6", "ProbEmp", joined_date=date(2026, 10, 1), status=EmployeeStatus.PROBATION)
+        emp_conf, _ = self._make_emp("SP-7", "ConfEmp", joined_date=date(2026, 10, 1), status=EmployeeStatus.CONFIRMED)
+        emp_prom, _ = self._make_emp("SP-8", "PromEmp", joined_date=date(2026, 10, 1), status=EmployeeStatus.PROMOTED)
+
+        # Probation employee has assignment overlapping only 1-15 Nov -> still ready (not flagged unassigned)
+        EmployeeSalaryAssignment.objects.create(
+            employee=emp_prob,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.CASH,
+            effective_from=date(2026, 11, 1),
+            effective_to=date(2026, 11, 15),
+        )
+        # Confirmed employee has assignment
+        EmployeeSalaryAssignment.objects.create(
+            employee=emp_conf,
+            salary_structure=self.struct_std,
+            gross_salary=Decimal("30000.00"),
+            payment_mode=PaymentMode.CASH,
+            effective_from=date(2026, 11, 1),
+        )
+        # Promoted employee has NO assignment -> flagged as missing_salary_assignment
+
+        res = {r.employee.employee_number: r for r in evaluate_payroll_readiness([emp_prob, emp_conf, emp_prom], p_start, p_end)}
+        self.assertTrue(res["SP-6"].is_payroll_ready)
+        self.assertTrue(res["SP-7"].is_payroll_ready)
+        self.assertFalse(res["SP-8"].is_payroll_ready)
+        self.assertIn("missing_salary_assignment", res["SP-8"].missing_prerequisites)
+
+
+class CarryForwardNextMonthTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="cf_adm@example.com", password="pass")
+        cls.branch = Branch.objects.create(name="CFBranch", latitude=23.81, longitude=90.41, radius_meters=200)
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch,
+            defaults={
+                "office_start_time": datetime.strptime("09:00", "%H:%M").time(),
+                "office_end_time": datetime.strptime("18:00", "%H:%M").time(),
+                "late_after_minutes": 15,
+                "working_days": ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"],
+            },
+        )
+        cls.dept = Department.objects.create(name="CFDept")
+        cls.desig = Designation.objects.create(name="CFDesig")
+        cls.comp = SalaryComponent.objects.create(
+            name="Basic CF",
+            code="BASIC_CF",
+            type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+        cls.struct = SalaryStructure.objects.create(name="CFStruct")
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct,
+            salary_component=cls.comp,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+
+    def _make_emp(self, code, gross=Decimal("25000.00"), joined_date=date(2026, 10, 1), status=EmployeeStatus.ACTIVE):
+        u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
+        master = Employee.objects.create(
+            user=u,
+            employee_number=code,
+            first_name="CF",
+            last_name=code,
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            joined_date=joined_date,
+            status=status,
+            weekly_holiday_policy="",
+        )
+        prof = EmployeeProfile.objects.create(
+            user=u,
+            master_employee=master,
+            employee_id=code,
+            full_name=f"CF {code}",
+            department="CFDept",
+            phone=f"018{abs(hash(code)) % 100000000:08d}",
+            branch=self.branch,
+            is_active=True,
+            joined_date=joined_date,
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=master,
+            salary_structure=self.struct,
+            gross_salary=gross,
+            payment_mode=PaymentMode.CASH,
+            effective_from=joined_date,
+        )
+        return master, prof
+
+    def _attest_and_present(self, prof, start_d, end_d):
+        curr = start_d
+        while curr <= end_d:
+            AttendanceCoverageRecord.objects.update_or_create(
+                employee=prof,
+                date=curr,
+                defaults={"coverage_state": "complete", "attestation_source": "test"},
+            )
+            if curr.weekday() != 4:
+                ci = timezone.make_aware(datetime.combine(curr, datetime.strptime("09:00", "%H:%M").time()))
+                Attendance.objects.create(
+                    employee=prof,
+                    date=curr,
+                    attendance_type="check_in",
+                    type="office",
+                    status="on_time",
+                    check_in_time=ci,
+                    check_out_time=ci + timedelta(hours=8),
+                    total_hours=8.0,
+                )
+            curr += timedelta(days=1)
+
+    def test_nov_carry_applied_to_dec_and_never_applied_twice_or_from_draft(self):
+        m, p = self._make_emp("CF-1", gross=Decimal("25000.00"))
+        run_nov = PayrollRun.objects.create(
+            name="Nov CF", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        calc_nov = PayrollService.run_payroll_for_employee(run_nov, m, other_deduction=Decimal("27000.00"))
+        self.assertEqual(calc_nov.net_payable, Decimal("0"))
+        self.assertEqual(calc_nov.carry_forward_amount, Decimal("2000.00"))
+
+        # Draft Nov must NOT be applied to Dec
+        run_dec = PayrollRun.objects.create(
+            name="Dec CF", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.DRAFT
+        )
+        calc_dec_draft = PayrollService.run_payroll_for_employee(run_dec, m)
+        self.assertEqual(calc_dec_draft.net_payable, Decimal("25000"))
+
+        # Lock Nov -> now Dec applies 2,000 carry-forward
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        calc_dec = PayrollService.run_payroll_for_employee(run_dec, m)
+        self.assertEqual(calc_dec.net_payable, Decimal("23000"))
+        self.assertEqual(calc_dec.carry_forward_amount, Decimal("0.00"))
+        self.assertEqual(calc_dec.structure_snapshot["carry_forward_from_run_id"], run_nov.id)
+
+        dec_deductions = [c for c in calc_dec.structure_snapshot["components"] if c["type"] == "deduction"]
+        self.assertEqual(len(dec_deductions), 1)
+        self.assertEqual(dec_deductions[0]["name"], "Carry forward from Nov 2026")
+        self.assertEqual(Decimal(dec_deductions[0]["amount"]), Decimal("2000.0000"))
+        print(f"\n[DEC DEDUCTION LINES EXAMPLE] {dec_deductions}")
+
+        # Jan run must NOT apply Nov's carry-forward a second time
+        PayrollRun.objects.filter(pk=run_dec.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        run_jan = PayrollRun.objects.create(
+            name="Jan CF", period_start=date(2027, 1, 1), period_end=date(2027, 1, 31), status=PayrollRunStatus.DRAFT
+        )
+        calc_jan = PayrollService.run_payroll_for_employee(run_jan, m)
+        self.assertEqual(calc_jan.net_payable, Decimal("25000"))
+        self.assertNotIn("carry_forward_from_run_id", calc_jan.structure_snapshot)
+
+    def test_rolling_carry_forward_when_dec_still_goes_negative(self):
+        m, _ = self._make_emp("CF-2", gross=Decimal("1500.00"))
+        run_nov = PayrollRun.objects.create(
+            name="Nov Roll", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        calc_nov = PayrollService.run_payroll_for_employee(run_nov, m, other_deduction=Decimal("3500.00"))
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        self.assertEqual(calc_nov.carry_forward_amount, Decimal("2000.00"))
+
+        run_dec = PayrollRun.objects.create(
+            name="Dec Roll", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.DRAFT
+        )
+        calc_dec = PayrollService.run_payroll_for_employee(run_dec, m)
+        PayrollRun.objects.filter(pk=run_dec.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        self.assertEqual(calc_dec.net_payable, Decimal("0"))
+        self.assertEqual(calc_dec.carry_forward_amount, Decimal("500.00"))
+
+        run_jan = PayrollRun.objects.create(
+            name="Jan Roll", period_start=date(2027, 1, 1), period_end=date(2027, 1, 31), status=PayrollRunStatus.DRAFT
+        )
+        calc_jan = PayrollService.run_payroll_for_employee(run_jan, m)
+        self.assertEqual(calc_jan.net_payable, Decimal("1000"))
+        self.assertEqual(calc_jan.carry_forward_amount, Decimal("0.00"))
+        self.assertEqual(calc_jan.structure_snapshot["carry_forward_from_run_id"], run_dec.id)
+
+    def test_nov_reversed_to_draft_removes_carry_on_dec_resync(self):
+        m, p = self._make_emp("CF-3", gross=Decimal("25000.00"))
+        self._attest_and_present(p, date(2026, 12, 1), date(2026, 12, 31))
+
+        run_nov = PayrollRun.objects.create(
+            name="Nov Rev", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        PayrollService.run_payroll_for_employee(run_nov, m, other_deduction=Decimal("27000.00"))
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+
+        run_dec = PayrollRun.objects.create(
+            name="Dec Rev", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.DRAFT
+        )
+        calcs1 = PayrollService.sync_payroll_inputs(run_dec, user=self.admin)
+        c1 = next(c for c in calcs1 if c.employee_id == m.id)
+        self.assertEqual(c1.net_payable, Decimal("23000"))
+
+        # Reverse Nov back to DRAFT and re-sync Dec -> carry deduction disappears
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.DRAFT)
+        calcs2 = PayrollService.sync_payroll_inputs(run_dec, user=self.admin)
+        c2 = next(c for c in calcs2 if c.employee_id == m.id)
+        self.assertEqual(c2.net_payable, Decimal("25000"))
+        self.assertNotIn("carry_forward_from_run_id", c2.structure_snapshot)
+
+    def test_pdf_shows_carried_forward_and_resigned_pending_list_on_run_page(self):
+        from io import BytesIO
+        from django.urls import reverse
+        from pypdf import PdfReader
+        from apps.payroll.reports import generate_payslip_pdf
+
+        m, _ = self._make_emp("CF-4", gross=Decimal("25000.00"), status=EmployeeStatus.RESIGNED)
+        EmploymentHistory.objects.create(
+            employee=m, field_changed="status", old_value="active", new_value="resigned", effective_date=date(2026, 11, 30)
+        )
+        run_nov = PayrollRun.objects.create(
+            name="Nov PDF", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        calc_nov = PayrollService.run_payroll_for_employee(run_nov, m, other_deduction=Decimal("27000.00"))
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        self.assertEqual(calc_nov.carry_forward_amount, Decimal("2000.00"))
+
+        pdf_bytes = generate_payslip_pdf(calc_nov)
+        pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_bytes)).pages)
+        self.assertIn("Carried forward: BDT 2000.00", pdf_text)
+
+        # Dec run page shows resigned employee's unconsumed carry-forward in pending carry-forward list
+        run_dec = PayrollRun.objects.create(
+            name="Dec Pending", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.DRAFT
+        )
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run_dec.pk}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Pending Carry-Forward")
+        self.assertContains(resp, "CF-4")
+        self.assertContains(resp, "BDT 2000.00")

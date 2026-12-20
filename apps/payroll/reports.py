@@ -139,7 +139,7 @@ def generate_payslip_pdf(calculation):
         [
             Paragraph("<b>Present Days:</b>", cell_bold), Paragraph(str(calculation.source_total_present_days), cell_normal),
             Paragraph("<b>Paid Leave Days:</b>", cell_bold), Paragraph(str(calculation.source_total_approved_leave_days), cell_normal),
-            Paragraph("<b>Unpaid Absent Days:</b>", cell_bold), Paragraph(str(calculation.unpaid_absent_days), cell_normal),
+            Paragraph("<b>Unpaid Absent Days:</b>", cell_bold), Paragraph(calculation.absent_summary_display, cell_normal),
             Paragraph("<b>OT Hours:</b>", cell_bold), Paragraph(f"{calculation.ot_hours} hrs", cell_normal)
         ]
     ]
@@ -248,6 +248,12 @@ def generate_payslip_pdf(calculation):
         net_rows.append([
             Paragraph("<b>Disbursement:</b>", cell_bold),
             Paragraph(f"100% Cash / Cheque (BDT {calculation.cash_payable:,.2f})", cell_right)
+        ])
+
+    if calculation.carry_forward_amount > Decimal('0.00'):
+        net_rows.append([
+            Paragraph("<b>Carried Forward:</b>", cell_bold),
+            Paragraph(f"Carried forward: BDT {calculation.carry_forward_amount:.2f}", cell_right_bold)
         ])
 
     net_table = Table(net_rows, colWidths=[260, 260])

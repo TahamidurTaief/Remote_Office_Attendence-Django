@@ -167,6 +167,23 @@
         </div>
         {% endif %}
 
+        <!-- Pending Carry-Forward Banner -->
+        {% if pending_carry_forwards %}
+        <div class="p-4 bg-amber-50 border border-amber-200 rounded-2xl text-amber-900">
+            <div class="flex items-start gap-2.5">
+                <i data-lucide="clock" class="w-5 h-5 shrink-0 mt-0.5"></i>
+                <div>
+                    <h4 class="font-bold text-sm">Pending Carry-Forward ({{ pending_carry_forwards|length }})</h4>
+                    <ul class="mt-1.5 space-y-1 text-xs list-disc list-inside">
+                        {% for item in pending_carry_forwards %}
+                        <li><strong>{{ item.employee.get_full_name }} ({{ item.employee.employee_number }})</strong>: BDT {{ item.amount|floatformat:2 }} from {{ item.from_month }}</li>
+                        {% endfor %}
+                    </ul>
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
         <!-- Run Status Banner & KPI Row -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <c-card padding="sm">

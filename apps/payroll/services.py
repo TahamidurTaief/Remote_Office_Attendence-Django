@@ -1,5 +1,6 @@
 import logging
 import math
+from datetime import date as date_type
 from decimal import Decimal, ROUND_HALF_UP, ROUND_CEILING, ROUND_FLOOR
 from django.core.exceptions import ValidationError
 from django.db import models, transaction
@@ -151,6 +152,38 @@ class PayrollCalculationEngine:
             elif adj['type'] == SalaryComponentType.DEDUCTION:
                 total_deductions += adj_amount
 
+        return PayrollCalculationEngine._finalize_payroll_totals(
+            gross_salary=gross_salary,
+            components_breakdown=components_breakdown,
+            total_earnings=total_earnings,
+            total_deductions=total_deductions,
+            unpaid_absent_days=unpaid_absent_days,
+            other_deduction=other_deduction,
+            ot_hours=ot_hours,
+            ot_policy_callback=ot_policy_callback,
+            payment_mode=payment_mode,
+            bank_limit=bank_limit,
+            absence_divisor=absence_divisor,
+            rounding_rule=rounding_rule,
+            negative_net_pay_policy=negative_net_pay_policy,
+        )
+
+    @staticmethod
+    def _finalize_payroll_totals(
+        gross_salary: Decimal,
+        components_breakdown: list,
+        total_earnings: Decimal,
+        total_deductions: Decimal,
+        unpaid_absent_days: Decimal,
+        other_deduction: Decimal,
+        ot_hours: Decimal,
+        ot_policy_callback,
+        payment_mode: str,
+        bank_limit: Decimal,
+        absence_divisor: int,
+        rounding_rule: str,
+        negative_net_pay_policy: str,
+    ) -> dict:
         # 2. Absence Deduction: Gross / Divisor * unpaid_absent_days
         absence_divisor_val = max(int(absence_divisor or 30), 1)
         absence_divisor_dec = Decimal(str(absence_divisor_val))
@@ -168,10 +201,7 @@ class PayrollCalculationEngine:
             ot_amount = Decimal('0.0000')
 
         # 4. Total calculation
-        # Earnings can include standard components + Overtime
         total_earnings += ot_amount
-
-        # Deductions include standard components + absence deduction + other deduction
         total_deductions += absence_deduction + other_deduction
 
         net_payable_raw = total_earnings - total_deductions
@@ -205,7 +235,7 @@ class PayrollCalculationEngine:
                 cash_payable = net_payable - bank_payable
             else:
                 bank_payable = Decimal('0.00')
-                cash_payable = net_payable # Negative or zero net payable goes fully to cash/net
+                cash_payable = net_payable
 
         return {
             'gross_salary': gross_salary,
@@ -225,6 +255,109 @@ class PayrollCalculationEngine:
             'components': components_breakdown
         }
 
+    @staticmethod
+    def calculate_segmented_payroll(
+        segment_inputs: list,  # List of dicts: {'gross': Decimal, 'days': int, 'components': list}
+        total_period_days: int,
+        unpaid_absent_days: Decimal = Decimal('0.00'),
+        other_deduction: Decimal = Decimal('0.00'),
+        ot_hours: Decimal = Decimal('0.00'),
+        ot_policy_callback=None,
+        payment_mode: str = PaymentMode.BANK,
+        bank_limit: Decimal = Decimal('0.00'),
+        absence_divisor: int = 30,
+        manual_adjustments: list = None,
+        rounding_rule: str = RoundingRule.NEAREST_INTEGER,
+        negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
+    ) -> dict:
+        """
+        Calculates payroll across multiple salary assignment segments in a single period.
+        Each segment contributes (segment_gross * segment_days / total_period_days) using
+        that segment's own salary structure components.
+        """
+        if manual_adjustments is None:
+            manual_adjustments = []
+        period_days_dec = Decimal(str(max(int(total_period_days or 1), 1)))
+        total_covered_days = sum(int(s['days']) for s in segment_inputs) or 1
+
+        # Simple version chosen: weighted average gross across covered segment days
+        # is used for absence deduction and OT rate.
+        weighted_avg_gross = (
+            sum(Decimal(str(s['gross'])) * Decimal(str(s['days'])) for s in segment_inputs)
+            / Decimal(str(total_covered_days))
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+        aggregated = {}
+        total_earnings = Decimal('0.00')
+        total_deductions = Decimal('0.00')
+
+        for seg in segment_inputs:
+            seg_gross = Decimal(str(seg['gross']))
+            seg_factor = Decimal(str(seg['days'])) / period_days_dec
+            seg_res = PayrollCalculationEngine.calculate_employee_payroll(
+                gross_salary=seg_gross,
+                structure_components_list=seg['components'],
+                unpaid_absent_days=Decimal('0.00'),
+                other_deduction=Decimal('0.00'),
+                ot_hours=Decimal('0.00'),
+                ot_policy_callback=None,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+                absence_divisor=absence_divisor,
+                manual_adjustments=[],
+                proration_factor=seg_factor,
+                rounding_rule=RoundingRule.TWO_DECIMAL,
+                negative_net_pay_policy=NegativeNetPayPolicy.ALLOW_NEGATIVE,
+            )
+            for comp in seg_res['components']:
+                comp_amt = Decimal(str(comp['amount']))
+                if comp['type'] == SalaryComponentType.EARNING:
+                    total_earnings += comp_amt
+                elif comp['type'] == SalaryComponentType.DEDUCTION:
+                    total_deductions += comp_amt
+                agg_key = (comp['code'], comp['name'], comp['type'])
+                if agg_key not in aggregated:
+                    aggregated[agg_key] = dict(comp)
+                else:
+                    prev_amt = Decimal(str(aggregated[agg_key]['amount']))
+                    aggregated[agg_key]['amount'] = str((prev_amt + comp_amt).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP))
+
+        components_breakdown = list(aggregated.values())
+
+        for adj in manual_adjustments:
+            adj_amount = Decimal(str(adj['amount'])).quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+            components_breakdown.append({
+                'code': adj['component_code'],
+                'name': adj['component_name'],
+                'type': adj['type'],
+                'value_type': 'fixed',
+                'value': str(adj_amount),
+                'amount': str(adj_amount),
+                'is_pf': False,
+                'is_adjustment': True,
+                'reason': adj.get('reason', '')
+            })
+            if adj['type'] == SalaryComponentType.EARNING:
+                total_earnings += adj_amount
+            elif adj['type'] == SalaryComponentType.DEDUCTION:
+                total_deductions += adj_amount
+
+        return PayrollCalculationEngine._finalize_payroll_totals(
+            gross_salary=weighted_avg_gross,
+            components_breakdown=components_breakdown,
+            total_earnings=total_earnings,
+            total_deductions=total_deductions,
+            unpaid_absent_days=Decimal(str(unpaid_absent_days)),
+            other_deduction=Decimal(str(other_deduction)),
+            ot_hours=Decimal(str(ot_hours)),
+            ot_policy_callback=ot_policy_callback,
+            payment_mode=payment_mode,
+            bank_limit=Decimal(str(bank_limit)),
+            absence_divisor=absence_divisor,
+            rounding_rule=rounding_rule,
+            negative_net_pay_policy=negative_net_pay_policy,
+        )
+
 class PayrollService:
     """
     Service Layer to manage PayrollRuns, salary structure snapshotting, and calculation persistence.
@@ -242,6 +375,31 @@ class PayrollService:
             models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=date_val)
         ).order_by('-effective_from', '-id').first()
         return assignment
+
+    @classmethod
+    def get_overlapping_assignments(cls, employee: Employee, period_start, period_end) -> list:
+        """
+        Returns all salary assignments overlapping [period_start, period_end], ordered chronologically.
+        Raises ValidationError if any two assignments overlap each other.
+        """
+        assignments = list(
+            EmployeeSalaryAssignment.objects.filter(
+                employee=employee,
+                effective_from__lte=period_end,
+            )
+            .filter(models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=period_start))
+            .select_related('salary_structure')
+            .order_by('effective_from', 'id')
+        )
+        for idx in range(1, len(assignments)):
+            prev = assignments[idx - 1]
+            curr = assignments[idx]
+            prev_end = prev.effective_to or period_end
+            if curr.effective_from <= prev_end:
+                raise ValidationError(
+                    f"Overlapping salary assignments detected for employee {employee.employee_number}."
+                )
+        return assignments
 
     @classmethod
     @transaction.atomic
@@ -551,6 +709,9 @@ class PayrollService:
             'proration_factor': proration_factor,
             'employed_days': policy_snap.get('employed_days', calc_snap.get('employed_days')),
             'total_period_days': policy_snap.get('total_period_days', calc_snap.get('total_period_days')),
+            'leave_covered_absent_days': calc.leave_covered_absent_days,
+            'total_absent_days': calc.total_absent_days,
+            'segments': calc.salary_segments,
             'rounding_rule': rounding_rule,
             'negative_net_pay_policy': negative_net_pay_policy,
         }
@@ -592,6 +753,8 @@ class PayrollService:
             negative_net_pay_policy=basis['negative_net_pay_policy'],
             employed_days=basis.get('employed_days'),
             total_period_days=basis.get('total_period_days'),
+            leave_covered_absent_days=basis.get('leave_covered_absent_days', Decimal('0.00')),
+            total_absent_days=basis.get('total_absent_days'),
         )
 
     @classmethod
@@ -617,6 +780,8 @@ class PayrollService:
         negative_net_pay_policy: str = None,
         employed_days: int = None,
         total_period_days: int = None,
+        leave_covered_absent_days: Decimal = Decimal('0.00'),
+        total_absent_days: Decimal = None,
     ) -> EmployeePayrollCalculation:
         """
         Runs payroll for a single employee, snapshots their salary structures, and saves the calculations.
@@ -635,6 +800,8 @@ class PayrollService:
             payroll_run=payroll_run, employee=employee
         ).first()
 
+        segments_snapshot = []
+        segment_inputs = []
         if snapshot_basis is not None:
             gross_salary = snapshot_basis['gross_salary']
             structure_list = snapshot_basis['structure_list']
@@ -642,10 +809,11 @@ class PayrollService:
             bank_limit = snapshot_basis['bank_limit']
             ot_policy_name = snapshot_basis['ot_policy_name']
             dest_snapshot = snapshot_basis['payment_snapshot']
+            segments_snapshot = snapshot_basis.get('segments') or []
         else:
-            # Find active salary assignment as of period_end
-            assignment = cls.get_active_assignment(employee, payroll_run.period_end)
-            if not assignment:
+            # Find all salary assignments overlapping [period_start, period_end]
+            assignments = cls.get_overlapping_assignments(employee, payroll_run.period_start, payroll_run.period_end)
+            if not assignments:
                 raise ValidationError(f"No active salary assignment found for employee {employee.employee_number} on {payroll_run.period_end}")
 
             # Ensure canonical tenant configuration is snapshot onto payroll run (only if no snapshot exists)
@@ -661,25 +829,50 @@ class PayrollService:
                 except Exception:
                     pass
 
-            # Build structural components list from structure components
-            structure_components = SalaryStructureComponent.objects.filter(
-                salary_structure=assignment.salary_structure
-            ).select_related('salary_component')
-
-            structure_list = []
-            for sc in structure_components:
-                structure_list.append({
-                    'code': sc.salary_component.code,
-                    'name': sc.salary_component.name,
-                    'type': sc.salary_component.type,
-                    'value_type': sc.value_type,
-                    'value': sc.value,
-                    'is_pf': sc.salary_component.is_pf
+            p_start = payroll_run.period_start
+            p_end = payroll_run.period_end
+            for assign in assignments:
+                seg_start = max(assign.effective_from, p_start)
+                seg_end = min(assign.effective_to, p_end) if assign.effective_to else p_end
+                if seg_end < seg_start:
+                    continue
+                seg_days = (seg_end - seg_start).days + 1
+                sc_qs = SalaryStructureComponent.objects.filter(
+                    salary_structure=assign.salary_structure
+                ).select_related('salary_component')
+                seg_comps = [
+                    {
+                        'code': sc.salary_component.code,
+                        'name': sc.salary_component.name,
+                        'type': sc.salary_component.type,
+                        'value_type': sc.value_type,
+                        'value': sc.value,
+                        'is_pf': sc.salary_component.is_pf,
+                    }
+                    for sc in sc_qs
+                ]
+                segment_inputs.append({
+                    'gross': assign.gross_salary,
+                    'days': seg_days,
+                    'components': seg_comps,
+                    'assignment': assign,
+                })
+                segments_snapshot.append({
+                    'from': seg_start.isoformat(),
+                    'to': seg_end.isoformat(),
+                    'days': seg_days,
+                    'gross': str(Decimal(str(assign.gross_salary)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+                    'structure': assign.salary_structure.name,
                 })
 
-            gross_salary = assignment.gross_salary
-            payment_mode = assignment.payment_mode
-            bank_limit = assignment.bank_limit
+            if not segment_inputs:
+                raise ValidationError(f"No active salary assignment found for employee {employee.employee_number} on {payroll_run.period_end}")
+
+            last_assign = segment_inputs[-1]['assignment']
+            structure_list = segment_inputs[-1]['components']
+            gross_salary = last_assign.gross_salary
+            payment_mode = last_assign.payment_mode
+            bank_limit = last_assign.bank_limit
             ot_policy_name = employee.overtime_policy
 
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
@@ -716,6 +909,47 @@ class PayrollService:
                 'reason': adj.reason
             })
 
+        # Resolve earlier carry-forward from latest APPROVED_LOCKED or DISBURSED run
+        # (never from DRAFT, and never applied twice across runs)
+        carry_forward_source = None
+        if payroll_run.period_start:
+            consumed_run_ids = set()
+            other_calcs = EmployeePayrollCalculation.objects.filter(
+                employee=employee,
+            ).exclude(payroll_run=payroll_run).only('structure_snapshot')
+            for oc in other_calcs:
+                cf_id = (oc.structure_snapshot or {}).get('carry_forward_from_run_id')
+                if cf_id is not None:
+                    consumed_run_ids.add(cf_id)
+
+            prev_carry_calc = (
+                EmployeePayrollCalculation.objects.filter(
+                    employee=employee,
+                    payroll_run__period_end__lt=payroll_run.period_start,
+                    payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
+                    carry_forward_amount__gt=Decimal('0.00'),
+                )
+                .exclude(payroll_run_id__in=consumed_run_ids)
+                .select_related('payroll_run')
+                .order_by('-payroll_run__period_end', '-id')
+                .first()
+            )
+            if prev_carry_calc is not None:
+                carry_month_label = prev_carry_calc.payroll_run.period_start.strftime('%b %Y')
+                carry_amt = Decimal(str(prev_carry_calc.carry_forward_amount))
+                carry_forward_source = {
+                    'run_id': prev_carry_calc.payroll_run_id,
+                    'month': carry_month_label,
+                    'amount': carry_amt,
+                }
+                manual_adjustments.append({
+                    'component_code': 'CARRY_FORWARD',
+                    'component_name': f"Carry forward from {carry_month_label}",
+                    'amount': carry_amt,
+                    'type': SalaryComponentType.DEDUCTION,
+                    'reason': f"Carry forward from {carry_month_label}",
+                })
+
         # Resolve OT policy callback if None and employee/snapshot has a configured policy
         effective_ot_multiplier = Decimal(str(ot_multiplier)) if ot_multiplier is not None else Decimal('1.50')
         if ot_policy_callback is None:
@@ -728,22 +962,60 @@ class PayrollService:
                         (gross / (Decimal(str(div)) * Decimal('8.00'))) * mult * hours
                     )
 
-        # Calculate using engine
-        calc_result = PayrollCalculationEngine.calculate_employee_payroll(
-            gross_salary=gross_salary,
-            structure_components_list=structure_list,
-            unpaid_absent_days=unpaid_absent_days,
-            other_deduction=other_deduction,
-            ot_hours=ot_hours,
-            ot_policy_callback=ot_policy_callback,
-            payment_mode=payment_mode,
-            bank_limit=bank_limit,
-            absence_divisor=absence_divisor,
-            manual_adjustments=manual_adjustments,
-            proration_factor=effective_proration_factor,
-            rounding_rule=effective_rounding_rule,
-            negative_net_pay_policy=effective_negative_policy,
+        period_len = (
+            (payroll_run.period_end - payroll_run.period_start).days + 1
+            if (payroll_run.period_start and payroll_run.period_end)
+            else (total_period_days or 30)
         )
+        single_seg_assign = segment_inputs[0]['assignment'] if len(segment_inputs) == 1 else None
+        single_seg_explicit_bounds = bool(
+            single_seg_assign is not None
+            and (
+                (single_seg_assign.effective_to is not None and single_seg_assign.effective_to < payroll_run.period_end)
+                or (
+                    employee.joined_date is not None
+                    and single_seg_assign.effective_from > max(payroll_run.period_start, employee.joined_date)
+                )
+            )
+        )
+        use_segmented = bool(
+            snapshot_basis is None
+            and segment_inputs
+            and (len(segment_inputs) > 1 or single_seg_explicit_bounds)
+        )
+
+        # Calculate using engine
+        if use_segmented:
+            calc_result = PayrollCalculationEngine.calculate_segmented_payroll(
+                segment_inputs=segment_inputs,
+                total_period_days=period_len,
+                unpaid_absent_days=unpaid_absent_days,
+                other_deduction=other_deduction,
+                ot_hours=ot_hours,
+                ot_policy_callback=ot_policy_callback,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+                absence_divisor=absence_divisor,
+                manual_adjustments=manual_adjustments,
+                rounding_rule=effective_rounding_rule,
+                negative_net_pay_policy=effective_negative_policy,
+            )
+        else:
+            calc_result = PayrollCalculationEngine.calculate_employee_payroll(
+                gross_salary=gross_salary,
+                structure_components_list=structure_list,
+                unpaid_absent_days=unpaid_absent_days,
+                other_deduction=other_deduction,
+                ot_hours=ot_hours,
+                ot_policy_callback=ot_policy_callback,
+                payment_mode=payment_mode,
+                bank_limit=bank_limit,
+                absence_divisor=absence_divisor,
+                manual_adjustments=manual_adjustments,
+                proration_factor=effective_proration_factor,
+                rounding_rule=effective_rounding_rule,
+                negative_net_pay_policy=effective_negative_policy,
+            )
 
         # Serialize the Decimal values to string to ensure JSON serialization succeeds.
         def serialize_decimals(obj):
@@ -763,6 +1035,18 @@ class PayrollService:
             employed_days = max(0, (payroll_run.period_end - active_start).days + 1)
 
         serialized_snapshot = serialize_decimals(calc_result)
+        leave_covered_dec = Decimal(str(leave_covered_absent_days or Decimal('0.00'))).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if total_absent_days is None:
+            total_absent_dec = (Decimal(str(unpaid_absent_days)) + leave_covered_dec).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        else:
+            total_absent_dec = Decimal(str(total_absent_days)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        serialized_snapshot['leave_covered_absent_days'] = str(leave_covered_dec)
+        serialized_snapshot['total_absent_days'] = str(total_absent_dec)
+        serialized_snapshot['segments'] = segments_snapshot
+        if carry_forward_source is not None:
+            serialized_snapshot['carry_forward_from_run_id'] = carry_forward_source['run_id']
+            serialized_snapshot['carry_forward_from_month'] = carry_forward_source['month']
+            serialized_snapshot['carry_forward_applied_amount'] = str(carry_forward_source['amount'])
         serialized_snapshot['employed_days'] = employed_days
         serialized_snapshot['total_period_days'] = total_period_days
         serialized_snapshot['proration_factor'] = str(effective_proration_factor)
@@ -1005,6 +1289,16 @@ class PayrollService:
                     f"for {len(discrepancy_keys)} employee-day(s). Manual reconciliation is required before finalizing payroll."
                 )
 
+        # Bulk-load AttendanceAbsentLog entries where leave was deducted so we never double-penalize
+        leave_covered_absent_keys = set(
+            AttendanceAbsentLog.objects.filter(
+                employee_id__in=payroll_emp_ids,
+                date__gte=p_start,
+                date__lte=p_end,
+                leave_type_deducted__isnull=False,
+            ).values_list('employee_id', 'date')
+        )
+
         # Bulk-load approved OT minutes in [p_start, p_end]
         ot_by_emp = {
             row['employee_id']: (row['total'] or 0)
@@ -1048,6 +1342,7 @@ class PayrollService:
                 cfg = None
 
         calculations = []
+        gap_warnings = []
         synced_at_now = timezone.now()
         period_dates = []
         curr_d = p_start
@@ -1066,7 +1361,25 @@ class PayrollService:
                 continue
 
             present_days = Decimal(str(sum(1 for r in emp_rows if r['is_present'])))
-            absent_count = Decimal(str(sum(1 for r in emp_rows if r['is_absent'])))
+
+            total_absent_days = Decimal('0.00')
+            leave_covered_absent_days = Decimal('0.00')
+            unpaid_absent_only_days = Decimal('0.00')
+            for r in emp_rows:
+                if r['is_absent']:
+                    raw_weight = r.get('absent_weight')
+                    if raw_weight is None and isinstance(r.get('day_calc'), dict):
+                        raw_weight = r['day_calc'].get('absent_count')
+                    day_absent_weight = Decimal(str(raw_weight)) if raw_weight is not None else Decimal('1.00')
+                    total_absent_days += day_absent_weight
+                    if (profile.id, r['date']) in leave_covered_absent_keys:
+                        leave_covered_absent_days += day_absent_weight
+                    else:
+                        unpaid_absent_only_days += day_absent_weight
+
+            total_absent_days = total_absent_days.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            leave_covered_absent_days = leave_covered_absent_days.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            unpaid_absent_only_days = unpaid_absent_only_days.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
             approved_ot_minutes = ot_by_emp.get(profile.id, 0)
             approved_ot_hours = Decimal(str(approved_ot_minutes)) / Decimal('60.00')
@@ -1081,7 +1394,8 @@ class PayrollService:
                     leave_deduction_days += (day_weight * ded_pct) / Decimal('100.00')
 
             approved_leave_days = approved_leave_days.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-            deduction_days = (absent_count + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            deduction_days = (unpaid_absent_only_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+            total_absent_with_unpaid_leave = (total_absent_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
             branch = master_employee.branch if master_employee else profile.branch
             policy = payroll_policy_by_branch.get(branch.id if branch else None, global_payroll_policy)
@@ -1154,18 +1468,25 @@ class PayrollService:
                     negative_net_pay_policy=run_policies['negative_net_pay_policy'],
                     employed_days=eligible_days,
                     total_period_days=len(period_dates),
+                    leave_covered_absent_days=leave_covered_absent_days,
+                    total_absent_days=total_absent_with_unpaid_leave,
                 )
             except ValidationError as exc:
                 msg = str(exc.message if hasattr(exc, 'message') else exc)
-                if "No active salary assignment" in msg:
+                if "No active salary assignment" in msg or "Overlapping salary assignments" in msg:
+                    reason_text = (
+                        "overlapping salary assignments"
+                        if "Overlapping salary assignments" in msg
+                        else "no salary assignment"
+                    )
                     skipped.append({
                         'employee_id': master_employee.id,
                         'employee_number': master_employee.employee_number,
                         'name': profile.full_name,
-                        'reason': "no salary assignment",
+                        'reason': reason_text,
                         'first_bad_date': None,
                         'first_bad_date_display': "",
-                        'summary': "no salary assignment",
+                        'summary': reason_text,
                     })
                     EmployeePayrollCalculation.objects.filter(
                         payroll_run=payroll_run,
@@ -1173,6 +1494,17 @@ class PayrollService:
                     ).delete()
                     continue
                 raise
+            segs = (calc.structure_snapshot or {}).get('segments') or []
+            for idx in range(1, len(segs)):
+                prev_to = date_type.fromisoformat(segs[idx - 1]['to']) if isinstance(segs[idx - 1]['to'], str) else segs[idx - 1]['to']
+                curr_from = date_type.fromisoformat(segs[idx]['from']) if isinstance(segs[idx]['from'], str) else segs[idx]['from']
+                gap_start = prev_to + timedelta(days=1)
+                gap_end = curr_from - timedelta(days=1)
+                if gap_start <= gap_end:
+                    gap_days = (gap_end - gap_start).days + 1
+                    gap_warnings.append(
+                        f"{master_employee.employee_number}: salary assignment gap {gap_start.strftime('%d %b')}–{gap_end.strftime('%d %b')} ({gap_days} day(s) unpaid)"
+                    )
             calculations.append(calc)
 
         # Remove stale calculations for employees no longer eligible/calculated (DRAFT/REVIEW only)
@@ -1218,6 +1550,7 @@ class PayrollService:
             'skipped_employees': skipped,
             'removed_stale_employees': removed_emp_numbers,
             'adjustments_for_removed_employees': adjustments_for_removed,
+            'warnings': gap_warnings,
             'last_synced_at': timezone.now().isoformat(),
             'synced_by': user.pk,
         }
@@ -1253,6 +1586,51 @@ class PayrollService:
             'incomplete_employees': incomplete,
             'not_employed_employees': not_employed,
         }
+
+    @classmethod
+    def get_pending_carry_forwards(cls, payroll_run: PayrollRun) -> list:
+        """
+        Returns unconsumed carry-forward balances from finalized (APPROVED_LOCKED/DISBURSED)
+        runs on or before payroll_run.period_end (e.g. for resigned employees with no next run).
+        """
+        if not payroll_run.period_end:
+            return []
+
+        carry_calcs = list(
+            EmployeePayrollCalculation.objects.filter(
+                payroll_run__period_end__lte=payroll_run.period_end,
+                payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
+                carry_forward_amount__gt=Decimal('0.00'),
+            )
+            .select_related('employee', 'payroll_run')
+            .order_by('employee__employee_number', '-payroll_run__period_end', '-id')
+        )
+        if not carry_calcs:
+            return []
+
+        emp_ids = {c.employee_id for c in carry_calcs}
+        consumed_by_emp = {}
+        for c in EmployeePayrollCalculation.objects.filter(employee_id__in=emp_ids).only('employee_id', 'structure_snapshot'):
+            cf_id = (c.structure_snapshot or {}).get('carry_forward_from_run_id')
+            if cf_id is not None:
+                consumed_by_emp.setdefault(c.employee_id, set()).add(cf_id)
+
+        pending = []
+        seen_emp_run = set()
+        for c in carry_calcs:
+            if c.payroll_run_id in consumed_by_emp.get(c.employee_id, set()):
+                continue
+            key = (c.employee_id, c.payroll_run_id)
+            if key in seen_emp_run:
+                continue
+            seen_emp_run.add(key)
+            pending.append({
+                'employee': c.employee,
+                'amount': c.carry_forward_amount,
+                'from_run': c.payroll_run,
+                'from_month': c.payroll_run.period_start.strftime('%b %Y'),
+            })
+        return pending
 
     @classmethod
     @transaction.atomic
