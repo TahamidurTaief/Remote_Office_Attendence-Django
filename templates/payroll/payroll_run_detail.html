@@ -72,32 +72,38 @@
                 </div>
                 <!-- Sync Action (Draft only) -->
                 {% if run.status == 'draft' %}
-                <form method="post" action="{% url 'payroll:payroll_run_sync' run.pk %}">
+                <form method="post" action="{% url 'payroll:payroll_run_sync' run.pk %}" x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true;">
                 {% csrf_token %}
-                <c-button type="submit" variant="secondary" size="sm" icon="refresh-cw" label="Sync Inputs"></c-button>
+                <c-button type="submit" variant="secondary" size="sm" icon="refresh-cw" label="Sync Inputs" x-bind:disabled="submitting" x-bind:aria-busy="submitting"></c-button>
                 </form>
                 {% endif %}
                 <!-- Workflow Transitions -->
                 {% if run.status == 'draft' %}
-                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}">
+                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true;">
                 {% csrf_token %}
                 <input type="hidden" name="target_status" value="review">
-                <c-button type="submit" variant="primary" size="sm" icon="check-circle" label="Submit for Review"></c-button>
+                <c-button type="submit" variant="primary" size="sm" icon="check-circle" label="Submit for Review" x-bind:disabled="submitting" x-bind:aria-busy="submitting"></c-button>
                 </form>
                 {% elif run.status == 'review' %}
-                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" class="flex items-center gap-2">
+                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" class="flex items-center gap-2" x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true;">
+                {% csrf_token %}
+                <input type="hidden" name="target_status" value="draft">
+                <input type="text" name="note" placeholder="Send-back note (required)" required class="ft-input text-xs py-1 px-2 w-48">
+                <c-button type="submit" variant="secondary" size="sm" icon="undo-2" label="Send Back to Draft" x-bind:disabled="submitting" x-bind:aria-busy="submitting"></c-button>
+                </form>
+                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" class="flex items-center gap-2" x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true;">
                 {% csrf_token %}
                 <input type="hidden" name="target_status" value="approved_locked">
                 {% if skipped_employees %}
                 <input type="text" name="note" placeholder="Approval note (required with skipped)" required class="ft-input text-xs py-1 px-2 w-56">
                 {% endif %}
-                <c-button type="submit" variant="primary" size="sm" icon="lock" label="Approve & Lock"></c-button>
+                <c-button type="submit" variant="primary" size="sm" icon="lock" label="Approve & Lock" x-bind:disabled="submitting" x-bind:aria-busy="submitting"></c-button>
                 </form>
                 {% elif run.status == 'approved_locked' %}
-                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}">
+                <form method="post" action="{% url 'payroll:payroll_run_transition' run.pk %}" x-data="{ submitting: false }" @submit="if (submitting) { $event.preventDefault(); return; } submitting = true;">
                 {% csrf_token %}
                 <input type="hidden" name="target_status" value="disbursed">
-                <c-button type="submit" variant="primary" size="sm" extra_class="bg-emerald-600 hover:bg-emerald-700 text-white" icon="check-check" label="Mark Disbursed"></c-button>
+                <c-button type="submit" variant="primary" size="sm" extra_class="bg-emerald-600 hover:bg-emerald-700 text-white" icon="check-check" label="Mark Disbursed" x-bind:disabled="submitting" x-bind:aria-busy="submitting"></c-button>
                 </form>
                 {% endif %}
                 <!-- Admin Reversal Button -->

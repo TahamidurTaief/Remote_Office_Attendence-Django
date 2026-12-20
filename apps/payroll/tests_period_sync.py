@@ -1134,6 +1134,7 @@ class PayslipDraftVisibilityTests(TestCase):
             name="Nov 2026 Payroll", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.REVIEW
         )
         calc = PayrollService.run_payroll_for_employee(nov_run, self.rahim)
+        PayrollService.run_payroll_for_employee(nov_run, self.mgr_emp)
 
         self.client.force_login(self.staff_user)
         # REVIEW: hidden from My Payslips, 404 on detail & PDF

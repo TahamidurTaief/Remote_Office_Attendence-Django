@@ -1685,22 +1685,76 @@ class PayrollService:
             })
         return pending
 
+    @staticmethod
+    def _build_audit_calculations_snapshot(calcs) -> list:
+        return [
+            {
+                'employee_id': calc.employee_id,
+                'employee_number': calc.employee.employee_number,
+                'gross_salary': str(calc.gross_salary),
+                'net_payable': str(calc.net_payable),
+                'total_earnings': str(calc.total_earnings),
+                'total_deductions': str(calc.total_deductions),
+                'bank_payable': str(calc.bank_payable),
+                'cash_payable': str(calc.cash_payable),
+                'ot_hours': str(calc.ot_hours),
+                'ot_amount': str(calc.ot_amount),
+                'unpaid_absent_days': str(calc.unpaid_absent_days),
+                'absence_deduction': str(calc.absence_deduction),
+                'structure_snapshot': calc.structure_snapshot,
+            }
+            for calc in calcs
+        ]
+
+    @staticmethod
+    def _lock_run_calculations(locked_run: PayrollRun) -> list:
+        return list(
+            EmployeePayrollCalculation.objects.select_for_update()
+            .filter(payroll_run=locked_run)
+            .select_related('employee')
+            .only(
+                'id',
+                'employee_id',
+                'employee__id',
+                'employee__employee_number',
+                'employee__first_name',
+                'employee__last_name',
+                'gross_salary',
+                'net_payable',
+                'total_earnings',
+                'total_deductions',
+                'bank_payable',
+                'cash_payable',
+                'ot_hours',
+                'ot_amount',
+                'unpaid_absent_days',
+                'absence_deduction',
+                'structure_snapshot',
+            )
+            .order_by('id')
+        )
+
     @classmethod
     @transaction.atomic
     def transition_payroll_status(cls, payroll_run: PayrollRun, target_status: PayrollRunStatus, user, note: str = '') -> PayrollRun:
         """
         Validates transition and updates status.
-        Transitions flow: Draft -> Review -> Approved/Locked -> Disbursed.
+        Transitions flow: Draft -> Review <-> Approved/Locked -> Disbursed (Review -> Draft send-back with note).
         """
         locked_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
         old_status = locked_run.status
         if old_status == target_status:
-            payroll_run.status = target_status
-            return locked_run
+            if target_status == PayrollRunStatus.APPROVED_LOCKED:
+                raise ValidationError("Payroll run is already approved.")
+            raise ValidationError(f"Payroll run is already in {locked_run.get_status_display()} status.")
 
         # Validation logic for allowed flows
         allowed = False
         if old_status == PayrollRunStatus.DRAFT and target_status == PayrollRunStatus.REVIEW:
+            allowed = True
+        elif old_status == PayrollRunStatus.REVIEW and target_status == PayrollRunStatus.DRAFT:
+            if not (note or '').strip():
+                raise ValidationError("A note is required when sending a payroll run back to Draft.")
             allowed = True
         elif old_status == PayrollRunStatus.REVIEW and target_status == PayrollRunStatus.APPROVED_LOCKED:
             skipped_employees = (locked_run.sync_summary or {}).get('skipped_employees', [])
@@ -1717,12 +1771,40 @@ class PayrollService:
             raise ValidationError(f"Invalid payroll transition from {old_status} to {target_status}.")
 
         # Lock calculations in deterministic order before checking policies and capturing audit snapshot
-        calcs = list(
-            EmployeePayrollCalculation.objects.select_for_update()
-            .filter(payroll_run=locked_run)
-            .select_related('employee')
-            .order_by('id')
-        )
+        calcs = cls._lock_run_calculations(locked_run)
+
+        if old_status == PayrollRunStatus.REVIEW and target_status == PayrollRunStatus.APPROVED_LOCKED:
+            if not calcs:
+                raise ValidationError("Cannot approve payroll run with 0 calculations. Sync first.")
+
+            calc_emp_ids = {c.employee_id for c in calcs}
+            skipped_emp_ids = {
+                s.get('employee_id')
+                for s in ((locked_run.sync_summary or {}).get('skipped_employees', []))
+                if s.get('employee_id') is not None
+            }
+            covered_emp_ids = calc_emp_ids | skipped_emp_ids
+
+            from apps.employees.models import Employee, WORKING_STATUSES
+            missing_emps = list(
+                Employee.objects.filter(
+                    status__in=WORKING_STATUSES,
+                    is_suspended=False,
+                    is_trashed=False,
+                    salary_assignments__effective_from__lte=locked_run.period_end,
+                )
+                .filter(
+                    models.Q(salary_assignments__effective_to__isnull=True)
+                    | models.Q(salary_assignments__effective_to__gte=locked_run.period_start)
+                )
+                .exclude(id__in=covered_emp_ids)
+                .distinct()
+                .values_list('employee_number', flat=True)[:5]
+            )
+            if missing_emps:
+                raise ValidationError(
+                    f"Cannot approve payroll run: working employee(s) with salary assignments have no calculation ({', '.join(missing_emps)}). Sync first."
+                )
 
         if target_status in (PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED):
             run_policies = cls.resolve_run_policies(locked_run)
@@ -1738,29 +1820,13 @@ class PayrollService:
                     )
 
         locked_run.status = target_status
-        locked_run.save()
+        locked_run.save(update_fields=['status', 'updated_at'])
         payroll_run.status = target_status
 
         # Audit transition
         from apps.payroll.models import PayrollWorkflowAudit
 
-        serialized_calcs = []
-        for calc in calcs:
-            serialized_calcs.append({
-                'employee_id': calc.employee.id,
-                'employee_number': calc.employee.employee_number,
-                'gross_salary': str(calc.gross_salary),
-                'net_payable': str(calc.net_payable),
-                'total_earnings': str(calc.total_earnings),
-                'total_deductions': str(calc.total_deductions),
-                'bank_payable': str(calc.bank_payable),
-                'cash_payable': str(calc.cash_payable),
-                'ot_hours': str(calc.ot_hours),
-                'ot_amount': str(calc.ot_amount),
-                'unpaid_absent_days': str(calc.unpaid_absent_days),
-                'absence_deduction': str(calc.absence_deduction),
-                'structure_snapshot': calc.structure_snapshot
-            })
+        serialized_calcs = cls._build_audit_calculations_snapshot(calcs)
 
         PayrollWorkflowAudit.objects.create(
             payroll_run=locked_run,
@@ -1791,29 +1857,8 @@ class PayrollService:
 
         # Capture snapshot of calculations for historical preservation (locked in deterministic order)
         from apps.payroll.models import PayrollWorkflowAudit
-        calcs = list(
-            EmployeePayrollCalculation.objects.select_for_update()
-            .filter(payroll_run=locked_run)
-            .select_related('employee')
-            .order_by('id')
-        )
-        serialized_calcs = []
-        for calc in calcs:
-            serialized_calcs.append({
-                'employee_id': calc.employee.id,
-                'employee_number': calc.employee.employee_number,
-                'gross_salary': str(calc.gross_salary),
-                'net_payable': str(calc.net_payable),
-                'total_earnings': str(calc.total_earnings),
-                'total_deductions': str(calc.total_deductions),
-                'bank_payable': str(calc.bank_payable),
-                'cash_payable': str(calc.cash_payable),
-                'ot_hours': str(calc.ot_hours),
-                'ot_amount': str(calc.ot_amount),
-                'unpaid_absent_days': str(calc.unpaid_absent_days),
-                'absence_deduction': str(calc.absence_deduction),
-                'structure_snapshot': calc.structure_snapshot
-            })
+        calcs = cls._lock_run_calculations(locked_run)
+        serialized_calcs = cls._build_audit_calculations_snapshot(calcs)
 
         # Save workflow reversal record
         PayrollWorkflowAudit.objects.create(
@@ -1827,7 +1872,7 @@ class PayrollService:
 
         # Set status back to Draft
         locked_run.status = PayrollRunStatus.DRAFT
-        locked_run.save()
+        locked_run.save(update_fields=['status', 'updated_at'])
         payroll_run.status = PayrollRunStatus.DRAFT
 
         return locked_run
