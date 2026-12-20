@@ -193,3 +193,294 @@ class PayrollPaymentDestinationForm(forms.Form):
                     else:
                         self.add_error('wallet_number', str(e))
         return cleaned_data
+
+
+from datetime import timedelta
+from django.db import transaction
+from django.db.models import Q
+from apps.payroll.models import (
+    EmployeePayrollCalculation,
+    EmployeeSalaryAssignment,
+    PaymentMode,
+    PayrollAdjustment,
+    PayrollRun,
+    PayrollRunStatus,
+    SalaryComponent,
+    SalaryComponentType,
+    SalaryComponentValueType,
+    SalaryStructure,
+    SalaryStructureComponent,
+)
+
+
+class EmployeeSalaryAssignmentForm(forms.Form):
+    """Validates creation and update of an EmployeeSalaryAssignment."""
+    salary_structure_id = forms.ModelChoiceField(
+        queryset=SalaryStructure.objects.filter(is_active=True),
+        error_messages={'required': 'Salary structure is required.', 'invalid_choice': 'Select an active salary structure.'},
+    )
+    gross_salary = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        error_messages={'required': 'Gross salary is required.', 'invalid': 'Enter a valid gross salary.'},
+    )
+    effective_from = forms.DateField(
+        error_messages={'required': 'Effective from date is required.', 'invalid': 'Enter a valid date.'},
+    )
+    effective_to = forms.DateField(
+        required=False,
+        error_messages={'invalid': 'Enter a valid effective to date.'},
+    )
+    payment_mode = forms.ChoiceField(
+        choices=PaymentMode.choices,
+        error_messages={'required': 'Payment mode is required.', 'invalid_choice': 'Select a valid payment mode.'},
+    )
+    bank_limit = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        initial=Decimal('0.00'),
+        error_messages={'invalid': 'Enter a valid bank limit.'},
+    )
+
+    def __init__(self, *args, employee=None, instance=None, **kwargs):
+        self.employee = employee
+        self.instance = instance
+        super().__init__(*args, **kwargs)
+
+    def clean_gross_salary(self):
+        gross = self.cleaned_data.get('gross_salary')
+        if gross is None or not gross.is_finite() or gross <= Decimal('0.00'):
+            raise forms.ValidationError("Gross must be more than 0.")
+        return gross
+
+    def clean_bank_limit(self):
+        limit = self.cleaned_data.get('bank_limit')
+        if limit is None:
+            return Decimal('0.00')
+        if not limit.is_finite() or limit < Decimal('0.00'):
+            raise forms.ValidationError("Bank limit must be 0 or greater.")
+        return limit
+
+    def clean(self):
+        cleaned = super().clean()
+        effective_from = cleaned.get('effective_from')
+        effective_to = cleaned.get('effective_to')
+
+        if effective_from and effective_to and effective_to < effective_from:
+            self.add_error('effective_to', "Effective to date must be on or after effective from date.")
+
+        if self.employee and effective_from and not self.errors:
+            overlap_qs = EmployeeSalaryAssignment.objects.filter(employee_id=self.employee.pk)
+            if self.instance and self.instance.pk:
+                overlap_qs = overlap_qs.exclude(pk=self.instance.pk)
+            overlap_qs = overlap_qs.filter(
+                Q(effective_to__isnull=True) | Q(effective_to__gte=effective_from)
+            )
+            if effective_to is not None:
+                overlap_qs = overlap_qs.filter(effective_from__lte=effective_to)
+            if overlap_qs.exists():
+                raise forms.ValidationError(
+                    "Overlapping salary assignment exists for this employee during the specified period."
+                )
+        return cleaned
+
+
+class EmployeeSalaryIncrementForm(forms.Form):
+    """Validates a salary increment: closes prior assignment the day before and starts a new one."""
+    new_gross = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        error_messages={'required': 'New gross salary is required.', 'invalid': 'Enter a valid gross salary.'},
+    )
+    effective_from = forms.DateField(
+        error_messages={'required': 'Effective from date is required.', 'invalid': 'Enter a valid date.'},
+    )
+
+    def __init__(self, *args, assignment=None, **kwargs):
+        self.assignment = assignment
+        super().__init__(*args, **kwargs)
+
+    def clean_new_gross(self):
+        gross = self.cleaned_data.get('new_gross')
+        if gross is None or not gross.is_finite() or gross <= Decimal('0.00'):
+            raise forms.ValidationError("Gross must be more than 0.")
+        return gross
+
+    def clean_effective_from(self):
+        eff = self.cleaned_data.get('effective_from')
+        if self.assignment and eff and eff <= self.assignment.effective_from:
+            raise forms.ValidationError(
+                f"Increment date must be after current effective_from ({self.assignment.effective_from})."
+            )
+        return eff
+
+    def save(self):
+        new_gross = self.cleaned_data['new_gross']
+        effective_from = self.cleaned_data['effective_from']
+        with transaction.atomic():
+            locked = EmployeeSalaryAssignment.objects.select_for_update().get(pk=self.assignment.pk)
+            locked.effective_to = effective_from - timedelta(days=1)
+            locked.save(update_fields=['effective_to', 'updated_at'])
+
+            new_assign = EmployeeSalaryAssignment(
+                employee=locked.employee,
+                salary_structure=locked.salary_structure,
+                gross_salary=new_gross,
+                effective_from=effective_from,
+                effective_to=None,
+                payment_mode=locked.payment_mode,
+                bank_limit=locked.bank_limit,
+            )
+            new_assign.full_clean()
+            new_assign.save()
+            return new_assign
+
+
+class PayrollAdjustmentForm(forms.Form):
+    """Validates manual payroll adjustments against run status, employee membership, component type, and amount."""
+    employee_id = forms.ModelChoiceField(
+        queryset=Employee.objects.all(),
+        error_messages={'required': 'Employee is required.', 'invalid_choice': 'Invalid employee.'},
+    )
+    component_id = forms.ModelChoiceField(
+        queryset=SalaryComponent.objects.all(),
+        error_messages={'required': 'Salary component is required.', 'invalid_choice': 'Invalid salary component.'},
+    )
+    type = forms.ChoiceField(
+        choices=SalaryComponentType.choices,
+        error_messages={'required': 'Adjustment type is required.', 'invalid_choice': 'Type must be earning or deduction.'},
+    )
+    amount = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        error_messages={'required': 'Amount is required.', 'invalid': 'Enter a valid amount.'},
+    )
+    reason = forms.CharField(required=False, max_length=500)
+
+    def __init__(self, *args, payroll_run=None, **kwargs):
+        self.payroll_run = payroll_run
+        super().__init__(*args, **kwargs)
+
+    def clean_amount(self):
+        amt = self.cleaned_data.get('amount')
+        if amt is None or not amt.is_finite() or amt <= Decimal('0.00'):
+            raise forms.ValidationError("Amount must be more than 0.")
+        return amt
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.payroll_run and self.payroll_run.status in (PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED):
+            raise forms.ValidationError("Cannot add adjustments to locked or disbursed payroll runs.")
+
+        employee = cleaned.get('employee_id')
+        component = cleaned.get('component_id')
+        adj_type = cleaned.get('type')
+
+        if component and adj_type and adj_type != component.type:
+            self.add_error(
+                'type',
+                f"Adjustment type '{adj_type}' must match component type '{component.type}'."
+            )
+
+        if self.payroll_run and employee:
+            in_run = EmployeePayrollCalculation.objects.filter(
+                payroll_run=self.payroll_run,
+                employee=employee,
+            ).exists()
+            if not in_run:
+                self.add_error('employee_id', "Employee is not included in this payroll run.")
+
+        return cleaned
+
+
+class SalaryStructureForm(forms.Form):
+    """Validates SalaryStructure creation/editing including component rows, duplicates, and percentage bounds."""
+    name = forms.CharField(
+        max_length=100,
+        error_messages={'required': 'Structure name is required.'},
+    )
+    is_active = forms.BooleanField(required=False, initial=True)
+
+    def __init__(self, *args, component_ids=None, component_values=None, component_value_types=None, sample_gross=None, **kwargs):
+        self._component_ids = component_ids or []
+        self._component_values = component_values or []
+        self._component_value_types = component_value_types or []
+        self._sample_gross = sample_gross
+        self.warnings = []
+        self.parsed_components = []
+        super().__init__(*args, **kwargs)
+
+    def clean_name(self):
+        name = (self.cleaned_data.get('name') or '').strip()
+        if not name:
+            raise forms.ValidationError("Structure name is required.")
+        return name
+
+    def clean(self):
+        cleaned = super().clean()
+        seen_ids = set()
+        pct_earnings_total = Decimal('0.00')
+        fixed_earnings_total = Decimal('0.00')
+        has_pct_earnings = False
+        parsed = []
+
+        for cid, val_str, vt in zip(self._component_ids, self._component_values, self._component_value_types):
+            if not cid:
+                continue
+            try:
+                comp = SalaryComponent.objects.get(pk=cid)
+            except (SalaryComponent.DoesNotExist, ValueError, TypeError):
+                raise forms.ValidationError("Invalid salary component selected.")
+
+            if comp.pk in seen_ids:
+                raise forms.ValidationError(f"Duplicate component '{comp.name}' is not allowed in one structure.")
+            seen_ids.add(comp.pk)
+
+            try:
+                val = Decimal(str(val_str))
+            except Exception:
+                raise forms.ValidationError(f"Invalid value for component '{comp.code}'.")
+
+            if not val.is_finite() or val < Decimal('0.00'):
+                raise forms.ValidationError(f"Value for component '{comp.code}' must be 0 or greater.")
+
+            if vt not in SalaryComponentValueType.values:
+                raise forms.ValidationError(f"Invalid value type for component '{comp.code}'.")
+
+            if vt == SalaryComponentValueType.PERCENTAGE and val > Decimal('100.00'):
+                raise forms.ValidationError(f"Percentage for component '{comp.code}' cannot exceed 100%.")
+
+            if comp.type == SalaryComponentType.EARNING:
+                if vt == SalaryComponentValueType.PERCENTAGE:
+                    pct_earnings_total += val
+                    has_pct_earnings = True
+                else:
+                    fixed_earnings_total += val
+
+            parsed.append({
+                'component': comp,
+                'value': val,
+                'value_type': vt,
+            })
+
+        if has_pct_earnings and pct_earnings_total != Decimal('100.00'):
+            raise forms.ValidationError(
+                f"Validation failed: Earning percentage components must sum to exactly 100%. Current sum: {pct_earnings_total}%."
+            )
+
+        # Non-blocking warning if fixed earnings + 100% percentage go above gross
+        if has_pct_earnings and pct_earnings_total == Decimal('100.00') and fixed_earnings_total > Decimal('0.00'):
+            self.warnings.append(
+                f"Warning: Fixed earnings ({fixed_earnings_total}) plus 100% percentage earnings will exceed gross salary."
+            )
+        elif self._sample_gross is not None:
+            try:
+                gross = Decimal(str(self._sample_gross))
+                if gross > 0 and (fixed_earnings_total + (gross * pct_earnings_total / Decimal('100.00'))) > gross:
+                    self.warnings.append("Warning: Total earnings exceed the sample gross salary.")
+            except Exception:
+                pass
+
+        self.parsed_components = parsed
+        return cleaned

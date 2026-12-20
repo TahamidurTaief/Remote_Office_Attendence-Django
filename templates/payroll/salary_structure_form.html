@@ -67,6 +67,7 @@
 
         <form id="salary-structure-form" method="post" action="{% if is_edit %}{% url 'payroll:salary_structure_edit' structure.pk %}{% else %}{% url 'payroll:salary_structure_create' %}{% endif %}" class="space-y-6">
             {% csrf_token %}
+            {% if form %}<c-form-error-summary :form="form"></c-form-error-summary>{% endif %}
 
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 

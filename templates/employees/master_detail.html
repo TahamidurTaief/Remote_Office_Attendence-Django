@@ -175,16 +175,23 @@
                     {% if can_view_payroll %}
                     <div x-show="tab === 'payroll'" x-cloak class="space-y-4">
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                            <c-info-field label="Basic Salary">
-                                {% if employee.basic_salary is not None %}
-                                    <span class="font-mono font-bold">${{ employee.basic_salary }}</span>
+                            <c-info-field label="Gross Salary">
+                                {% if active_salary_assignment %}
+                                    <span class="font-mono font-bold">BDT {{ active_salary_assignment.gross_salary }}</span>
                                 {% else %}
                                     <span class="text-slate-400 italic">Not Set</span>
                                 {% endif %}
                             </c-info-field>
-                            <c-info-field label="Salary Structure" :value="employee.salary_structure|default:''"></c-info-field>
+                            <c-info-field label="Salary Structure" :value="active_salary_assignment.salary_structure.name|default:''"></c-info-field>
+                            <c-info-field label="Effective Dates">
+                                {% if active_salary_assignment %}
+                                    <span>{{ active_salary_assignment.effective_from|date:'M d, Y' }} – {% if active_salary_assignment.effective_to %}{{ active_salary_assignment.effective_to|date:'M d, Y' }}{% else %}Present{% endif %}</span>
+                                {% else %}
+                                    <span class="text-slate-400 italic">Not Set</span>
+                                {% endif %}
+                            </c-info-field>
                             <c-info-field label="Bank Name" :value="employee.bank_name|default:''"></c-info-field>
-                            <c-info-field label="Bank Account" :value="employee.payment_destination.masked_account|default:''" extra_class="font-mono"></c-info-field>
+                            <c-info-field label="Payment Destination" :value="employee.payment_destination.masked_account|default:''" extra_class="font-mono"></c-info-field>
                             <c-info-field label="Payment Method" :value="employee.get_payment_method_display|default:''" extra_class="capitalize"></c-info-field>
                             <c-info-field label="Tax Profile" :value="employee.tax_profile|default:''"></c-info-field>
                             <c-info-field label="Provident Fund (PF)">

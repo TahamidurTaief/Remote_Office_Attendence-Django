@@ -138,11 +138,13 @@
                                 help="Branch schedule follow — leave unchecked to follow branch working days."
                             />
                         </div>
+                        {% if form.user %}
                         <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
                             <c-select label="LINK AUTH ACCOUNT (CUSTOMUSER)" name="user" value="{{ form.user.value|default:'' }}" is_django_form="true" error="{{ form.user.errors.0 }}" help="Optional. Link to enable user login when status allows.">
                                 {{ form.user }}
                             </c-select>
                         </div>
+                        {% endif %}
                         <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
                             <c-checkbox
                                 name="is_project_manager"

@@ -256,7 +256,9 @@ class WizardDraftManager:
 
         elif step == 3:
             initial = {}
-            initial.update(step_data)
+            for k, v in step_data.items():
+                if v not in (None, ''):
+                    initial[k] = v
             return WizardStep3Form(data=data, instance=employee, initial=initial)
 
         elif step == 4:

@@ -251,7 +251,8 @@ def _fallback_employee_number_q(pk):
 def get_scoped_employee_or_404(user, pk, codename='employees.view', action='view', base_qs=None, allow_fallback=True):
     """
     Resolve an Employee within the user's authorized scope without mutating DB state.
-    Raises PermissionDenied (403) if the record exists outside scope, or Http404 if not found.
+    Raises Http404 if the record does not exist or is outside the user's scope
+    (do not reveal out-of-scope records exist).
     """
     from apps.employees.models import Employee, EmployeeProfile
 
@@ -265,27 +266,25 @@ def get_scoped_employee_or_404(user, pk, codename='employees.view', action='view
         return obj
 
     if Employee.objects.filter(pk=pk).exists():
-        raise PermissionDenied("You do not have permission to access this employee.")
+        raise Http404(f"No Employee found matching ID {pk}")
 
     if allow_fallback:
         obj = scoped_qs.filter(legacy_profile__pk=pk).first()
         if obj:
             return obj
         if EmployeeProfile.objects.filter(pk=pk).exists() or Employee.objects.filter(legacy_profile__pk=pk).exists():
-            raise PermissionDenied("You do not have permission to access this employee.")
+            raise Http404(f"No Employee found matching ID {pk}")
 
         obj = scoped_qs.filter(user_id=pk).first()
         if obj:
             return obj
         if Employee.objects.filter(user_id=pk).exists():
-            raise PermissionDenied("You do not have permission to access this employee.")
+            raise Http404(f"No Employee found matching ID {pk}")
 
         emp_num_q = _fallback_employee_number_q(pk)
         obj = scoped_qs.filter(emp_num_q).first()
         if obj:
             return obj
-        if Employee.objects.filter(emp_num_q).exists():
-            raise PermissionDenied("You do not have permission to access this employee.")
 
     raise Http404(f"No Employee found matching ID {pk}")
 
@@ -293,10 +292,8 @@ def get_scoped_employee_or_404(user, pk, codename='employees.view', action='view
 def get_scoped_employee_by_uuid_or_404(user, emp_uuid, codename='employees.view', action='view', base_qs=None):
     """
     Resolve an Employee by UUID within the user's authorized scope.
-    Raises PermissionDenied (403) if the UUID exists outside scope, or Http404 if not found.
+    Raises Http404 if the UUID does not exist or is outside the user's scope.
     """
-    from apps.employees.models import Employee
-
     if not emp_uuid:
         raise Http404("No Employee found matching empty UUID")
 
@@ -305,18 +302,14 @@ def get_scoped_employee_by_uuid_or_404(user, emp_uuid, codename='employees.view'
     if obj:
         return obj
 
-    if Employee.objects.filter(uuid=emp_uuid).exists():
-        raise PermissionDenied("You do not have permission to access this employee.")
     raise Http404(f"No Employee found matching UUID {emp_uuid}")
 
 
 def get_scoped_employee_profile_or_404(user, pk, codename='employees.view', action='view', base_qs=None, allow_master_fallback=False):
     """
     Resolve an EmployeeProfile within the user's authorized scope.
-    Raises PermissionDenied (403) if it exists outside scope, or Http404 if not found.
+    Raises Http404 if not found or outside the user's scope.
     """
-    from apps.employees.models import EmployeeProfile
-
     if not pk:
         raise Http404("Employee profile not found")
 
@@ -325,17 +318,75 @@ def get_scoped_employee_profile_or_404(user, pk, codename='employees.view', acti
     if obj:
         return obj
 
-    if EmployeeProfile.objects.filter(pk=pk).exists():
-        raise PermissionDenied("You do not have permission to access this employee.")
-
     if allow_master_fallback:
         obj = scoped_qs.filter(master_employee_id=pk).first()
         if obj:
             return obj
-        if EmployeeProfile.objects.filter(master_employee_id=pk).exists():
-            raise PermissionDenied("You do not have permission to access this employee.")
 
     raise Http404("Employee profile not found")
+
+
+def get_scoped_master_employee_queryset(user, permission_code='payroll.view', action_type='view'):
+    """
+    Shared master Employee scoping helper (used by payroll and cross-module views).
+    Evaluates `permission_code` + `action_type` via PermissionEngine and filters
+    Employee by GLOBAL/COMPANY, BRANCH, DEPARTMENT, TEAM, or OWN.
+    """
+    from apps.employees.models import Employee
+
+    if not user or not user.is_authenticated:
+        return Employee.objects.none()
+    if user.is_superuser:
+        return Employee.objects.all()
+
+    res = PermissionEngine.evaluate(user, permission_code, action_type=action_type)
+    if not res.allowed:
+        return Employee.objects.none()
+
+    scope = res.data_scope
+    if scope in (DataScope.GLOBAL, DataScope.COMPANY):
+        return Employee.objects.all()
+
+    emp_master = getattr(user, 'employee_master', None)
+    emp_profile = getattr(user, 'employee_profile', None)
+
+    if scope == DataScope.BRANCH:
+        branch = None
+        if emp_profile and getattr(emp_profile, 'canonical_branch', None):
+            branch = emp_profile.canonical_branch
+        elif emp_master and getattr(emp_master, 'branch', None):
+            branch = emp_master.branch
+        elif emp_profile and getattr(emp_profile, 'branch', None):
+            branch = emp_profile.branch
+        if not branch:
+            return Employee.objects.none()
+        return Employee.objects.filter(branch_id=getattr(branch, 'id', branch))
+
+    if scope == DataScope.DEPARTMENT:
+        from apps.attendance.scoping import _extract_user_department_identity as _extract_att_dept_identity
+        dept_ids, dept_names = _extract_att_dept_identity(user)
+        if not dept_ids and not dept_names:
+            return Employee.objects.none()
+        dept_q = Q()
+        if dept_ids:
+            dept_q |= Q(department_id__in=dept_ids)
+        for name in dept_names:
+            dept_q |= Q(department__name__iexact=name)
+        return Employee.objects.filter(dept_q).distinct()
+
+    if scope == DataScope.TEAM:
+        actor_master = emp_master or getattr(emp_profile, 'master_employee', None)
+        if not actor_master:
+            return Employee.objects.none()
+        from apps.employees.hierarchy_services import OrgHierarchyService
+        sub_ids = list(OrgHierarchyService.get_all_subordinates(actor_master).values_list('id', flat=True))
+        sub_ids.append(actor_master.id)
+        return Employee.objects.filter(id__in=sub_ids)
+
+    # OWN
+    if emp_master:
+        return Employee.objects.filter(pk=emp_master.pk)
+    return Employee.objects.filter(user_id=user.id)
 
 
 def validate_target_employee_scope(user, codename, branch=None, department=None, action='add'):
@@ -380,3 +431,38 @@ def validate_target_employee_scope(user, codename, branch=None, department=None,
         user_branch = _resolve_user_branch(user)
         if user_branch and branch is not None and branch != user_branch:
             raise PermissionDenied("You do not have permission to manage employees outside your branch.")
+
+
+def get_missing_scope_message(user, codename='employees.view', action='view'):
+    """
+    Returns (title, description) when an authenticated non-superuser has a scoped
+    permission whose required context (e.g. branch for BRANCH scope) is missing,
+    causing fail-closed empty results. Returns (None, None) otherwise.
+    """
+    if not user or not user.is_authenticated or user.is_superuser:
+        return None, None
+
+    perm_action = _normalize_action_type(action)
+    eval_res = PermissionEngine.evaluate(user, codename, action_type=perm_action)
+    if not eval_res.allowed:
+        return None, None
+
+    scope = eval_res.data_scope
+    if scope == DataScope.BRANCH and not _resolve_user_branch(user):
+        return (
+            "No Branch Assigned",
+            "Your account is restricted to branch scope, but no branch is assigned to your profile. Contact an administrator to assign a branch.",
+        )
+    if scope == DataScope.DEPARTMENT:
+        dept_ids, dept_names = _extract_user_department_identity(user)
+        if not dept_ids and not dept_names:
+            return (
+                "No Department Assigned",
+                "Your account is restricted to department scope, but no department is assigned to your profile.",
+            )
+    if scope == DataScope.TEAM and not getattr(user, 'employee_master', None):
+        return (
+            "No Employee Profile Linked",
+            "Your account is restricted to team scope, but no employee record is linked to your user.",
+        )
+    return None, None

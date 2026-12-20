@@ -174,11 +174,11 @@ class EmployeeObjectAuthorizationTests(TestCase):
         client = Client()
         client.force_login(self.user_a)
 
-        # Direct PK, legacy profile PK, user PK, and unlinked profile PK must all return 403 without writes
+        # Direct PK, legacy profile PK, user PK, and unlinked profile PK must all return 404 without writes
         for target_pk in (self.emp_b.pk, self.prof_b.pk, self.user_b.pk, unlinked_prof_b.pk):
             with CaptureQueriesContext(connection) as ctx:
                 resp = client.get(reverse("employees:master_detail", kwargs={"pk": target_pk}))
-            self.assertEqual(resp.status_code, 403)
+            self.assertEqual(resp.status_code, 404)
             self.assertLessEqual(len(ctx.captured_queries), 25)
             write_sqls = [
                 q["sql"]
@@ -192,21 +192,21 @@ class EmployeeObjectAuthorizationTests(TestCase):
         unlinked_prof_b.refresh_from_db()
         self.assertEqual(unlinked_prof_b.master_employee_id, before_master_id)
 
-        # Edit GET & POST, suspend POST, and API subordinates GET must all return 403 without mutating emp_b
+        # Edit GET & POST, suspend POST must return 404; API subordinates GET returns 403 without mutating emp_b
         resp_edit_get = client.get(reverse("employees:master_edit", kwargs={"pk": self.emp_b.pk}))
-        self.assertEqual(resp_edit_get.status_code, 403)
+        self.assertEqual(resp_edit_get.status_code, 404)
 
         resp_edit_post = client.post(
             reverse("employees:master_edit", kwargs={"pk": self.emp_b.pk}),
             {"first_name": "Hacked", "last_name": "BranchB", "employee_number": self.emp_b.employee_number},
         )
-        self.assertEqual(resp_edit_post.status_code, 403)
+        self.assertEqual(resp_edit_post.status_code, 404)
 
         resp_suspend = client.post(
             reverse("employees:employee_suspend_toggle", kwargs={"pk": self.emp_b.pk}),
             {"reason": "Unauthorized suspend"},
         )
-        self.assertEqual(resp_suspend.status_code, 403)
+        self.assertEqual(resp_suspend.status_code, 404)
 
         resp_api = client.get(reverse("employees:api_subordinates", kwargs={"pk": self.emp_b.pk}))
         self.assertEqual(resp_api.status_code, 403)
@@ -268,7 +268,7 @@ class EmployeeObjectAuthorizationTests(TestCase):
         resp_edit_b = client.get(
             reverse("employees:employee_wizard_step", kwargs={"uuid": self.emp_b.uuid, "step": 2})
         )
-        self.assertEqual(resp_edit_b.status_code, 403)
+        self.assertEqual(resp_edit_b.status_code, 404)
 
         resp_approve_denied = client.post(
             reverse("employees:employee_wizard_step", kwargs={"uuid": new_emp.uuid, "step": 8}),
@@ -276,13 +276,13 @@ class EmployeeObjectAuthorizationTests(TestCase):
         )
         self.assertEqual(resp_approve_denied.status_code, 403)
 
-        # Grant employees.approve (Branch-A): blocked on Branch-B UUID, succeeds on Branch-A UUID
+        # Grant employees.approve (Branch-A): blocked on Branch-B UUID (404), succeeds on Branch-A UUID
         self._assign_role(creator, "branch_a_approver", [(self.perm_approve, DataScope.BRANCH)])
         resp_approve_b = client.post(
             reverse("employees:employee_wizard_step", kwargs={"uuid": self.emp_b.uuid, "step": 8}),
             {"action": "approve"},
         )
-        self.assertEqual(resp_approve_b.status_code, 403)
+        self.assertEqual(resp_approve_b.status_code, 404)
 
         session = client.session
         session[DRAFT_SESSION_KEY] = {
@@ -339,12 +339,12 @@ class EmployeeObjectAuthorizationTests(TestCase):
         session["reauth_verified_at"] = time.time()
         session.save()
 
-        # Lifecycle action on Branch-B employee -> 403
+        # Lifecycle action on Branch-B employee -> 404
         resp_action_b = client.post(
             reverse("employees:lifecycle_action", kwargs={"pk": self.emp_b.pk}),
             {"to_status": EmployeeStatus.INACTIVE, "reason": "Cross branch", "effective_date": "2026-02-01"},
         )
-        self.assertEqual(resp_action_b.status_code, 403)
+        self.assertEqual(resp_action_b.status_code, 404)
 
         # Lifecycle pending list only includes Branch-A request
         resp_list = client.get(reverse("employees:lifecycle_requests"))
@@ -353,12 +353,12 @@ class EmployeeObjectAuthorizationTests(TestCase):
         self.assertIn(req_a.pk, listed_ids)
         self.assertNotIn(req_b.pk, listed_ids)
 
-        # Lifecycle review on Branch-B request -> 403 without mutation
+        # Lifecycle review on Branch-B request -> 404 without mutation
         resp_review_b = client.post(
             reverse("employees:lifecycle_review", kwargs={"req_pk": req_b.pk}),
             {"action": "approve"},
         )
-        self.assertEqual(resp_review_b.status_code, 403)
+        self.assertEqual(resp_review_b.status_code, 404)
         req_b.refresh_from_db()
         self.assertEqual(req_b.review_status, LifecycleTransitionRequest.ReviewStatus.PENDING)
 

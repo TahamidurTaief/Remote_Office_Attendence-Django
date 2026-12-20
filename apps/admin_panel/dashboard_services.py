@@ -352,9 +352,10 @@ def get_hr_dashboard_data(user):
         data['org_analytics'] = {}
 
     # Headcount & status breakdown (scoped)
+    from apps.employees.models import WORKING_STATUSES
     counts = scoped_master_qs.aggregate(
         total=Count('id'),
-        active=Count('id', filter=Q(status=EmployeeStatus.ACTIVE)),
+        active=Count('id', filter=Q(status__in=WORKING_STATUSES, is_suspended=False, is_trashed=False)),
         probation=Count('id', filter=Q(status=EmployeeStatus.PROBATION)),
         draft=Count('id', filter=Q(status=EmployeeStatus.DRAFT)),
         pending_approval=Count('id', filter=Q(status=EmployeeStatus.PENDING_APPROVAL)),

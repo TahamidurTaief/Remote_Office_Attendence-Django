@@ -231,12 +231,16 @@ class OperationalContextService:
 
     @classmethod
     def _get_employees_summary(cls, user, role, profile) -> Dict[str, Any]:
-        from apps.employees.models import Employee
+        from apps.employees.models import Employee, WORKING_STATUSES
 
         if role == 'admin':
-            total_active = Employee.objects.filter(is_trashed=False, status='active').count()
+            total_active = Employee.objects.filter(
+                is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES
+            ).count()
             dept_counts = list(
-                Employee.objects.filter(is_trashed=False, status='active')
+                Employee.objects.filter(
+                    is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES
+                )
                 .values('department__name')
                 .annotate(count=Count('id'))[:5]
             )
@@ -248,7 +252,7 @@ class OperationalContextService:
 
         elif role == 'manager' and profile and profile.branch:
             team_count = Employee.objects.filter(
-                branch=profile.branch, is_trashed=False, status='active'
+                branch=profile.branch, is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES
             ).count()
             return {
                 "scope": f"Branch team: {profile.branch.name}",

@@ -3998,12 +3998,12 @@ class EmployeeKPIWidgetView(RoleRequiredMixin, View):
     action_type = 'view'
 
     def get(self, request):
-        from apps.employees.models import Employee, Department, EmployeeStatus
+        from apps.employees.models import Employee, Department, EmployeeStatus, WORKING_STATUSES
         from django.db.models import Count
 
         master_stats = {
             'total': Employee.objects.count(),
-            'active': Employee.objects.filter(status=EmployeeStatus.ACTIVE).count(),
+            'active': Employee.objects.filter(status__in=WORKING_STATUSES, is_suspended=False, is_trashed=False).count(),
             'probation': Employee.objects.filter(status=EmployeeStatus.PROBATION).count(),
             'notice': Employee.objects.filter(status=EmployeeStatus.NOTICE_PERIOD).count(),
         }

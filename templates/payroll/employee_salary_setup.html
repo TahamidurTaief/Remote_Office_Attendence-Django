@@ -24,6 +24,14 @@
                 employee_id: emp.id,
                 employee_name: emp.name
             });
+        },
+        incrementAssignment(assign) {
+            $dispatch('open-drawer', {
+                id: 'increment-assignment-drawer',
+                action: '/payroll/setup/assign/' + assign.id + '/increment/',
+                employee_name: assign.employee_name,
+                current_gross: assign.gross_salary
+            });
         }
     }">
         <c-page-header title="Employee Salary Setup"></c-page-header>
@@ -107,16 +115,23 @@
 
                 <div class="mt-4 pt-3 border-t border-gray-150 flex justify-end gap-2">
                     {% if emp.active_salary_assignment %}
-                    <c-button type="button" variant="secondary" size="sm" extra_class="w-full" label="Update Assignment" @click="editAssignment({
-                        id: '{{ emp.active_salary_assignment.pk }}',
-                        employee_name: '{{ emp.get_full_name|escapejs }}',
-                        structure_id: '{{ emp.active_salary_assignment.salary_structure.pk }}',
-                        gross_salary: '{{ emp.active_salary_assignment.gross_salary }}',
-                        effective_from: '{{ emp.active_salary_assignment.effective_from|date:"Y-m-d" }}',
-                        effective_to: '{{ emp.active_salary_assignment.effective_to|date:"Y-m-d" }}',
-                        payment_mode: '{{ emp.active_salary_assignment.payment_mode }}',
-                        bank_limit: '{{ emp.active_salary_assignment.bank_limit }}'
-                    })"></c-button>
+                    <div class="flex gap-2 w-full">
+                        <c-button type="button" variant="secondary" size="sm" extra_class="flex-1" label="Update" @click="editAssignment({
+                            id: '{{ emp.active_salary_assignment.pk }}',
+                            employee_name: '{{ emp.get_full_name|escapejs }}',
+                            structure_id: '{{ emp.active_salary_assignment.salary_structure.pk }}',
+                            gross_salary: '{{ emp.active_salary_assignment.gross_salary }}',
+                            effective_from: '{{ emp.active_salary_assignment.effective_from|date:"Y-m-d" }}',
+                            effective_to: '{{ emp.active_salary_assignment.effective_to|date:"Y-m-d" }}',
+                            payment_mode: '{{ emp.active_salary_assignment.payment_mode }}',
+                            bank_limit: '{{ emp.active_salary_assignment.bank_limit }}'
+                        })"></c-button>
+                        <c-button type="button" variant="primary" size="sm" extra_class="flex-1" label="Increment" @click="incrementAssignment({
+                            id: '{{ emp.active_salary_assignment.pk }}',
+                            employee_name: '{{ emp.get_full_name|escapejs }}',
+                            gross_salary: '{{ emp.active_salary_assignment.gross_salary }}'
+                        })"></c-button>
+                    </div>
                     {% else %}
                     <c-button type="button" variant="primary" size="sm" extra_class="w-full" label="Set Salary Structure" @click="createAssignment({
                         id: '{{ emp.pk }}',
@@ -227,6 +242,30 @@
             <div class="flex items-center justify-end gap-2 w-full">
                 <c-button type="button" variant="secondary" size="sm" label="Cancel" @click="$dispatch('close-drawer')"></c-button>
                 <c-button type="submit" form="edit-assignment-form" variant="primary" size="sm" label="Save Assignment"></c-button>
+            </div>
+        </c-slot>
+    </c-right-drawer>
+
+    <!-- Increment Assignment Drawer -->
+    <c-right-drawer id="increment-assignment-drawer" title="Salary Increment" width="md">
+        <div x-data="{ action: '', employee_name: '', current_gross: '' }" @open-drawer.window="if($event.detail.id === 'increment-assignment-drawer') {
+            action = $event.detail.action;
+            employee_name = $event.detail.employee_name;
+            current_gross = $event.detail.current_gross;
+        }">
+            <form id="increment-assignment-form" method="post" :action="action" class="space-y-4">
+                {% csrf_token %}
+                <c-input name="employee_name_display" id="inc_employee_name_display" label="Employee" readonly="true" :value="employee_name"></c-input>
+                <c-input name="current_gross_display" id="inc_current_gross_display" label="Current Gross (BDT)" readonly="true" :value="current_gross"></c-input>
+                <c-input type="number" step="0.01" name="new_gross" label="New Gross Salary (BDT)" required="true" placeholder="e.g. 35000.00"></c-input>
+                <c-input type="date" name="effective_from" label="Effective From" required="true"></c-input>
+            </form>
+        </div>
+
+        <c-slot name="footer">
+            <div class="flex items-center justify-end gap-2 w-full">
+                <c-button type="button" variant="secondary" size="sm" label="Cancel" @click="$dispatch('close-drawer')"></c-button>
+                <c-button type="submit" form="increment-assignment-form" variant="primary" size="sm" label="Apply Increment"></c-button>
             </div>
         </c-slot>
     </c-right-drawer>

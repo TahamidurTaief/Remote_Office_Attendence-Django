@@ -123,7 +123,7 @@ class EmployeeProfile(models.Model):
     @property
     def canonical_is_active(self):
         if self.master_employee_id:
-            return self.master_employee.status == 'active' and not self.master_employee.is_suspended and not self.master_employee.is_trashed
+            return self.master_employee.canonical_is_active
         return self.is_active
 
 
@@ -437,6 +437,8 @@ ALLOWED_LOGIN_STATUSES = [
     EmployeeStatus.NOTICE_PERIOD,
 ]
 
+WORKING_STATUSES = tuple(ALLOWED_LOGIN_STATUSES)
+
 
 
 class EmployeeQuerySet(models.QuerySet):
@@ -680,7 +682,7 @@ class Employee(models.Model):
 
     @property
     def canonical_is_active(self):
-        return self.status == 'active' and not self.is_suspended and not self.is_trashed
+        return self.status in WORKING_STATUSES and not self.is_suspended and not self.is_trashed
 
     def refresh_from_db(self, using=None, fields=None):
         super().refresh_from_db(using=using, fields=fields)

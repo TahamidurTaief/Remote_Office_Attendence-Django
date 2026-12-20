@@ -739,7 +739,33 @@ class EmployeeMasterForm(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        request_user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
+
+        from django.contrib.auth import get_user_model
+        from apps.accounts.engine import PermissionEngine
+
+        can_manage_access = bool(
+            request_user
+            and getattr(request_user, 'is_authenticated', False)
+            and (
+                request_user.is_superuser
+                or PermissionEngine.evaluate(request_user, 'employees.manage_access').allowed
+                or request_user.has_perm('employees.manage_access')
+            )
+        )
+        if can_manage_access:
+            User = get_user_model()
+            linked_qs = Employee.objects.filter(user__isnull=False)
+            if self.instance and self.instance.pk:
+                linked_qs = linked_qs.exclude(pk=self.instance.pk)
+            linked_user_ids = linked_qs.values_list('user_id', flat=True)
+            if 'user' in self.fields:
+                self.fields['user'].queryset = User.objects.exclude(pk__in=linked_user_ids).order_by('email')
+        else:
+            self.fields.pop('user', None)
+            self.fields.pop('data_scope', None)
+
         if self.instance and self.instance.pk:
             self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
         else:
@@ -1083,7 +1109,7 @@ class AssetReassignForm(forms.Form):
     )
 
     new_employee = forms.ModelChoiceField(
-        queryset=Employee.objects.filter(status='active'),
+        queryset=Employee.objects.none(),
         widget=forms.Select(attrs={'class': SELECT_INPUT}),
         label="Reassign To Employee"
     )
@@ -1108,10 +1134,13 @@ class AssetReassignForm(forms.Form):
         self.current_assignment = kwargs.pop('current_assignment', None)
         super().__init__(*args, **kwargs)
         from django.utils import timezone
+        from apps.employees.models import WORKING_STATUSES
         self.fields['returned_date'].initial = timezone.localdate()
         self.fields['assigned_date'].initial = timezone.localdate()
+        qs = Employee.objects.filter(status__in=WORKING_STATUSES, is_suspended=False, is_trashed=False)
         if self.current_assignment:
-            self.fields['new_employee'].queryset = Employee.objects.filter(status='active').exclude(pk=self.current_assignment.employee_id)
+            qs = qs.exclude(pk=self.current_assignment.employee_id)
+        self.fields['new_employee'].queryset = qs
 
 
 # ── Wizard Step Forms ────────────────────────────────────────────────────────
@@ -1203,7 +1232,33 @@ class WizardStep2Form(forms.ModelForm):
         }
 
     def __init__(self, *args, **kwargs):
+        request_user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
+
+        from django.contrib.auth import get_user_model
+        from apps.accounts.engine import PermissionEngine
+
+        can_manage_access = bool(
+            request_user
+            and getattr(request_user, 'is_authenticated', False)
+            and (
+                request_user.is_superuser
+                or PermissionEngine.evaluate(request_user, 'employees.manage_access').allowed
+                or request_user.has_perm('employees.manage_access')
+            )
+        )
+        if can_manage_access:
+            User = get_user_model()
+            linked_qs = Employee.objects.filter(user__isnull=False)
+            if self.instance and self.instance.pk:
+                linked_qs = linked_qs.exclude(pk=self.instance.pk)
+            linked_user_ids = linked_qs.values_list('user_id', flat=True)
+            if 'user' in self.fields:
+                self.fields['user'].queryset = User.objects.exclude(pk__in=linked_user_ids).order_by('email')
+        else:
+            self.fields.pop('user', None)
+            self.fields.pop('data_scope', None)
+
         if self.instance and self.instance.pk:
             self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
         if not self.initial.get('joined_date'):
@@ -1235,7 +1290,39 @@ WIZARD_PAYMENT_METHOD_CHOICES = [
 ]
 
 
+class SalaryStructureChoiceField(forms.ModelChoiceField):
+    def to_python(self, value):
+        if value in self.empty_values:
+            return None
+        try:
+            return super().to_python(value)
+        except forms.ValidationError:
+            if isinstance(value, str) and not value.isdigit():
+                matched = self.queryset.filter(name__iexact=value.strip()).first() if self.queryset is not None else None
+                return matched
+            raise
+
+
 class WizardStep3Form(forms.ModelForm):
+    gross_salary = forms.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        required=False,
+        label="Gross Salary (BDT)",
+        widget=forms.NumberInput(attrs={'class': TEXT_INPUT, 'step': '0.01', 'placeholder': 'e.g. 25000.00'})
+    )
+    salary_structure = SalaryStructureChoiceField(
+        queryset=None,
+        required=False,
+        empty_label="-- Select Salary Structure --",
+        label="Salary Structure",
+        widget=forms.Select(attrs={'class': SELECT_INPUT})
+    )
+    effective_from = forms.DateField(
+        required=False,
+        label="Effective From",
+        widget=forms.DateInput(format='%Y-%m-%d', attrs={'type': 'date', 'class': TEXT_INPUT})
+    )
     bank = forms.ModelChoiceField(
         queryset=Bank.objects.filter(is_active=True),
         required=False,
@@ -1295,12 +1382,10 @@ class WizardStep3Form(forms.ModelForm):
     class Meta:
         model = Employee
         fields = [
-            'basic_salary', 'salary_structure', 'bank_name', 'bank_account',
+            'bank_name', 'bank_account',
             'payment_method', 'tax_profile', 'pf_enabled', 'overtime_policy'
         ]
         widgets = {
-            'basic_salary': forms.NumberInput(attrs={'class': TEXT_INPUT, 'step': '0.01', 'placeholder': '0.00'}),
-            'salary_structure': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'e.g. Executive Grade B'}),
             'bank_name': forms.Select(choices=BANGLADESH_BANK_CHOICES, attrs={'class': SELECT_INPUT}),
             'bank_account': forms.TextInput(attrs={'class': TEXT_INPUT, 'placeholder': 'AC Number'}),
             'payment_method': forms.Select(attrs={'class': SELECT_INPUT}),
@@ -1311,9 +1396,29 @@ class WizardStep3Form(forms.ModelForm):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        from apps.payroll.models import EmployeeSalaryAssignment, SalaryStructure
+
+        active_structures = SalaryStructure.objects.filter(is_active=True).order_by('name')
+        self.fields['salary_structure'].queryset = active_structures
+        self.has_salary_structures = active_structures.exists()
         self.fields['payment_method'].choices = WIZARD_PAYMENT_METHOD_CHOICES
         self.fields['bank_account'].label = 'AC Number'
         if self.instance and self.instance.pk:
+            current_assignment = (
+                EmployeeSalaryAssignment.objects.filter(employee=self.instance)
+                .select_related('salary_structure')
+                .order_by('-effective_from')
+                .first()
+            )
+            if current_assignment:
+                if not self.initial.get('gross_salary'):
+                    self.fields['gross_salary'].initial = current_assignment.gross_salary
+                if not self.initial.get('salary_structure'):
+                    self.fields['salary_structure'].initial = current_assignment.salary_structure_id
+                if not self.initial.get('effective_from'):
+                    self.fields['effective_from'].initial = current_assignment.effective_from
+            elif self.instance.joined_date and not self.initial.get('effective_from'):
+                self.fields['effective_from'].initial = self.instance.joined_date
             dest = None
             try:
                 dest = getattr(self.instance, 'payment_destination', None)
@@ -1499,9 +1604,33 @@ class WizardStep3Form(forms.ModelForm):
         else:
             cleaned_data['payment_method'] = 'split'
 
+        # 4. Salary Assignment validation (gross_salary, salary_structure, effective_from)
+        gross_salary = cleaned_data.get('gross_salary')
+        salary_structure = cleaned_data.get('salary_structure')
+        effective_from = cleaned_data.get('effective_from')
+
+        if gross_salary is not None or salary_structure is not None or effective_from is not None:
+            if gross_salary is None:
+                self.add_error('gross_salary', 'Gross salary is required.')
+            elif gross_salary < 0:
+                self.add_error('gross_salary', 'Gross salary must be non-negative.')
+
+            if not salary_structure:
+                self.add_error('salary_structure', 'Salary structure is required.')
+
+            if not effective_from:
+                if self.instance and getattr(self.instance, 'joined_date', None):
+                    effective_from = self.instance.joined_date
+                    cleaned_data['effective_from'] = effective_from
+                else:
+                    self.add_error('effective_from', 'Effective from date is required when joined date is not set.')
+
         return cleaned_data
 
     def save(self, commit=True):
+        from datetime import timedelta
+        from apps.payroll.models import EmployeeSalaryAssignment, PaymentMode
+
         raw_bank_account = (self.cleaned_data.get('bank_account') or '').strip()
         raw_wallet = (self.cleaned_data.get('wallet_number') or raw_bank_account).strip()
         # Never store plain-text account numbers on Employee.bank_account
@@ -1527,6 +1656,49 @@ class WizardStep3Form(forms.ModelForm):
                 payment_type=pm,
                 data=dest_data,
             )
+
+            gross_salary = self.cleaned_data.get('gross_salary')
+            salary_structure = self.cleaned_data.get('salary_structure')
+            effective_from = self.cleaned_data.get('effective_from') or employee.joined_date
+            if gross_salary is not None and salary_structure is not None and effective_from is not None:
+                if pm == 'cash':
+                    assignment_mode = PaymentMode.CASH
+                elif pm == 'split':
+                    assignment_mode = PaymentMode.SPLIT
+                else:
+                    assignment_mode = PaymentMode.BANK
+
+                same_start = EmployeeSalaryAssignment.objects.filter(
+                    employee=employee, effective_from=effective_from
+                ).first()
+                if same_start:
+                    same_start.salary_structure = salary_structure
+                    same_start.gross_salary = gross_salary
+                    same_start.payment_mode = assignment_mode
+                    same_start.full_clean()
+                    same_start.save()
+                else:
+                    prior_active = (
+                        EmployeeSalaryAssignment.objects.filter(
+                            employee=employee,
+                            effective_from__lt=effective_from,
+                        )
+                        .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=effective_from))
+                        .order_by('-effective_from')
+                    )
+                    for prev in prior_active:
+                        prev.effective_to = effective_from - timedelta(days=1)
+                        prev.save(update_fields=['effective_to', 'updated_at'])
+
+                    new_assignment = EmployeeSalaryAssignment(
+                        employee=employee,
+                        salary_structure=salary_structure,
+                        gross_salary=gross_salary,
+                        effective_from=effective_from,
+                        payment_mode=assignment_mode,
+                    )
+                    new_assignment.full_clean()
+                    new_assignment.save()
         return employee
 
 

@@ -94,7 +94,7 @@
                 {% empty %}
                 <tr>
                     <td colspan="6" class="py-12">
-                        <c-empty-state icon="users" title="No Employees Found" description="Try adjusting search criteria or filter options." ></c-empty-state>
+                        <c-empty-state icon="users" title="{{ empty_state_title|default:'No Employees Found' }}" description="{{ empty_state_description|default:'Try adjusting search criteria or filter options.' }}" ></c-empty-state>
                     </td>
                 </tr>
                 {% endfor %}
