@@ -12,7 +12,9 @@
         <c-button href="/staff/home/" variant="danger" icon="square" label="Check Out Now" size="md"></c-button>
         <c-button href="{% url 'attendance:field_visit_submit' %}" variant="secondary" icon="map-pin" label="Log Field Visit" size="md"></c-button>
       {% else %}
-        <c-button href="{% url 'attendance:check_in' %}" variant="primary" icon="play" label="Check In Now" size="md"></c-button>
+        {% if employee %}
+          <c-button href="{% url 'staff:check_in' %}" variant="primary" icon="play" label="Check In Now" size="md"></c-button>
+        {% endif %}
       {% endif %}
     </div>
   </div>
