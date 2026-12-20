@@ -353,6 +353,7 @@ def _compute_period_metrics(
                 holiday_cache[cache_k] = is_holiday
 
             is_on_leave = d in emp_leaves
+            day_leave_days = emp_leaves.get(d, 0) if isinstance(emp_leaves, dict) else None
             emp_day_atts = att_map.get((eid, d), _EMPTY_LIST)
 
             day_calc = calculate_employee_day(
@@ -366,6 +367,7 @@ def _compute_period_metrics(
                 eligibility=eligibility_map.get(eid) if eligibility_map else None,
                 checkout_provenance_map=checkout_provenance_map,
                 coverage=coverage_map.get((eid, d)) if coverage_map else None,
+                leave_days=day_leave_days,
             )
 
             status = day_calc["status"]
@@ -774,7 +776,9 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         else:
             global_holidays.add(h["date"])
 
-    approved_leaves = defaultdict(set)
+    from decimal import Decimal
+    from apps.attendance.schedule_utils import compute_leave_day_weight
+    approved_leaves = defaultdict(dict)
     att_map = defaultdict(list)
 
     leave_rows = LeaveRequest.objects.filter(
@@ -782,15 +786,16 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         status="approved",
         start_date__lte=dr["end_date"],
         end_date__gte=dr["prev_start_date"],
-    ).values_list("employee_id", "start_date", "end_date")
+    ).values_list("employee_id", "start_date", "end_date", "number_of_days")
 
-    for emp_id, s_d, e_d in leave_rows:
+    for emp_id, s_d, e_d, num_days in leave_rows:
         s_clamped = max(s_d, dr["prev_start_date"])
         e_clamped = min(e_d, dr["end_date"])
+        day_weight = compute_leave_day_weight(num_days, s_d, e_d)
         curr_d = s_clamped
-        emp_leave_set = approved_leaves[emp_id]
+        emp_leave_map = approved_leaves[emp_id]
         while curr_d <= e_clamped:
-            emp_leave_set.add(curr_d)
+            emp_leave_map[curr_d] = emp_leave_map.get(curr_d, Decimal("0")) + day_weight
             curr_d += timedelta(days=1)
 
     att_rows = (

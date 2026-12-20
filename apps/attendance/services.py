@@ -82,12 +82,13 @@ def recalculate_session(attendance):
             )
 
     if getattr(attendance, 'attendance_type', 'check_in') == 'check_in' and attendance.check_in_time:
-        if is_employee_holiday(attendance.employee, attendance.date):
+        session_date = attendance.shift_date or attendance.date
+        if is_employee_holiday(attendance.employee, session_date):
             attendance.status = 'holiday_attendance'
         else:
             other_qs = Attendance.objects.filter(
+                Q(shift_date=session_date) | Q(shift_date__isnull=True, date=session_date),
                 employee=attendance.employee,
-                date=attendance.date,
                 attendance_type='check_in',
                 is_expired=False,
                 check_in_time__isnull=False,
@@ -96,7 +97,12 @@ def recalculate_session(attendance):
                 other_qs = other_qs.exclude(pk=attendance.pk)
             earlier_exists = other_qs.filter(check_in_time__lt=attendance.check_in_time).exists()
             if not earlier_exists:
-                attendance.status = calculate_attendance_status(attendance.check_in_time, schedule)
+                attendance.status = calculate_attendance_status(
+                    attendance.check_in_time,
+                    schedule,
+                    shift_date=session_date,
+                    is_holiday=False,
+                )
             else:
                 attendance.status = 'on_time'
 

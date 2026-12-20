@@ -726,7 +726,8 @@ class AttendanceTransactionService:
                     note = f"{note} [POLICY EXCEPTION: {office['message']}]".strip()
 
             from .schedule_utils import is_employee_holiday
-            is_holiday = is_employee_holiday(emp_locked, today)
+            eff_shift_date = shift_snapshot_kwargs.get('shift_date') or today
+            is_holiday = is_employee_holiday(emp_locked, eff_shift_date)
 
             if is_holiday:
                 status = 'holiday_attendance'
@@ -735,7 +736,6 @@ class AttendanceTransactionService:
                     warning_msg = " [POLICY EXCEPTION: Holiday attendance not allowed]"
                     note = f"{note}{warning_msg}".strip()
             else:
-                eff_shift_date = shift_snapshot_kwargs.get('shift_date') or today
                 first_checkin_today = Attendance.objects.filter(
                     Q(shift_date=eff_shift_date) | Q(shift_date__isnull=True, date=eff_shift_date),
                     employee=emp_locked,
@@ -746,7 +746,12 @@ class AttendanceTransactionService:
                 if first_checkin_today is None:
                     from .schedule_utils import get_branch_schedule, calculate_attendance_status
                     schedule = get_branch_schedule(emp_locked)
-                    status = calculate_attendance_status(event_time, schedule)
+                    status = calculate_attendance_status(
+                        event_time,
+                        schedule,
+                        shift_date=eff_shift_date,
+                        is_holiday=False,
+                    )
                 else:
                     status = 'on_time'
 

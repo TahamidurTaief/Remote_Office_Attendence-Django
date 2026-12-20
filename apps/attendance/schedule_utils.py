@@ -457,28 +457,214 @@ def count_employee_working_days(
         curr += timedelta(days=1)
     return days_count
 
-def calculate_attendance_status(check_in_time, schedule):
+def compute_leave_day_weight(leave_req_or_days, start_date=None, end_date=None):
+    """
+    Return the per-day leave weight (e.g. Decimal('0.5') for half-day, Decimal('1.0') for full-day)
+    for late-arrival evaluation. Multi-day leaves always cover full working days (1.0 per day).
+    """
+    from decimal import Decimal
+    if hasattr(leave_req_or_days, 'start_date'):
+        s_d = leave_req_or_days.start_date
+        e_d = leave_req_or_days.end_date
+        num_days = leave_req_or_days.number_of_days
+    else:
+        s_d = start_date
+        e_d = end_date
+        num_days = leave_req_or_days
+    if num_days is None:
+        return Decimal('1.0')
+    if s_d is not None and e_d is not None and s_d == e_d:
+        return Decimal(str(num_days))
+    return Decimal('1.0')
+
+
+def get_approved_leave_days_for_date(employee, target_date):
+    """
+    Return total approved LeaveRequest day weight for (employee, target_date) as Decimal.
+    Uses _SCHEDULE_REQUEST_CACHE when active to avoid duplicate queries within a request/batch.
+    """
+    from decimal import Decimal
+    if not employee or not getattr(employee, 'pk', None) or target_date is None:
+        return Decimal('0')
+
+    req_cache = _SCHEDULE_REQUEST_CACHE.get()
+    cache_key = (employee.pk, target_date)
+    if req_cache is not None and 'leave_days' in req_cache and cache_key in req_cache['leave_days']:
+        return req_cache['leave_days'][cache_key]
+
+    from apps.leave.models import LeaveRequest
+    total = Decimal('0')
+    for lr in LeaveRequest.objects.filter(
+        employee=employee,
+        status='approved',
+        start_date__lte=target_date,
+        end_date__gte=target_date,
+    ).only('start_date', 'end_date', 'number_of_days'):
+        total += compute_leave_day_weight(lr)
+
+    if req_cache is not None:
+        req_cache.setdefault('leave_days', {})[cache_key] = total
+    return total
+
+
+def resolve_shift_date(check_in_time, schedule=None, shift_date=None, tz=None):
+    """
+    Resolve the shift start calendar date for `check_in_time`.
+    For overnight shifts (end_time <= start_time), arrivals strictly before end_time
+    belong to the shift that started on the previous calendar day.
+    """
+    if shift_date is not None:
+        return shift_date
+    if check_in_time is None:
+        return None
+    active_tz = tz or timezone.get_current_timezone()
+    local_in = _localize_dt(check_in_time, active_tz)
+    start_time = getattr(schedule, 'office_start_time', None) if schedule else None
+    end_time = getattr(schedule, 'office_end_time', None) if schedule else None
+    if start_time is not None and end_time is not None:
+        win = resolve_checkout_window(
+            check_in_time,
+            schedule_times=(start_time, end_time),
+            tz=active_tz,
+        )
+        if win.get('resolved') and win.get('shift_date') is not None:
+            return win['shift_date']
+    return local_in.date()
+
+
+def get_shift_late_threshold_dt(shift_date, schedule, leave_days=None, tz=None):
+    """
+    Compute the late-arrival threshold datetime anchored to `shift_date` (handling
+    overnight thresholds that cross midnight, e.g. 23:50 + 15m -> next day 00:05).
+
+    Approved half-day leave rule (number_of_days == 0.5):
+      LeaveRequest does not record whether a 0.5-day leave covers the first half
+      (morning) or second half (afternoon) of the shift. Therefore, on a day with
+      approved half-day leave (0 < leave_days < 1), the half already covered by
+      leave is treated as the first half of the shift (shift_duration / 2 from
+      shift start), so a check-in is NOT counted late unless it exceeds
+      (shift_start + shift_duration / 2 + late_after_minutes).
+    """
+    from decimal import Decimal
+
+    start_time = getattr(schedule, 'office_start_time', None)
+    end_time = getattr(schedule, 'office_end_time', None)
+    grace_minutes = getattr(schedule, 'late_after_minutes', None)
+
+    is_half_day_leave = False
+    if leave_days is not None:
+        leave_dec = Decimal(str(leave_days))
+        is_half_day_leave = Decimal('0') < leave_dec < Decimal('1')
+
+    if start_time is not None and grace_minutes is not None:
+        shift_start_dt = datetime.combine(shift_date, start_time)
+        half_offset = timedelta(0)
+        if is_half_day_leave:
+            if end_time is not None:
+                end_date = shift_date + timedelta(days=1) if end_time <= start_time else shift_date
+                shift_duration = datetime.combine(end_date, end_time) - shift_start_dt
+                half_offset = shift_duration / 2
+            else:
+                half_offset = timedelta(hours=4)
+        threshold = shift_start_dt + half_offset + timedelta(minutes=int(grace_minutes))
+    else:
+        late_threshold_time = schedule.get_late_threshold()
+        threshold = datetime.combine(shift_date, late_threshold_time)
+        if is_half_day_leave:
+            threshold += timedelta(hours=4)
+
+    if tz is not None:
+        threshold = timezone.make_aware(threshold, tz)
+    return threshold
+
+
+def is_check_in_late(
+    check_in_time,
+    schedule,
+    shift_date=None,
+    is_holiday=None,
+    is_on_leave=False,
+    leave_days=None,
+    tz=None,
+):
+    """
+    Single canonical late-arrival check shared across check-in status,
+    attendance daily/monthly reports, analytics, and payroll late counts.
+
+    - Overnight shifts compare check-in against the late threshold on `shift_date`
+      (not the calendar date of check_in_time).
+    - Holidays with a check-in are never counted late.
+    - Full-day approved leave (>= 1.0) is never counted late.
+    - Approved half-day leave (0.5) is not counted late for the half covered by
+      leave (threshold advances by half of the shift duration).
+    """
+    from decimal import Decimal
+
+    if not check_in_time or not schedule:
+        return False
+
+    active_tz = tz or (timezone.get_current_timezone() if timezone.is_aware(check_in_time) else None)
+    resolved_shift_date = resolve_shift_date(
+        check_in_time,
+        schedule=schedule,
+        shift_date=shift_date,
+        tz=active_tz,
+    )
+
+    employee = getattr(schedule, 'employee', None)
+    if is_holiday is None:
+        is_holiday = bool(employee and is_employee_holiday(employee, resolved_shift_date))
+    if is_holiday:
+        return False
+
+    effective_leave_days = leave_days
+    if effective_leave_days is None:
+        if is_on_leave:
+            effective_leave_days = Decimal('1.0')
+        elif employee is not None and getattr(employee, 'pk', None) is not None:
+            effective_leave_days = get_approved_leave_days_for_date(employee, resolved_shift_date)
+
+    if effective_leave_days is not None and Decimal(str(effective_leave_days)) >= Decimal('1'):
+        return False
+
+    threshold = get_shift_late_threshold_dt(
+        resolved_shift_date,
+        schedule,
+        leave_days=effective_leave_days,
+        tz=active_tz,
+    )
+    return check_in_time > threshold
+
+
+def calculate_attendance_status(
+    check_in_time,
+    schedule,
+    shift_date=None,
+    is_holiday=None,
+    is_on_leave=False,
+    leave_days=None,
+):
     """
     Returns: 'on_time', 'late', 'holiday_attendance'
     """
     if not schedule:
         return 'on_time'
-    
-    if timezone.is_aware(check_in_time):
-        session_date = timezone.localtime(check_in_time).date()
-    else:
-        session_date = check_in_time.date()
-        
+
+    resolved_shift_date = resolve_shift_date(check_in_time, schedule=schedule, shift_date=shift_date)
     employee = getattr(schedule, 'employee', None)
-    if employee and is_employee_holiday(employee, session_date):
+    if is_holiday is None:
+        is_holiday = bool(employee and is_employee_holiday(employee, resolved_shift_date))
+    if is_holiday:
         return 'holiday_attendance'
-        
-    late_threshold_time = schedule.get_late_threshold()
-    threshold = datetime.combine(session_date, late_threshold_time)
-    if timezone.is_aware(check_in_time):
-        threshold = timezone.make_aware(threshold, timezone.get_current_timezone())
-        
-    if check_in_time > threshold:
+
+    if is_check_in_late(
+        check_in_time,
+        schedule,
+        shift_date=resolved_shift_date,
+        is_holiday=False,
+        is_on_leave=is_on_leave,
+        leave_days=leave_days,
+    ):
         return 'late'
     return 'on_time'
 

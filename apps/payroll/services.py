@@ -1556,15 +1556,9 @@ class PayrollService:
             deduction_days = (unpaid_absent_only_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             total_absent_with_unpaid_leave = (total_absent_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
-            # Count late days from the exact employee-day rows used by attendance reports,
-            # excluding holidays and approved-leave days (and corrected sessions already cleared).
-            late_days = sum(
-                1 for r in emp_rows
-                if r.get('is_late')
-                and not r.get('has_leave_conflict')
-                and not (r.get('day_calc') or {}).get('is_holiday')
-                and (profile.id, r['date']) not in leave_by_emp_date
-            )
+            # Count late days using the exact same canonical rule as attendance monthly/daily reports
+            # (computed in calculate_employee_day via schedule_utils.is_check_in_late).
+            late_days = sum(1 for r in emp_rows if r.get('is_late'))
             if run_policies['late_deduction_enabled'] and late_days >= run_policies['late_days_per_deduction']:
                 late_units = late_days // run_policies['late_days_per_deduction']
                 emp_late_deduction_days = (Decimal(str(late_units)) * run_policies['late_deduction_days']).quantize(

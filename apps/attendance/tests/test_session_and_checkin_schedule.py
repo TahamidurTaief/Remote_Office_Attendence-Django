@@ -34,9 +34,9 @@ class SessionAndCheckInScheduleParityTests(TestCase):
         cls.dept = Department.objects.create(name="Ops")
         cls.desig = Designation.objects.create(name="Staff")
 
-    def test_1_session_settings_30_days_and_save_every_request(self):
+    def test_1_session_settings_30_days_and_no_save_every_request(self):
         self.assertEqual(settings.SESSION_COOKIE_AGE, 30 * 24 * 60 * 60)
-        self.assertTrue(settings.SESSION_SAVE_EVERY_REQUEST)
+        self.assertFalse(settings.SESSION_SAVE_EVERY_REQUEST)
 
     def test_2_check_in_page_uses_dynamic_schedule_employee_shift_and_policy_grace(self):
         user = User.objects.create_user(email="shift_parity@example.com", password="pass", role="staff")

@@ -16,8 +16,10 @@ from apps.attendance.models import (
 )
 from apps.leave.models import LeaveRequest, LeaveType, LeaveBalance
 from apps.attendance.schedule_utils import (
+    compute_leave_day_weight,
     filter_employees_by_canonical_branch,
     get_branch_schedule,
+    is_check_in_late,
     parse_shift_times,
     parse_time_from_string,
     resolve_employee_holiday,
@@ -956,6 +958,7 @@ def calculate_employee_day(
     checkout_provenance_map=None,
     history_unavailable=False,
     coverage=None,
+    leave_days=None,
 ):
     """
     Authoritative single employee-day calculation.
@@ -1041,15 +1044,34 @@ def calculate_employee_day(
         if is_holiday:
             day_has_late = False
         else:
-            day_has_late = any(a.status == 'late' for a in check_in_sessions)
-            if not day_has_late and check_in_sessions and schedule and hasattr(schedule, 'get_late_threshold'):
-                first_ci = check_in_sessions[0]
-                if first_ci.check_in_time:
-                    late_time = schedule.get_late_threshold()
-                    ci_time = first_ci.check_in_time
-                    ci_local = timezone.localtime(ci_time, BD_TZ).time() if timezone.is_aware(ci_time) else ci_time.time()
-                    if ci_local > late_time:
-                        day_has_late = True
+            from decimal import Decimal
+            effective_schedule = schedule or (get_branch_schedule(employee) if check_in_sessions else None)
+            effective_leave_days = leave_days
+            if effective_leave_days is None and not is_on_leave:
+                effective_leave_days = Decimal('0')
+
+            first_ci = min(
+                (s for s in check_in_sessions if getattr(s, 'check_in_time', None) is not None),
+                key=lambda s: s.check_in_time,
+                default=None,
+            )
+            if first_ci is not None and effective_schedule is not None:
+                # Single canonical late rule (shift-date threshold + half-day leave coverage)
+                day_has_late = is_check_in_late(
+                    first_ci.check_in_time,
+                    effective_schedule,
+                    shift_date=target_date,
+                    is_holiday=False,
+                    is_on_leave=is_on_leave,
+                    leave_days=effective_leave_days,
+                    tz=BD_TZ,
+                )
+            elif is_on_leave and (
+                effective_leave_days is None or Decimal(str(effective_leave_days)) >= Decimal('1')
+            ):
+                day_has_late = False
+            else:
+                day_has_late = any(a.status == 'late' for a in check_in_sessions)
 
         if checkout_provenance_map is None:
             provenance_map = build_checkout_provenance_map(check_in_sessions)
@@ -1647,13 +1669,19 @@ def get_daily_report_data(
         end_date__gte=start_date
     ).select_related('leave_type')
 
+    from decimal import Decimal
     approved_leaves = defaultdict(set)
+    approved_leave_days = defaultdict(dict)
     for req in leave_requests:
         s_date = max(req.start_date, start_date)
         e_date = min(req.end_date, end_date)
+        day_weight = compute_leave_day_weight(req)
         curr = s_date
         while curr <= e_date:
             approved_leaves[req.employee_id].add(curr)
+            approved_leave_days[req.employee_id][curr] = (
+                approved_leave_days[req.employee_id].get(curr, Decimal('0')) + day_weight
+            )
             curr += timedelta(days=1)
 
     attendances = list(
@@ -1696,6 +1724,7 @@ def get_daily_report_data(
                 emp, d, schedule=schedule, branch_holidays=branch_holidays, global_holidays=global_holidays
             )
             is_on_leave = d in approved_leaves.get(emp.id, set())
+            day_leave_days = approved_leave_days.get(emp.id, {}).get(d, Decimal('0')) if is_on_leave else Decimal('0')
 
             emp_day_atts = att_map.get((emp.id, d), [])
             is_history_missing = (emp.id, d) in missing_history_ctx['activity_dates']
@@ -1709,6 +1738,7 @@ def get_daily_report_data(
                 checkout_provenance_map=checkout_provenance_map,
                 history_unavailable=is_history_missing,
                 coverage=coverage_map.get((emp.id, d)),
+                leave_days=day_leave_days,
             )
 
             ci = day_calc['check_in']
@@ -1924,13 +1954,19 @@ def get_monthly_report_data(
         employee_id__in=employee_ids
     ).select_related('leave_type')
 
+    from decimal import Decimal
     approved_leaves_map = defaultdict(dict)
+    approved_leave_days_map = defaultdict(dict)
     for req in leave_requests:
         s_date = max(req.start_date, month_start)
         e_date = min(req.end_date, month_end)
+        day_weight = compute_leave_day_weight(req)
         curr = s_date
         while curr <= e_date:
             approved_leaves_map[req.employee_id][curr] = req
+            approved_leave_days_map[req.employee_id][curr] = (
+                approved_leave_days_map[req.employee_id].get(curr, Decimal('0')) + day_weight
+            )
             curr += timedelta(days=1)
 
     # 5. Compute full-scope KPIs per employee using authoritative resolve_employee_holiday
@@ -1980,6 +2016,7 @@ def get_monthly_report_data(
                 has_any_ci = True
             is_holiday = emp_holiday_by_date[d]
             is_on_leave = d in approved_leaves_map.get(emp.id, {})
+            day_leave_days = approved_leave_days_map.get(emp.id, {}).get(d, Decimal('0')) if is_on_leave else Decimal('0')
             is_history_missing = (emp.id, d) in missing_history_ctx['activity_dates']
 
             day_calc = calculate_employee_day(
@@ -1992,6 +2029,7 @@ def get_monthly_report_data(
                 checkout_provenance_map=checkout_provenance_map,
                 history_unavailable=is_history_missing,
                 coverage=coverage_map.get((emp.id, d)),
+                leave_days=day_leave_days,
             )
 
             if materialize_all:
@@ -2215,6 +2253,7 @@ def get_monthly_report_data(
                 day_atts = att_by_emp_date.get((emp.id, d), [])
                 is_holiday = holiday_by_date[d]
                 is_on_leave = d in approved_leaves_map.get(emp.id, {})
+                day_leave_days = approved_leave_days_map.get(emp.id, {}).get(d, Decimal('0')) if is_on_leave else Decimal('0')
                 is_history_missing = (emp.id, d) in missing_history_ctx['activity_dates']
                 day_calc = calculate_employee_day(
                     emp, d, day_atts,
@@ -2226,6 +2265,7 @@ def get_monthly_report_data(
                     checkout_provenance_map=checkout_provenance_map,
                     history_unavailable=is_history_missing,
                     coverage=coverage_map.get((emp.id, d)),
+                    leave_days=day_leave_days,
                 )
                 emp_day_calcs[d] = day_calc
                 if day_calc['check_in']:

@@ -63,12 +63,13 @@ class Command(BaseCommand):
 
         for rec in records:
             emp = rec.employee
-            day_key = (emp.id, rec.date)
+            session_date = rec.shift_date or rec.date
+            day_key = (emp.id, session_date)
             is_first_today = day_key not in seen_day_keys
             seen_day_keys.add(day_key)
 
             if day_key not in holiday_cache:
-                holiday_cache[day_key] = is_employee_holiday(emp, rec.date)
+                holiday_cache[day_key] = is_employee_holiday(emp, session_date)
             is_holiday = holiday_cache[day_key]
 
             if is_holiday:
@@ -76,7 +77,12 @@ class Command(BaseCommand):
             elif is_first_today:
                 if emp.id not in schedule_cache:
                     schedule_cache[emp.id] = get_branch_schedule(emp)
-                new_status = calculate_attendance_status(rec.check_in_time, schedule_cache[emp.id])
+                new_status = calculate_attendance_status(
+                    rec.check_in_time,
+                    schedule_cache[emp.id],
+                    shift_date=session_date,
+                    is_holiday=False,
+                )
             else:
                 new_status = 'on_time'
 
