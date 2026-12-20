@@ -177,9 +177,9 @@ class PayrollAdjustmentPolicyPreservationTests(TestCase):
         )
         PayrollService.recalculate_employee_for_adjustment(run, self.emp, calc)
         calc.refresh_from_db()
-        # OT = (26000 / (26 * 8)) * 2.00 * 4 = 1000.00
-        self.assertEqual(calc.ot_amount, Decimal("1000.00"))
-        self.assertEqual(calc.net_payable, Decimal("27500.00"))
+        # Default branch schedule is 09:00-18:00 (9h): OT = (26000 / (26 * 9)) * 2.00 * 4 = 888.89
+        self.assertEqual(calc.ot_amount, Decimal("888.89"))
+        self.assertEqual(calc.net_payable, Decimal("27389.00"))
 
         self.client.force_login(self.admin)
         del_url = reverse("payroll:payroll_adjustment_delete", kwargs={"pk": run.pk, "adj_pk": adj.pk})
@@ -187,8 +187,8 @@ class PayrollAdjustmentPolicyPreservationTests(TestCase):
         self.assertEqual(resp.status_code, 302)
 
         calc.refresh_from_db()
-        self.assertEqual(calc.ot_amount, Decimal("1000.00"))
-        self.assertEqual(calc.net_payable, Decimal("27000.00"))
+        self.assertEqual(calc.ot_amount, Decimal("888.89"))
+        self.assertEqual(calc.net_payable, Decimal("26889.00"))
 
     def test_3_recalculation_failure_rolls_back_adjustment_creation(self):
         run, _calc, _ = self._create_run_and_calc()

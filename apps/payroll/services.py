@@ -768,6 +768,58 @@ class PayrollService:
             total_absent_days=basis.get('total_absent_days'),
         )
 
+    @staticmethod
+    def _resolve_shift_hours(employee) -> tuple[Decimal, str | None]:
+        """
+        Return (shift_hours_per_day, warning_or_none) from employee shift or branch schedule.
+        Handles overnight shifts (e.g. 22:00-06:00 -> 8.00 hours) and falls back to 8.00
+        with a warning when no shift/schedule times are configured.
+        """
+        from apps.attendance.schedule_utils import parse_shift_times, parse_time_from_string
+
+        s_time = None
+        e_time = None
+        if getattr(employee, 'shift', None):
+            s_time, e_time = parse_shift_times(employee.shift)
+
+        if s_time is None or e_time is None:
+            branch = getattr(employee, 'branch', None)
+            branch_schedule = None
+            if branch is not None:
+                try:
+                    branch_schedule = branch.schedule
+                except Exception:
+                    branch_schedule = None
+            if branch_schedule is not None:
+                bs_start = branch_schedule.office_start_time
+                bs_end = branch_schedule.office_end_time
+                if isinstance(bs_start, str):
+                    bs_start = parse_time_from_string(bs_start)
+                if isinstance(bs_end, str):
+                    bs_end = parse_time_from_string(bs_end)
+                if s_time is None:
+                    s_time = bs_start
+                if e_time is None:
+                    e_time = bs_end
+
+        if s_time is None or e_time is None:
+            emp_num = getattr(employee, 'employee_number', str(employee.pk))
+            return (
+                Decimal('8.00'),
+                f"{emp_num}: shift has no times set; falling back to 8.00 hours/day for OT",
+            )
+
+        start_mins = s_time.hour * 60 + s_time.minute
+        end_mins = e_time.hour * 60 + e_time.minute
+        diff_mins = end_mins - start_mins
+        if diff_mins <= 0:
+            diff_mins += 24 * 60
+
+        shift_hours = (Decimal(str(diff_mins)) / Decimal('60')).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+        return shift_hours, None
+
     @classmethod
     @transaction.atomic
     def run_payroll_for_employee(
@@ -995,13 +1047,15 @@ class PayrollService:
         # Resolve OT policy callback if None and employee/snapshot has a configured policy
         effective_ot_multiplier = Decimal(str(ot_multiplier)) if ot_multiplier is not None else Decimal('1.50')
         if ot_policy_callback is None:
-            if ot_policy_name and ot_policy_name.strip() and ot_policy_name.lower() != 'none':
-                if ot_policy_name == 'fixed_300':
+            ot_policy_norm = (ot_policy_name or '').strip().lower()
+            if ot_policy_norm != 'no_ot':
+                if ot_policy_norm == 'fixed_300':
                     ot_policy_callback = lambda gross, hours: Decimal('300.00') * hours
                 else:
+                    shift_hours, _ = cls._resolve_shift_hours(employee)
                     ot_policy_callback = (
-                        lambda gross, hours, div=absence_divisor, mult=effective_ot_multiplier:
-                        (gross / (Decimal(str(div)) * Decimal('8.00'))) * mult * hours
+                        lambda gross, hours, div=absence_divisor, sh=shift_hours, mult=effective_ot_multiplier:
+                        (gross / (Decimal(str(div)) * sh)) * mult * hours
                     )
 
         period_len = (
@@ -1230,11 +1284,11 @@ class PayrollService:
         for lr in leave_qs:
             s_d = max(lr.start_date, p_start)
             e_d = min(lr.end_date, p_end)
-            day_weight = (
-                Decimal(str(lr.number_of_days))
-                if (lr.start_date == lr.end_date and lr.number_of_days is not None and Decimal('0.0') <= Decimal(str(lr.number_of_days)) < Decimal('1.0'))
-                else Decimal('1.0')
-            )
+            total_req_days = (lr.end_date - lr.start_date).days + 1
+            if lr.number_of_days is not None and total_req_days > 0:
+                day_weight = Decimal(str(lr.number_of_days)) / Decimal(str(total_req_days))
+            else:
+                day_weight = Decimal('1.0')
             ded_pct = lr.leave_type.deduction_percent or Decimal('0.00')
             curr_d = s_d
             while curr_d <= e_d:
@@ -1486,13 +1540,21 @@ class PayrollService:
                 ot_multiplier = policy.default_ot_multiplier if policy else Decimal('1.50')
 
             ot_policy_name = master_employee.overtime_policy
+            ot_policy_norm = (ot_policy_name or '').strip().lower()
             ot_policy_callback = None
-            if ot_policy_name and ot_policy_name.strip() and ot_policy_name.lower() != 'none':
-                if ot_policy_name == 'fixed_300':
+            if ot_policy_norm != 'no_ot':
+                if approved_ot_hours > 0 and ot_policy_norm in ('', 'none'):
+                    gap_warnings.append(
+                        f"{master_employee.employee_number}: approved OT ({approved_ot_hours}h) paid at {ot_multiplier}x because overtime_policy is '{ot_policy_name or 'blank'}'"
+                    )
+                if ot_policy_norm == 'fixed_300':
                     ot_policy_callback = lambda gross, hours: Decimal('300.00') * hours
                 else:
-                    def default_ot_callback(gross, hours, div=absence_divisor, mult=ot_multiplier):
-                        return (gross / (Decimal(str(div)) * Decimal('8.00'))) * mult * hours
+                    shift_hours, shift_warning = cls._resolve_shift_hours(master_employee)
+                    if approved_ot_hours > 0 and shift_warning:
+                        gap_warnings.append(shift_warning)
+                    def default_ot_callback(gross, hours, div=absence_divisor, sh=shift_hours, mult=ot_multiplier):
+                        return (gross / (Decimal(str(div)) * sh)) * mult * hours
                     ot_policy_callback = default_ot_callback
 
             try:

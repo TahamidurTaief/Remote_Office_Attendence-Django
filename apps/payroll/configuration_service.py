@@ -260,9 +260,9 @@ class PayrollConfigurationService:
         if overrides:
             effective_config.update(overrides)
 
-        # Get active employees for tenant
-        from apps.employees.models import Employee, EmployeeStatus
-        emp_qs = Employee.objects.filter(status=EmployeeStatus.ACTIVE)
+        # Get working employees for tenant
+        from apps.employees.models import Employee, WORKING_STATUSES
+        emp_qs = Employee.objects.filter(status__in=WORKING_STATUSES, is_suspended=False, is_trashed=False)
         if hasattr(Employee, 'tenant'):
             emp_qs = emp_qs.filter(tenant=tenant)
         elif tenant:
@@ -280,12 +280,32 @@ class PayrollConfigurationService:
         total_deductions = Decimal('0.00')
         total_ot = Decimal('0.00')
 
+        from datetime import timedelta
+        from collections import defaultdict
+        from django.utils import timezone
+        from apps.payroll.services import PayrollService
+        from apps.attendance.models import AttendancePolicy
+        from apps.branches.models import Holiday
+        from apps.attendance.reporting_service import OptimizedSchedule, is_employee_holiday_optimized
+
         divisor_mode = effective_config.get('working_day_basis', AbsenceDivisorMode.FIXED_30)
-        divisor = 30
-        if divisor_mode == AbsenceDivisorMode.CALENDAR_DAYS:
-            divisor = 31
-        elif divisor_mode == AbsenceDivisorMode.WORKING_DAYS:
-            divisor = 22
+        today = timezone.localdate()
+        p_start = today.replace(day=1)
+        p_end = (p_start.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+        period_dates = [p_start + timedelta(days=i) for i in range((p_end - p_start).days + 1)]
+
+        att_policies = list(AttendancePolicy.objects.all())
+        att_policies_by_branch = {p.branch_id: p for p in att_policies if p.branch_id is not None}
+        global_att_policy = next((p for p in att_policies if p.branch_id is None), None)
+
+        holidays = list(Holiday.objects.filter(date__gte=p_start, date__lte=p_end))
+        branch_holidays = defaultdict(set)
+        global_holidays = set()
+        for h in holidays:
+            if h.branch_id:
+                branch_holidays[h.branch_id].add(h.date)
+            else:
+                global_holidays.add(h.date)
 
         ot_multiplier = Decimal(str(effective_config.get('overtime_multiplier', '1.50')))
 
@@ -296,6 +316,24 @@ class PayrollConfigurationService:
 
             if not assignment:
                 continue
+
+            if divisor_mode == AbsenceDivisorMode.CALENDAR_DAYS:
+                divisor = len(period_dates)
+            elif divisor_mode == AbsenceDivisorMode.WORKING_DAYS:
+                profile = getattr(emp, 'legacy_profile', None)
+                if profile is not None:
+                    schedule = OptimizedSchedule(profile, att_policies_by_branch, global_att_policy)
+                    w_days = sum(
+                        1 for d in period_dates
+                        if not is_employee_holiday_optimized(profile, d, schedule, branch_holidays, global_holidays)
+                    )
+                    divisor = max(w_days, 1)
+                else:
+                    divisor = max(len(period_dates), 1)
+            else:
+                divisor = 30
+
+            shift_hours, _ = PayrollService._resolve_shift_hours(emp)
 
             structure_components = SalaryStructureComponent.objects.filter(
                 salary_structure=assignment.salary_structure
@@ -318,7 +356,7 @@ class PayrollConfigurationService:
                 structure_components_list=structure_list,
                 unpaid_absent_days=Decimal('1.00'),  # Sample 1 day absent
                 ot_hours=Decimal('4.00'),             # Sample 4 hrs OT
-                ot_policy_callback=lambda gross, hours, d=divisor, m=ot_multiplier: (gross / (Decimal(str(d)) * Decimal('8.00'))) * m * hours,
+                ot_policy_callback=lambda gross, hours, d=divisor, sh=shift_hours, m=ot_multiplier: (gross / (Decimal(str(d)) * sh)) * m * hours,
                 payment_mode=assignment.payment_mode,
                 bank_limit=assignment.bank_limit,
                 absence_divisor=divisor
