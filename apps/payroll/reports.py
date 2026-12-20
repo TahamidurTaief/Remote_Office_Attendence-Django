@@ -154,6 +154,14 @@ def generate_payslip_pdf(calculation):
     story.append(att_table)
     story.append(Spacer(1, 12))
 
+    # 3b. Salary Segments (only when snapshot has more than 1 segment)
+    if len(calculation.salary_segments) > 1 and calculation.salary_segments_display:
+        story.append(Paragraph(
+            f"<b>Salary Segments:</b> {calculation.salary_segments_display}",
+            cell_normal,
+        ))
+        story.append(Spacer(1, 8))
+
     # 4. Earnings vs Deductions Breakdown Table
     snapshot = calculation.structure_snapshot or {}
     components = snapshot.get('components', [])

@@ -910,12 +910,13 @@ class PayrollService:
             })
 
         # Resolve earlier carry-forward from latest APPROVED_LOCKED or DISBURSED run
-        # (never from DRAFT, and never applied twice across runs)
+        # (never from DRAFT, and only count a carry as consumed when the consuming run is APPROVED_LOCKED or DISBURSED)
         carry_forward_source = None
         if payroll_run.period_start:
             consumed_run_ids = set()
             other_calcs = EmployeePayrollCalculation.objects.filter(
                 employee=employee,
+                payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
             ).exclude(payroll_run=payroll_run).only('structure_snapshot')
             for oc in other_calcs:
                 cf_id = (oc.structure_snapshot or {}).get('carry_forward_from_run_id')
@@ -1610,7 +1611,10 @@ class PayrollService:
 
         emp_ids = {c.employee_id for c in carry_calcs}
         consumed_by_emp = {}
-        for c in EmployeePayrollCalculation.objects.filter(employee_id__in=emp_ids).only('employee_id', 'structure_snapshot'):
+        for c in EmployeePayrollCalculation.objects.filter(
+            employee_id__in=emp_ids,
+            payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
+        ).only('employee_id', 'structure_snapshot'):
             cf_id = (c.structure_snapshot or {}).get('carry_forward_from_run_id')
             if cf_id is not None:
                 consumed_by_emp.setdefault(c.employee_id, set()).add(cf_id)

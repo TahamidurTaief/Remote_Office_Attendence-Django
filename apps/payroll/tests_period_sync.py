@@ -2222,3 +2222,80 @@ class CarryForwardNextMonthTests(TestCase):
         self.assertContains(resp, "Pending Carry-Forward")
         self.assertContains(resp, "CF-4")
         self.assertContains(resp, "BDT 2000.00")
+
+    def test_carry_consumed_only_when_locked_or_disbursed_and_review_resync_not_doubled(self):
+        m, p = self._make_emp("CF-5", gross=Decimal("25000.00"))
+        self._attest_and_present(p, date(2026, 12, 1), date(2026, 12, 31))
+
+        run_nov = PayrollRun.objects.create(
+            name="Nov CF5", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        PayrollService.run_payroll_for_employee(run_nov, m, other_deduction=Decimal("27000.00"))
+        PayrollRun.objects.filter(pk=run_nov.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+
+        # Dec DRAFT takes the carry, but Nov carry is still pending until Dec is locked/disbursed
+        run_dec = PayrollRun.objects.create(
+            name="Dec Draft CF5", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.DRAFT
+        )
+        calcs_draft = PayrollService.sync_payroll_inputs(run_dec, user=self.admin)
+        c_draft = next(c for c in calcs_draft if c.employee_id == m.id)
+        self.assertEqual(c_draft.net_payable, Decimal("23000"))
+        self.assertEqual(c_draft.structure_snapshot["carry_forward_from_run_id"], run_nov.id)
+
+        pending_while_draft = PayrollService.get_pending_carry_forwards(run_dec)
+        self.assertTrue(any(item["employee"].id == m.id and item["from_run"].id == run_nov.id for item in pending_while_draft))
+
+        # Delete Dec draft -> Nov carry is still pending and can be taken by another run
+        run_dec.delete()
+        run_dec2 = PayrollRun.objects.create(
+            name="Dec Review CF5", period_start=date(2026, 12, 1), period_end=date(2026, 12, 31), status=PayrollRunStatus.REVIEW
+        )
+        pending_after_delete = PayrollService.get_pending_carry_forwards(run_dec2)
+        self.assertTrue(any(item["employee"].id == m.id and item["from_run"].id == run_nov.id for item in pending_after_delete))
+
+        # Dec in REVIEW re-synced twice -> deduction 2,000 once, never 4,000
+        calcs_rev1 = PayrollService.sync_payroll_inputs(run_dec2, user=self.admin)
+        c_rev1 = next(c for c in calcs_rev1 if c.employee_id == m.id)
+        self.assertEqual(c_rev1.net_payable, Decimal("23000"))
+
+        calcs_rev2 = PayrollService.sync_payroll_inputs(run_dec2, user=self.admin)
+        c_rev2 = next(c for c in calcs_rev2 if c.employee_id == m.id)
+        self.assertEqual(c_rev2.net_payable, Decimal("23000"))
+        self.assertEqual(c_rev2.total_deductions, Decimal("2000.00"))
+        self.assertEqual(c_rev2.structure_snapshot["carry_forward_from_run_id"], run_nov.id)
+
+        # Lock Dec -> Nov carry is no longer pending
+        PayrollRun.objects.filter(pk=run_dec2.pk).update(status=PayrollRunStatus.APPROVED_LOCKED)
+        pending_after_lock = PayrollService.get_pending_carry_forwards(run_dec2)
+        self.assertFalse(any(item["employee"].id == m.id and item["from_run"].id == run_nov.id for item in pending_after_lock))
+        print(f"\n[CARRY CONSUMED EXAMPLE] review_resync_net={c_rev2.net_payable}, pending_while_draft=True, pending_after_lock=False")
+
+    def test_pdf_shows_salary_segments_only_when_more_than_one_segment(self):
+        from io import BytesIO
+        from pypdf import PdfReader
+        from apps.payroll.reports import generate_payslip_pdf
+
+        m, _ = self._make_emp("CF-PDF-SEG", gross=Decimal("30000.00"))
+        run_nov = PayrollRun.objects.create(
+            name="Nov Seg PDF", period_start=date(2026, 11, 1), period_end=date(2026, 11, 30), status=PayrollRunStatus.DRAFT
+        )
+        calc = PayrollService.run_payroll_for_employee(run_nov, m)
+
+        # Single segment -> no segment line on the PDF
+        pdf_single = generate_payslip_pdf(calc)
+        text_single = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_single)).pages)
+        self.assertNotIn("Salary Segments:", text_single)
+
+        # Multi-segment (>1) -> shows "1–15 Nov @ 30,000 · 16–30 Nov @ 36,000"
+        snap = dict(calc.structure_snapshot or {})
+        snap["segments"] = [
+            {"from": "2026-11-01", "to": "2026-11-15", "days": 15, "gross": "30000.00", "structure": "Standard"},
+            {"from": "2026-11-16", "to": "2026-11-30", "days": 15, "gross": "36000.00", "structure": "Promo"},
+        ]
+        calc.structure_snapshot = snap
+        calc.save(update_fields=["structure_snapshot"])
+
+        pdf_multi = generate_payslip_pdf(calc)
+        text_multi = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_multi)).pages)
+        self.assertIn("Salary Segments: 1–15 Nov @ 30,000 · 16–30 Nov @ 36,000", text_multi)
+        print(f"\n[PDF SEGMENTS EXAMPLE] {calc.salary_segments_display}")
