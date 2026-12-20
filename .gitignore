@@ -24,7 +24,7 @@ staticfiles/
 
 
 # ── MEDIA / USER UPLOADS ──────────────────────────────────────────────────
-# media tracked per user instruction
+media/
 
 # ── ENVIRONMENT / SECRETS ────────────────────────────────────────────────────
 .env
@@ -78,7 +78,9 @@ backups/*.dump
 # User scratch/issues documentation
 issues.md
 
-# SQLite temporary runtime files
+# SQLite files
+*.sqlite
+*.sqlite3
 *.sqlite3-shm
 *.sqlite3-wal
 /db.sqlite3
