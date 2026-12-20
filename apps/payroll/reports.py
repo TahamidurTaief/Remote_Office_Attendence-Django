@@ -242,10 +242,27 @@ def generate_payslip_pdf(calculation):
             Paragraph(f"<b>BDT {calculation.net_payable:,.2f}</b>", ParagraphStyle('NetVal', fontName='Helvetica-Bold', fontSize=12, textColor=colors.HexColor('#0F172A'), alignment=2))
         ]
     ]
+    mfs_amt = getattr(calculation, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')
     if calculation.payment_mode == 'split':
+        if mfs_amt > Decimal('0.00') and calculation.cash_payable == Decimal('0.00'):
+            net_rows.append([
+                Paragraph("<b>Disbursement Breakdown:</b>", cell_bold),
+                Paragraph(f"Bank: BDT {calculation.bank_payable:,.2f} | MFS: BDT {mfs_amt:,.2f}", cell_right_bold)
+            ])
+        elif mfs_amt > Decimal('0.00'):
+            net_rows.append([
+                Paragraph("<b>Disbursement Breakdown:</b>", cell_bold),
+                Paragraph(f"Bank: BDT {calculation.bank_payable:,.2f} | MFS: BDT {mfs_amt:,.2f} | Cash: BDT {calculation.cash_payable:,.2f}", cell_right_bold)
+            ])
+        else:
+            net_rows.append([
+                Paragraph("<b>Disbursement Breakdown:</b>", cell_bold),
+                Paragraph(f"Bank: BDT {calculation.bank_payable:,.2f} | Cash: BDT {calculation.cash_payable:,.2f}", cell_right_bold)
+            ])
+    elif calculation.payment_mode == 'mfs' or (mfs_amt > Decimal('0.00') and calculation.bank_payable == Decimal('0.00') and calculation.cash_payable == Decimal('0.00')):
         net_rows.append([
-            Paragraph("<b>Disbursement Breakdown:</b>", cell_bold),
-            Paragraph(f"Bank: BDT {calculation.bank_payable:,.2f} | Cash: BDT {calculation.cash_payable:,.2f}", cell_right_bold)
+            Paragraph("<b>Disbursement:</b>", cell_bold),
+            Paragraph(f"100% MFS Transfer (BDT {mfs_amt:,.2f})", cell_right)
         ])
     elif calculation.payment_mode == 'bank':
         net_rows.append([
@@ -328,7 +345,7 @@ def export_payroll_register_excel(payroll_run, calculations):
         'Sl', 'Employee ID', 'Name', 'Department', 'Designation', 'Gross Salary',
         'Basic', 'Allowances', 'OT Hours', 'OT Amount', 'Adjustments (+)', 'Total Earnings',
         'PF Deduction', 'Absence Deduction', 'Adjustments (-)', 'Total Deductions',
-        'Net Payable', 'Payment Mode', 'Bank Payable', 'Cash Payable'
+        'Net Payable', 'Payment Mode', 'Bank Payable', 'MFS Payable', 'Cash Payable'
     ]
 
     for col_num, header in enumerate(headers, 1):
@@ -348,6 +365,7 @@ def export_payroll_register_excel(payroll_run, calculations):
     tot_absence = Decimal('0.00')
     tot_net = Decimal('0.00')
     tot_bank = Decimal('0.00')
+    tot_mfs = Decimal('0.00')
     tot_cash = Decimal('0.00')
 
     for idx, calc in enumerate(calculations, 1):
@@ -399,13 +417,14 @@ def export_payroll_register_excel(payroll_run, calculations):
         ws.cell(row=row_num, column=17, value=float(calc.net_payable))
         ws.cell(row=row_num, column=18, value=calc.get_payment_mode_display()).alignment = Alignment(horizontal='center')
         ws.cell(row=row_num, column=19, value=float(calc.bank_payable))
-        ws.cell(row=row_num, column=20, value=float(calc.cash_payable))
+        ws.cell(row=row_num, column=20, value=float(getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')))
+        ws.cell(row=row_num, column=21, value=float(calc.cash_payable))
 
-        for c_idx in range(1, 21):
+        for c_idx in range(1, 22):
             cell = ws.cell(row=row_num, column=c_idx)
             cell.font = regular_font
             cell.border = border
-            if c_idx in [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20]:
+            if c_idx in [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21]:
                 cell.number_format = '#,##0.00'
 
         tot_gross += calc.gross_salary
@@ -417,6 +436,7 @@ def export_payroll_register_excel(payroll_run, calculations):
         tot_absence += calc.absence_deduction
         tot_net += calc.net_payable
         tot_bank += calc.bank_payable
+        tot_mfs += (getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00'))
         tot_cash += calc.cash_payable
 
         row_num += 1
@@ -433,14 +453,15 @@ def export_payroll_register_excel(payroll_run, calculations):
     ws.cell(row=row_num, column=16, value=float(tot_deductions))
     ws.cell(row=row_num, column=17, value=float(tot_net))
     ws.cell(row=row_num, column=19, value=float(tot_bank))
-    ws.cell(row=row_num, column=20, value=float(tot_cash))
+    ws.cell(row=row_num, column=20, value=float(tot_mfs))
+    ws.cell(row=row_num, column=21, value=float(tot_cash))
 
-    for c_idx in range(1, 21):
+    for c_idx in range(1, 22):
         cell = ws.cell(row=row_num, column=c_idx)
         cell.font = total_font
         cell.fill = total_fill
         cell.border = border
-        if c_idx in [6, 9, 10, 12, 13, 14, 16, 17, 19, 20]:
+        if c_idx in [6, 9, 10, 12, 13, 14, 16, 17, 19, 20, 21]:
             cell.number_format = '#,##0.00'
 
     # Auto-adjust column widths
@@ -467,7 +488,7 @@ def export_payroll_register_csv(payroll_run, calculations):
         'Sl', 'Employee ID', 'Name', 'Department', 'Designation', 'Gross Salary',
         'Basic', 'Allowances', 'OT Hours', 'OT Amount', 'Adjustments (+)', 'Total Earnings',
         'PF Deduction', 'Absence Deduction', 'Adjustments (-)', 'Total Deductions',
-        'Net Payable', 'Payment Mode', 'Bank Payable', 'Cash Payable'
+        'Net Payable', 'Payment Mode', 'Bank Payable', 'MFS Payable', 'Cash Payable'
     ]
     writer.writerow(headers)
 
@@ -520,6 +541,7 @@ def export_payroll_register_csv(payroll_run, calculations):
             f"{calc.net_payable:.2f}",
             calc.get_payment_mode_display(),
             f"{calc.bank_payable:.2f}",
+            f"{(getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')):.2f}",
             f"{calc.cash_payable:.2f}"
         ])
 
@@ -582,11 +604,12 @@ def export_payroll_register_pdf(payroll_run, calculations):
         Paragraph("<b>Net Pay.</b>", cell_h),
         Paragraph("<b>Mode</b>", cell_h),
         Paragraph("<b>Bank Pay.</b>", cell_h),
+        Paragraph("<b>MFS Pay.</b>", cell_h),
         Paragraph("<b>Cash Pay.</b>", cell_h),
     ]
 
     table_data = [headers]
-    tot_gross = tot_earnings = tot_ded = tot_net = tot_bank = tot_cash = Decimal('0.00')
+    tot_gross = tot_earnings = tot_ded = tot_net = tot_bank = tot_mfs = tot_cash = Decimal('0.00')
 
     for idx, calc in enumerate(calculations, 1):
         emp = calc.employee
@@ -614,6 +637,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
         tot_ded += calc.total_deductions
         tot_net += calc.net_payable
         tot_bank += calc.bank_payable
+        tot_mfs += (getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00'))
         tot_cash += calc.cash_payable
 
         table_data.append([
@@ -632,6 +656,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
             Paragraph(f"{calc.net_payable:,.0f}", cell_rb),
             Paragraph(calc.payment_mode.upper()[:4], cell_n),
             Paragraph(f"{calc.bank_payable:,.0f}", cell_r),
+            Paragraph(f"{(getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')):,.0f}", cell_r),
             Paragraph(f"{calc.cash_payable:,.0f}", cell_r),
         ])
 
@@ -652,10 +677,11 @@ def export_payroll_register_pdf(payroll_run, calculations):
         Paragraph(f"{tot_net:,.0f}", cell_rb),
         Paragraph("", cell_n),
         Paragraph(f"{tot_bank:,.0f}", cell_rb),
+        Paragraph(f"{tot_mfs:,.0f}", cell_rb),
         Paragraph(f"{tot_cash:,.0f}", cell_rb),
     ])
 
-    col_widths = [18, 45, 95, 65, 48, 42, 42, 42, 52, 42, 42, 52, 55, 30, 52, 52]
+    col_widths = [18, 42, 88, 60, 44, 38, 38, 38, 48, 38, 38, 48, 50, 28, 46, 46, 46]
     reg_table = Table(table_data, colWidths=col_widths, repeatRows=1)
     reg_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),
@@ -708,31 +734,11 @@ def _resolve_bank_and_mfs_rows(calculations, include_full_numbers=False, user=No
         dest_type = dest.payment_type if dest else ''
         effective_type = snap_type or dest_type
 
-        # Detect missing destination (no snapshot bank/MFS info and no PayrollPaymentDestination)
-        has_snap_bank = bool(snap.get('bank_name') or snap.get('account_number_last4'))
-        has_snap_mfs = bool(snap.get('mfs_provider') or snap.get('wallet_number_last4'))
-        is_missing = (dest is None and not has_snap_bank and not has_snap_mfs) or (
-            effective_type == PaymentType.CASH and not has_snap_bank and not has_snap_mfs
-        )
+        bank_amt = calc.bank_payable or Decimal('0.00')
+        mfs_amt = getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')
 
-        if is_missing:
-            bank_rows.append({
-                'calc': calc,
-                'employee_number': emp.employee_number,
-                'employee_name': emp.get_full_name(),
-                'department': dept_name,
-                'bank_name': 'MISSING',
-                'branch_name': '',
-                'routing_number': '',
-                'account_holder': '',
-                'account_number': 'MISSING',
-                'amount': calc.bank_payable,
-                'is_missing': True,
-                'warning': '',
-            })
-            continue
-
-        if effective_type == PaymentType.MFS:
+        # MFS transfer row (for MFS or Split with MFS wallet)
+        if mfs_amt > Decimal('0.00'):
             provider = (
                 snap.get('mfs_provider_display')
                 or snap.get('mfs_provider')
@@ -762,9 +768,31 @@ def _resolve_bank_and_mfs_rows(calculations, include_full_numbers=False, user=No
                 'department': dept_name,
                 'provider': provider,
                 'wallet_number': wallet_display,
-                'amount': calc.bank_payable,
+                'amount': mfs_amt,
                 'is_missing': wallet_display == 'MISSING',
                 'warning': warning,
+            })
+
+        # Bank sheet must never include MFS amounts; only include rows with bank_payable > 0
+        if bank_amt <= Decimal('0.00'):
+            continue
+
+        # Detect missing bank destination
+        has_snap_bank = bool(snap.get('bank_name') or snap.get('account_number_last4'))
+        if (dest is None and not has_snap_bank) or (effective_type == PaymentType.CASH and not has_snap_bank):
+            bank_rows.append({
+                'calc': calc,
+                'employee_number': emp.employee_number,
+                'employee_name': emp.get_full_name(),
+                'department': dept_name,
+                'bank_name': 'MISSING',
+                'branch_name': '',
+                'routing_number': '',
+                'account_holder': '',
+                'account_number': 'MISSING',
+                'amount': bank_amt,
+                'is_missing': True,
+                'warning': '',
             })
             continue
 
@@ -803,7 +831,7 @@ def _resolve_bank_and_mfs_rows(calculations, include_full_numbers=False, user=No
             'routing_number': routing_number,
             'account_holder': account_holder,
             'account_number': account_display,
-            'amount': calc.bank_payable,
+            'amount': bank_amt,
             'is_missing': not bool(bank_name),
             'warning': warning,
         })

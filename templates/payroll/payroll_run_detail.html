@@ -234,7 +234,7 @@
             <c-card padding="sm">
                 <span class="text-xs font-medium" style="color:var(--text-muted)">Total Net Payable</span>
                 <div class="mt-1 text-xl font-bold text-emerald-600">BDT {{ totals.net|floatformat:0 }}</div>
-                <div class="text-[11px] text-gray-500">Bank: {{ totals.bank|floatformat:0 }} | Cash: {{ totals.cash|floatformat:0 }}</div>
+                <div class="text-[11px] text-gray-500">Bank: {{ totals.bank|floatformat:0 }} | MFS: {{ totals.mfs|default:0|floatformat:0 }} | Cash: {{ totals.cash|floatformat:0 }}</div>
             </c-card>
         </div>
 

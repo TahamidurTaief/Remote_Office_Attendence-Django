@@ -168,6 +168,7 @@ class PayrollRunListView(PayrollManagerMixin, ListView):
             agg_gross=Sum('calculations__gross_salary', filter=calc_filter) if calc_filter else Sum('calculations__gross_salary'),
             agg_net=Sum('calculations__net_payable', filter=calc_filter) if calc_filter else Sum('calculations__net_payable'),
             agg_bank=Sum('calculations__bank_payable', filter=calc_filter) if calc_filter else Sum('calculations__bank_payable'),
+            agg_mfs=Sum('calculations__mfs_payable', filter=calc_filter) if calc_filter else Sum('calculations__mfs_payable'),
             agg_cash=Sum('calculations__cash_payable', filter=calc_filter) if calc_filter else Sum('calculations__cash_payable'),
         ).order_by('-period_start')
 
@@ -286,6 +287,7 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
             total_deductions=Sum('total_deductions'),
             total_net=Sum('net_payable'),
             total_bank=Sum('bank_payable'),
+            total_mfs=Sum('mfs_payable'),
             total_cash=Sum('cash_payable'),
             total_ot_hours=Sum('ot_hours'),
             total_ot_amount=Sum('ot_amount'),
@@ -298,6 +300,7 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
             'deductions': totals['total_deductions'] or Decimal('0.00'),
             'net': totals['total_net'] or Decimal('0.00'),
             'bank': totals['total_bank'] or Decimal('0.00'),
+            'mfs': totals['total_mfs'] or Decimal('0.00'),
             'cash': totals['total_cash'] or Decimal('0.00'),
             'ot_hours': totals['total_ot_hours'] or Decimal('0.00'),
             'ot_amount': totals['total_ot_amount'] or Decimal('0.00'),
@@ -795,6 +798,7 @@ class PayrollRegisterView(PayrollManagerMixin, DetailView):
             tot_deductions=Sum('total_deductions'),
             tot_net=Sum('net_payable'),
             tot_bank=Sum('bank_payable'),
+            tot_mfs=Sum('mfs_payable'),
             tot_cash=Sum('cash_payable'),
             tot_ot_hours=Sum('ot_hours'),
             tot_ot_amt=Sum('ot_amount'),
@@ -853,7 +857,8 @@ class BankReportView(PayrollManagerMixin, DetailView):
         calcs = EmployeePayrollCalculation.objects.filter(
             payroll_run=run,
             employee__in=scoped_emps,
-            bank_payable__gt=Decimal('0.00')
+        ).filter(
+            Q(bank_payable__gt=Decimal('0.00')) | Q(mfs_payable__gt=Decimal('0.00'))
         ).select_related('employee', 'employee__department').order_by('employee__employee_number')
 
         from apps.payroll.reports import _resolve_bank_and_mfs_rows
@@ -882,7 +887,8 @@ class BankReportExportView(PayrollManagerMixin, View):
         calcs = EmployeePayrollCalculation.objects.filter(
             payroll_run=run,
             employee__in=scoped_emps,
-            bank_payable__gt=Decimal('0.00')
+        ).filter(
+            Q(bank_payable__gt=Decimal('0.00')) | Q(mfs_payable__gt=Decimal('0.00'))
         ).select_related('employee', 'employee__department').order_by('employee__employee_number')
 
         filename_base = f"Bank_Salary_Transfer_{run.period_start.strftime('%B_%Y')}"

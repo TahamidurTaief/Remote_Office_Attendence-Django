@@ -203,6 +203,7 @@ class EmployeePayrollCalculation(models.Model):
     net_payable = models.DecimalField(max_digits=12, decimal_places=2)
     carry_forward_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     bank_payable = models.DecimalField(max_digits=12, decimal_places=2)
+    mfs_payable = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     cash_payable = models.DecimalField(max_digits=12, decimal_places=2)
     
     # Structural Breakdown Snapshot

@@ -68,7 +68,9 @@
                     <div class="text-[11px]">
                         <span class="capitalize font-medium" style="color:var(--text)">{{ calc.payment_mode }}</span>
                         {% if calc.payment_mode == 'split' %}
-                            <div style="color:var(--text-muted)">B: {{ calc.bank_payable|floatformat:0 }} | C: {{ calc.cash_payable|floatformat:0 }}</div>
+                            <div style="color:var(--text-muted)">B: {{ calc.bank_payable|floatformat:0 }}{% if calc.mfs_payable > 0 %} | M: {{ calc.mfs_payable|floatformat:0 }}{% endif %}{% if calc.cash_payable > 0 or calc.mfs_payable == 0 %} | C: {{ calc.cash_payable|floatformat:0 }}{% endif %}</div>
+                        {% elif calc.payment_mode == 'mfs' %}
+                            <div style="color:var(--text-muted)">MFS: {{ calc.mfs_payable|floatformat:0 }}</div>
                         {% elif calc.payment_mode == 'bank' %}
                             <div style="color:var(--text-muted)">{{ calc.bank_payable|floatformat:0 }}</div>
                         {% else %}

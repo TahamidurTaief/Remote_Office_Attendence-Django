@@ -42,6 +42,7 @@ class PayrollCalculationEngine:
         proration_factor: Decimal = Decimal('1'),
         rounding_rule: str = RoundingRule.NEAREST_INTEGER,
         negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
+        has_mfs_wallet: bool = False,
     ) -> dict:
         """
         Calculates all payroll values deterministically.
@@ -166,6 +167,7 @@ class PayrollCalculationEngine:
             absence_divisor=absence_divisor,
             rounding_rule=rounding_rule,
             negative_net_pay_policy=negative_net_pay_policy,
+            has_mfs_wallet=has_mfs_wallet,
         )
 
     @staticmethod
@@ -183,6 +185,7 @@ class PayrollCalculationEngine:
         absence_divisor: int,
         rounding_rule: str,
         negative_net_pay_policy: str,
+        has_mfs_wallet: bool = False,
     ) -> dict:
         # 2. Absence Deduction: Gross / Divisor * unpaid_absent_days
         absence_divisor_val = max(int(absence_divisor or 30), 1)
@@ -219,23 +222,28 @@ class PayrollCalculationEngine:
             carry_forward_amount = abs(net_payable)
             net_payable = Decimal('0.00')
 
-        # 5. Disbursement payment mode split
+        # 5. Disbursement payment mode split (bank / mfs / cash)
         bank_payable = Decimal('0.00')
+        mfs_payable = Decimal('0.00')
         cash_payable = Decimal('0.00')
 
-        if payment_mode == PaymentMode.BANK:
+        if net_payable <= Decimal('0.00'):
+            pass
+        elif payment_mode == 'mfs':
+            mfs_payable = net_payable
+        elif payment_mode == PaymentMode.BANK:
             bank_payable = net_payable
-            cash_payable = Decimal('0.00')
         elif payment_mode == PaymentMode.CASH:
-            bank_payable = Decimal('0.00')
             cash_payable = net_payable
         elif payment_mode == PaymentMode.SPLIT:
-            if net_payable > Decimal('0.00'):
-                bank_payable = min(net_payable, bank_limit)
-                cash_payable = net_payable - bank_payable
+            bank_payable = min(net_payable, bank_limit)
+            remainder = net_payable - bank_payable
+            if has_mfs_wallet:
+                mfs_payable = remainder
             else:
-                bank_payable = Decimal('0.00')
-                cash_payable = net_payable
+                cash_payable = remainder
+        else:
+            cash_payable = net_payable
 
         return {
             'gross_salary': gross_salary,
@@ -251,6 +259,7 @@ class PayrollCalculationEngine:
             'net_payable': net_payable,
             'carry_forward_amount': carry_forward_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'bank_payable': bank_payable,
+            'mfs_payable': mfs_payable,
             'cash_payable': cash_payable,
             'components': components_breakdown
         }
@@ -269,6 +278,7 @@ class PayrollCalculationEngine:
         manual_adjustments: list = None,
         rounding_rule: str = RoundingRule.NEAREST_INTEGER,
         negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
+        has_mfs_wallet: bool = False,
     ) -> dict:
         """
         Calculates payroll across multiple salary assignment segments in a single period.
@@ -356,6 +366,7 @@ class PayrollCalculationEngine:
             absence_divisor=absence_divisor,
             rounding_rule=rounding_rule,
             negative_net_pay_policy=negative_net_pay_policy,
+            has_mfs_wallet=has_mfs_wallet,
         )
 
 class PayrollService:
@@ -810,6 +821,13 @@ class PayrollService:
             ot_policy_name = snapshot_basis['ot_policy_name']
             dest_snapshot = snapshot_basis['payment_snapshot']
             segments_snapshot = snapshot_basis.get('segments') or []
+            if isinstance(dest_snapshot, dict) and dest_snapshot.get('payment_type'):
+                payment_mode = dest_snapshot['payment_type']
+            has_mfs_wallet = bool(
+                isinstance(dest_snapshot, dict)
+                and (dest_snapshot.get('mfs_provider') or dest_snapshot.get('wallet_number_last4'))
+            )
+            payment_mode_warning = None
         else:
             # Find all salary assignments overlapping [period_start, period_end]
             assignments = cls.get_overlapping_assignments(employee, payroll_run.period_start, payroll_run.period_end)
@@ -871,12 +889,35 @@ class PayrollService:
             last_assign = segment_inputs[-1]['assignment']
             structure_list = segment_inputs[-1]['components']
             gross_salary = last_assign.gross_salary
-            payment_mode = last_assign.payment_mode
             bank_limit = last_assign.bank_limit
             ot_policy_name = employee.overtime_policy
 
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
+            dest = PayrollPaymentDestinationService.get_destination(employee)
             dest_snapshot = PayrollPaymentDestinationService.snapshot_destination_for_calculation(employee)
+
+            # Primary source: PayrollPaymentDestination.payment_type;
+            # fallback to EmployeeSalaryAssignment.payment_mode only when no destination exists.
+            payment_mode_warning = None
+            if dest and dest.payment_type:
+                payment_mode = dest.payment_type
+                has_mfs_wallet = bool(
+                    dest.mfs_provider
+                    or dest_snapshot.get('mfs_provider')
+                    or dest_snapshot.get('wallet_number_last4')
+                )
+            elif last_assign.payment_mode:
+                payment_mode = last_assign.payment_mode
+                has_mfs_wallet = bool(
+                    dest_snapshot.get('mfs_provider')
+                    or dest_snapshot.get('wallet_number_last4')
+                )
+            else:
+                payment_mode = PaymentMode.CASH
+                has_mfs_wallet = False
+                payment_mode_warning = (
+                    f"{employee.employee_number}: no payment destination or assignment payment mode; defaulted to cash"
+                )
 
         run_policies = cls.resolve_run_policies(payroll_run)
         effective_proration_method = proration_method or run_policies['proration_method']
@@ -1000,6 +1041,7 @@ class PayrollService:
                 manual_adjustments=manual_adjustments,
                 rounding_rule=effective_rounding_rule,
                 negative_net_pay_policy=effective_negative_policy,
+                has_mfs_wallet=has_mfs_wallet,
             )
         else:
             calc_result = PayrollCalculationEngine.calculate_employee_payroll(
@@ -1016,6 +1058,7 @@ class PayrollService:
                 proration_factor=effective_proration_factor,
                 rounding_rule=effective_rounding_rule,
                 negative_net_pay_policy=effective_negative_policy,
+                has_mfs_wallet=has_mfs_wallet,
             )
 
         # Serialize the Decimal values to string to ensure JSON serialization succeeds.
@@ -1044,6 +1087,8 @@ class PayrollService:
         serialized_snapshot['leave_covered_absent_days'] = str(leave_covered_dec)
         serialized_snapshot['total_absent_days'] = str(total_absent_dec)
         serialized_snapshot['segments'] = segments_snapshot
+        if payment_mode_warning:
+            serialized_snapshot['payment_mode_warning'] = payment_mode_warning
         if carry_forward_source is not None:
             serialized_snapshot['carry_forward_from_run_id'] = carry_forward_source['run_id']
             serialized_snapshot['carry_forward_from_month'] = carry_forward_source['month']
@@ -1081,6 +1126,7 @@ class PayrollService:
                 'net_payable': calc_result['net_payable'],
                 'carry_forward_amount': calc_result['carry_forward_amount'],
                 'bank_payable': calc_result['bank_payable'],
+                'mfs_payable': calc_result['mfs_payable'],
                 'cash_payable': calc_result['cash_payable'],
                 'structure_snapshot': serialized_snapshot,
                 'payment_snapshot': dest_snapshot,
@@ -1506,6 +1552,9 @@ class PayrollService:
                     gap_warnings.append(
                         f"{master_employee.employee_number}: salary assignment gap {gap_start.strftime('%d %b')}–{gap_end.strftime('%d %b')} ({gap_days} day(s) unpaid)"
                     )
+            pm_warning = (calc.structure_snapshot or {}).get('payment_mode_warning')
+            if pm_warning:
+                gap_warnings.append(pm_warning)
             calculations.append(calc)
 
         # Remove stale calculations for employees no longer eligible/calculated (DRAFT/REVIEW only)

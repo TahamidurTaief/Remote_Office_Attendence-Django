@@ -2506,3 +2506,168 @@ class NoLoginEmployeePayrollTests(TestCase):
         resp_after = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
         self.assertEqual(resp_after.status_code, 200)
         self.assertNotContains(resp_after, "These employees have a salary assignment but no attendance profile")
+
+
+class PaymentDestinationSplitTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.branch = Branch.objects.create(name="HQ-MFS", latitude=23.8103, longitude=90.4125)
+        cls.dept = Department.objects.create(name="Engineering", is_global=True)
+        cls.desig = Designation.objects.create(name="Engineer", is_active=True)
+        cls.admin = User.objects.create_superuser(email="admin_mfs@example.com", password="pass")
+        cls.struct = SalaryStructure.objects.create(name="MfsStruct")
+        comp = SalaryComponent.objects.create(code="BASIC_MFS", name="Basic", type=SalaryComponentType.EARNING)
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct,
+            salary_component=comp,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+
+    def _make_emp_with_profile(self, code, first, last, gross, payment_mode=PaymentMode.BANK, bank_limit=Decimal("0.00")):
+        emp = Employee.objects.create(
+            employee_number=code,
+            first_name=first,
+            last_name=last,
+            phone="",
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            joined_date=date(2026, 11, 1),
+            status=EmployeeStatus.ACTIVE,
+            weekly_holiday_policy="",
+        )
+        from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+        prof, _ = ensure_legacy_profile_for_employee(emp)
+        EmployeeSalaryAssignment.objects.create(
+            employee=emp,
+            salary_structure=self.struct,
+            gross_salary=gross,
+            payment_mode=payment_mode,
+            bank_limit=bank_limit,
+            effective_from=date(2026, 11, 1),
+        )
+        curr = date(2026, 11, 1)
+        while curr <= date(2026, 11, 30):
+            AttendanceCoverageRecord.objects.update_or_create(
+                employee=prof,
+                date=curr,
+                defaults={"coverage_state": "complete", "attestation_source": "test"},
+            )
+            if curr.weekday() != 4:
+                ci = timezone.make_aware(datetime.combine(curr, datetime.strptime("09:00", "%H:%M").time()))
+                Attendance.objects.create(
+                    employee=prof,
+                    date=curr,
+                    attendance_type="check_in",
+                    type="office",
+                    status="on_time",
+                    check_in_time=ci,
+                    check_out_time=ci + timedelta(hours=8),
+                    total_hours=8.0,
+                )
+            curr += timedelta(days=1)
+        return emp
+
+    def test_mfs_and_split_destinations_zero_out_and_fallback_warning(self):
+        from apps.payroll.models import PayrollPaymentDestination, PaymentType, MFSProvider
+        from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
+        from apps.payroll.reports import _resolve_bank_and_mfs_rows, export_payroll_register_csv, generate_payslip_pdf
+        from django.urls import reverse
+        from io import BytesIO
+        from pypdf import PdfReader
+
+        # 1. Sumi: bKash destination, net 18,000 -> mfs 18,000, bank 0, cash 0
+        sumi = self._make_emp_with_profile("MFS-SUMI", "Sumi", "Akter", Decimal("18000.00"), payment_mode=PaymentMode.BANK)
+        PayrollPaymentDestinationService.save_destination(
+            employee=sumi,
+            payment_type=PaymentType.MFS,
+            data={"mfs_provider": MFSProvider.BKASH, "wallet_number": "01711223344"},
+            actor=self.admin,
+        )
+
+        # 2. Rahim: split, bank_limit 20,000, net 25,000, has bKash -> bank 20,000, MFS 5,000
+        rahim = self._make_emp_with_profile("MFS-RAHIM", "Rahim", "Uddin", Decimal("25000.00"), payment_mode=PaymentMode.CASH, bank_limit=Decimal("20000.00"))
+        PayrollPaymentDestinationService.save_destination(
+            employee=rahim,
+            payment_type=PaymentType.SPLIT,
+            data={
+                "bank_name": "DBBL",
+                "branch_name": "Gulshan",
+                "account_holder_name": "Rahim Uddin",
+                "account_number": "12345678901",
+                "mfs_provider": MFSProvider.BKASH,
+                "wallet_number": "01811223344",
+            },
+            actor=self.admin,
+        )
+
+        # 3. No destination and no assignment payment_mode -> cash + warning in sync_summary
+        no_mode = self._make_emp_with_profile("MFS-NOMODE", "NoMode", "Staff", Decimal("10000.00"), payment_mode="")
+
+        run = PayrollRun.objects.create(
+            name="Nov MFS Run",
+            period_start=date(2026, 11, 1),
+            period_end=date(2026, 11, 30),
+            status=PayrollRunStatus.DRAFT,
+        )
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        c_sumi = next(c for c in calcs if c.employee_id == sumi.id)
+        c_rahim = next(c for c in calcs if c.employee_id == rahim.id)
+        c_nomode = next(c for c in calcs if c.employee_id == no_mode.id)
+
+        self.assertEqual(c_sumi.mfs_payable, Decimal("18000.00"))
+        self.assertEqual(c_sumi.bank_payable, Decimal("0.00"))
+        self.assertEqual(c_sumi.cash_payable, Decimal("0.00"))
+        self.assertEqual(c_sumi.bank_payable + c_sumi.mfs_payable + c_sumi.cash_payable, c_sumi.net_payable)
+
+        self.assertEqual(c_rahim.bank_payable, Decimal("20000.00"))
+        self.assertEqual(c_rahim.mfs_payable, Decimal("5000.00"))
+        self.assertEqual(c_rahim.cash_payable, Decimal("0.00"))
+        self.assertEqual(c_rahim.bank_payable + c_rahim.mfs_payable + c_rahim.cash_payable, c_rahim.net_payable)
+
+        self.assertEqual(c_nomode.cash_payable, Decimal("10000.00"))
+        self.assertEqual(c_nomode.bank_payable, Decimal("0.00"))
+        self.assertEqual(c_nomode.mfs_payable, Decimal("0.00"))
+        run.refresh_from_db()
+        self.assertTrue(any("MFS-NOMODE" in w for w in run.sync_summary.get("warnings", [])))
+
+        # 4. Net 0 after zero_out -> all three payables 0
+        c_zero = PayrollService.run_payroll_for_employee(run, sumi, other_deduction=Decimal("20000.00"))
+        self.assertEqual(c_zero.net_payable, Decimal("0.00"))
+        self.assertEqual(c_zero.bank_payable, Decimal("0.00"))
+        self.assertEqual(c_zero.mfs_payable, Decimal("0.00"))
+        self.assertEqual(c_zero.cash_payable, Decimal("0.00"))
+
+        # Re-sync to restore Sumi's 18,000 for report checks
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        c_sumi = next(c for c in calcs if c.employee_id == sumi.id)
+        c_rahim = next(c for c in calcs if c.employee_id == rahim.id)
+
+        # 5. Bank sheet excludes MFS amounts; MFS sheet has Sumi (18k) and Rahim (5k)
+        bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calcs)
+        self.assertEqual([r["employee_number"] for r in bank_rows], ["MFS-RAHIM"])
+        self.assertEqual(bank_rows[0]["amount"], Decimal("20000.00"))
+        mfs_map = {r["employee_number"]: r["amount"] for r in mfs_rows}
+        self.assertEqual(mfs_map, {"MFS-SUMI": Decimal("18000.00"), "MFS-RAHIM": Decimal("5000.00")})
+
+        # 6. Register CSV, PDF payslip, and web views show MFS
+        csv_text = export_payroll_register_csv(run, calcs).decode("utf-8")
+        self.assertIn("MFS Payable", csv_text)
+        self.assertIn("18000.00", csv_text)
+
+        pdf_bytes = generate_payslip_pdf(c_rahim)
+        pdf_text = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_bytes)).pages)
+        self.assertIn("MFS: BDT 5,000.00", pdf_text)
+
+        self.client.force_login(self.admin)
+        resp_detail = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
+        self.assertContains(resp_detail, "MFS: 23000")
+        resp_reg = self.client.get(reverse("payroll:payroll_register", kwargs={"pk": run.pk}))
+        self.assertContains(resp_reg, "MFS Pay")
+        self.assertContains(resp_reg, "18000.00")
+
+        print(
+            f"\n[MFS PAYABLE EXAMPLE] Sumi(bKash): bank={c_sumi.bank_payable}, mfs={c_sumi.mfs_payable}, cash={c_sumi.cash_payable} | "
+            f"Rahim(Split): bank={c_rahim.bank_payable}, mfs={c_rahim.mfs_payable}, cash={c_rahim.cash_payable}"
+        )

@@ -42,6 +42,7 @@
                     <th class="text-right">Net Pay</th>
                     <th>Mode</th>
                     <th class="text-right">Bank Pay</th>
+                    <th class="text-right">MFS Pay</th>
                     <th class="text-right">Cash Pay</th>
                 </c-slot>
                 <c-slot name="body">
@@ -63,11 +64,12 @@
                         <td class="text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">{{ calc.net_payable|floatformat:2 }}</td>
                         <td class="capitalize">{{ calc.payment_mode }}</td>
                         <td class="text-right font-mono">{{ calc.bank_payable|floatformat:2 }}</td>
+                        <td class="text-right font-mono">{{ calc.mfs_payable|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono">{{ calc.cash_payable|floatformat:2 }}</td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="13" class="py-12 text-center">
+                        <td colspan="14" class="py-12 text-center">
                             <c-empty-state icon="table" title="No Data in Register" description="No calculated records exist in this payroll run yet."></c-empty-state>
                         </td>
                     </tr>
@@ -83,6 +85,7 @@
                         <td class="text-right font-mono text-emerald-700 dark:text-emerald-300">{{ totals.tot_net|default:0|floatformat:2 }}</td>
                         <td></td>
                         <td class="text-right font-mono">{{ totals.tot_bank|default:0|floatformat:2 }}</td>
+                        <td class="text-right font-mono">{{ totals.tot_mfs|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono">{{ totals.tot_cash|default:0|floatformat:2 }}</td>
                     </tr>
                     {% endif %}
