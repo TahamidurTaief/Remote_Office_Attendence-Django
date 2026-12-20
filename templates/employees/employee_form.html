@@ -124,7 +124,7 @@
                             {{ form.tracking_interval }}
                         </c-select>
                         <p class="ft-help-text mt-1">
-                            How often to sync GPS location while checked in. Set to <strong>Disabled</strong> if not needed.
+                            How often to sync GPS location while checked in. Choose <strong>Use branch default</strong> to inherit the branch schedule, or <strong>Disabled</strong> to turn off.
                         </p>
                         {% if form.tracking_interval.errors %}<p class="ft-error-text">{{ form.tracking_interval.errors.0 }}</p>{% endif %}
                     </div>

@@ -124,9 +124,43 @@ class EffectiveTrackingIntervalTests(TestCase):
         )
         self.assertEqual(get_effective_tracking_interval(emp), 0)
 
-    def test_choice_zero_label_is_use_branch_default(self):
-        """EmployeeProfile choice 0 label is 'Use branch default'."""
-        self.assertEqual(dict(EmployeeProfile.TRACKING_INTERVAL_CHOICES)[0], "Use branch default")
+    def test_choice_zero_and_negative_one_labels_and_forms(self):
+        """EmployeeProfile choices include (-1, 'Disabled') and (0, 'Use branch default') in forms."""
+        from apps.employees.forms import EmployeeCreateForm, EmployeeEditForm
+
+        choices = dict(EmployeeProfile.TRACKING_INTERVAL_CHOICES)
+        self.assertEqual(choices[-1], "Disabled")
+        self.assertEqual(choices[0], "Use branch default")
+
+        for form_cls in (EmployeeCreateForm, EmployeeEditForm):
+            form = form_cls()
+            field_choices = dict(form.fields["tracking_interval"].choices)
+            self.assertEqual(field_choices[-1], "Disabled")
+            self.assertEqual(field_choices[0], "Use branch default")
+
+    def test_employee_negative_one_disables_branch_tracking(self):
+        """Employee -1 + branch 10 resolves to 0."""
+        user = User.objects.create_user(
+            email="trk_neg1_10@example.com",
+            password="password123",
+            role="staff",
+        )
+        emp = EmployeeProfile.objects.create(
+            user=user,
+            employee_id="EMP-TRK-05",
+            full_name="Emp Disabled Branch Ten",
+            phone="01722222205",
+            branch=self.branch_with_schedule,
+            tracking_interval=-1,
+            is_active=True,
+            joined_date=date(2025, 1, 1),
+        )
+        self.assertEqual(get_effective_tracking_interval(emp), 0)
+
+        self.client.force_login(user)
+        cfg = self.client.get(reverse("attendance:tracking_config")).json()
+        self.assertEqual(cfg["interval_minutes"], 0)
+        self.assertFalse(cfg["is_enabled"])
 
     def test_views_use_effective_tracking_interval(self):
         """staff:attendance_card, attendance:status, and attendance:tracking_config all use branch fallback."""

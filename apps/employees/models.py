@@ -23,6 +23,7 @@ class EmployeeProfile(models.Model):
     objects = EmployeeProfileManager()
 
     TRACKING_INTERVAL_CHOICES = (
+        (-1, 'Disabled'),
         (0,  'Use branch default'),
         (5,  'Every 5 minutes'),
         (10, 'Every 10 minutes'),
@@ -62,11 +63,11 @@ class EmployeeProfile(models.Model):
     is_active = models.BooleanField(default=True, db_index=True)
     joined_date = models.DateField()
     # Admin sets how often (in minutes) to auto-sync this employee's location.
-    # 0 = disabled.
+    # -1 = disabled, 0 = use branch default, >0 = minutes.
     tracking_interval = models.IntegerField(
         choices=TRACKING_INTERVAL_CHOICES,
         default=0,
-        help_text='How often (minutes) to auto-sync location when employee is checked in. 0 = disabled.'
+        help_text='-1 = disabled, 0 = use branch default, >0 = minutes'
     )
     overtime_enabled = models.BooleanField(
         default=False,

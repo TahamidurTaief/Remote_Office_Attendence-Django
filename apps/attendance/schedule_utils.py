@@ -316,12 +316,14 @@ def get_branch_schedule(employee):
 def get_effective_tracking_interval(employee):
     """Return effective auto-tracking interval in minutes (0 = disabled).
 
-    Positive employee.tracking_interval overrides the branch schedule;
-    0 falls back to branch.schedule.tracking_interval_minutes.
+    -1 disables tracking for the employee; positive values override the
+    branch schedule; 0 falls back to branch.schedule.tracking_interval_minutes.
     """
     if not employee:
         return 0
     emp_interval = getattr(employee, 'tracking_interval', 0) or 0
+    if emp_interval < 0:
+        return 0
     if emp_interval > 0:
         return int(emp_interval)
     branch = _get_canonical_branch(employee)
