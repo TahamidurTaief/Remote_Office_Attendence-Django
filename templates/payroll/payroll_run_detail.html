@@ -132,6 +132,15 @@
         </c-alert>
         {% endif %}
 
+        <!-- Payment Destination / Assignment Mismatch Alert -->
+        {% if destination_mismatches %}
+        <c-alert variant="warning" title="Payment destination differs from salary assignment (run audit_payment_destinations)">
+            <p class="text-[11px]">
+                {% for m in destination_mismatches %}{{ m.employee_name }} ({{ m.employee_number }}: assignment {{ m.assignment_mode }}, destination {{ m.destination_type }}){% if not forloop.last %}; {% endif %}{% endfor %}
+            </p>
+        </c-alert>
+        {% endif %}
+
         <!-- Skipped Employees Alert & Table -->
         {% if skipped_employees %}
         <c-alert variant="warning" title="{{ totals.count }} synced, {{ skipped_employees|length }} skipped">

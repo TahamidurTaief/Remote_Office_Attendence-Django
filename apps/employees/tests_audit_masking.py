@@ -81,8 +81,8 @@ class EmployeeAuditMaskingTests(TestCase):
 
         bank_hist = EmploymentHistory.objects.filter(employee=emp, field_changed="bank_account").order_by("-id").first()
         self.assertIsNotNone(bank_hist)
-        self.assertEqual(bank_hist.old_value, "********9012")
-        self.assertEqual(bank_hist.new_value, "********1098")
+        self.assertEqual(bank_hist.old_value, "••••9012")
+        self.assertEqual(bank_hist.new_value, "••••1098")
         self.assertNotIn("123456789012", bank_hist.old_value)
         self.assertNotIn("987654321098", bank_hist.new_value)
 

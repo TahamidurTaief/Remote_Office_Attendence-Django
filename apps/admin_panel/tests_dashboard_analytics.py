@@ -510,8 +510,8 @@ class FinanceAnalyticsPermissionTests(TestCase):
         )
         run_paid = PayrollRun.objects.create(
             name="Paid Run",
-            period_start=today - timedelta(days=5),
-            period_end=today,
+            period_start=today - timedelta(days=12),
+            period_end=today - timedelta(days=7),
             status=PayrollRunStatus.DISBURSED,
         )
         for run, emp_m, amt in [
@@ -888,10 +888,14 @@ class FinancePayrollLiabilityClassificationTests(TestCase):
         from apps.payroll.models import EmployeePayrollCalculation, PaymentMode, PayrollRun
 
         today = timezone.localdate()
+        idx = getattr(self, "_run_offset_idx", 0)
+        self._run_offset_idx = idx + 1
+        p_end = today - timedelta(days=idx * 6)
+        p_start = p_end - timedelta(days=5)
         run = PayrollRun.objects.create(
             name=name,
-            period_start=today - timedelta(days=5),
-            period_end=today,
+            period_start=p_start,
+            period_end=p_end,
             status=status,
         )
         EmployeePayrollCalculation.objects.create(

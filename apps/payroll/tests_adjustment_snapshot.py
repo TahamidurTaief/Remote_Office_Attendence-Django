@@ -112,6 +112,17 @@ class PayrollAdjustmentSnapshotPreservationTests(TestCase):
             payment_mode=PaymentMode.SPLIT,
             bank_limit=Decimal("20000.00"),
         )
+        from apps.payroll.models import PayrollPaymentDestination, PaymentType
+        from apps.tenants.context import get_default_tenant
+        dest = PayrollPaymentDestination.objects.create(
+            employee=emp,
+            tenant=get_default_tenant(),
+            payment_type=PaymentType.SPLIT,
+            bank_name="Original Bank",
+            account_holder_name="Nadia Rahman",
+        )
+        dest.set_account_number("111122223333")
+        dest.save()
         run = PayrollRun.objects.create(
             name="October 2025",
             period_start=date(2025, 10, 1),
@@ -185,6 +196,23 @@ class PayrollAdjustmentSnapshotPreservationTests(TestCase):
         }
         self.assertEqual(struct_comps["BASIC"], Decimal("18000.0000"))
         self.assertEqual(struct_comps["HRA"], Decimal("12000.0000"))
+
+        # Destination takes precedence over assignment mode when they differ
+        from apps.payroll.models import PayrollPaymentDestination, PaymentType
+        PayrollPaymentDestination.objects.filter(employee=emp).update(payment_type=PaymentType.BANK)
+        run_nov = PayrollRun.objects.create(
+            name="November 2025",
+            period_start=date(2025, 11, 1),
+            period_end=date(2025, 11, 30),
+            status=PayrollRunStatus.DRAFT,
+        )
+        assignment.payment_mode = PaymentMode.SPLIT
+        assignment.bank_limit = Decimal("20000.00")
+        assignment.save()
+        calc_nov = PayrollService.run_payroll_for_employee(payroll_run=run_nov, employee=emp)
+        self.assertEqual(calc_nov.payment_mode, PaymentType.BANK)
+        self.assertEqual(calc_nov.bank_payable, calc_nov.net_payable)
+        self.assertEqual(calc_nov.cash_payable, Decimal("0.00"))
 
     def test_2_repeated_recalculation_applies_adjustments_exactly_once_with_bounded_queries(self):
         emp, _structure, _sc_b, _sc_h, _assignment, run, calc = self._setup_employee_and_october_run()

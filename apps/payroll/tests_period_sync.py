@@ -2671,3 +2671,58 @@ class PaymentDestinationSplitTests(TestCase):
             f"\n[MFS PAYABLE EXAMPLE] Sumi(bKash): bank={c_sumi.bank_payable}, mfs={c_sumi.mfs_payable}, cash={c_sumi.cash_payable} | "
             f"Rahim(Split): bank={c_rahim.bank_payable}, mfs={c_rahim.mfs_payable}, cash={c_rahim.cash_payable}"
         )
+
+    def test_audit_payment_destinations_command_and_run_detail_alert(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from django.urls import reverse
+        from apps.payroll.models import PaymentType
+        from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
+
+        # Sumi: assignment cash, destination bank -> mismatch
+        sumi = self._make_emp_with_profile("AUD-SUMI", "Sumi", "Audit", Decimal("18000.00"), payment_mode=PaymentMode.CASH)
+        PayrollPaymentDestinationService.save_destination(
+            employee=sumi,
+            payment_type=PaymentType.BANK,
+            data={"bank_name": "DBBL", "account_holder_name": "Sumi Audit", "account_number": "1234567890"},
+            actor=self.admin,
+        )
+
+        # Rahim: both split -> not listed
+        rahim = self._make_emp_with_profile("AUD-RAHIM", "Rahim", "Audit", Decimal("25000.00"), payment_mode=PaymentMode.SPLIT, bank_limit=Decimal("20000.00"))
+        PayrollPaymentDestinationService.save_destination(
+            employee=rahim,
+            payment_type=PaymentType.SPLIT,
+            data={"bank_name": "DBBL", "account_holder_name": "Rahim Audit", "account_number": "1234567891"},
+            actor=self.admin,
+        )
+
+        # No destination -> not a mismatch
+        self._make_emp_with_profile("AUD-NODEST", "NoDest", "Audit", Decimal("15000.00"), payment_mode=PaymentMode.CASH)
+
+        out = StringIO()
+        call_command("audit_payment_destinations", stdout=out)
+        output_text = out.getvalue()
+        self.assertIn("AUD-SUMI", output_text)
+        self.assertIn("assignment=cash", output_text)
+        self.assertIn("destination=bank", output_text)
+        self.assertNotIn("AUD-RAHIM", output_text)
+        self.assertNotIn("AUD-NODEST", output_text)
+        print(f"\n[AUDIT PAYMENT DESTINATIONS OUTPUT]\n{output_text.strip()}")
+
+        run = PayrollRun.objects.create(
+            name="Nov Audit Alert",
+            period_start=date(2026, 11, 1),
+            period_end=date(2026, 11, 30),
+            status=PayrollRunStatus.DRAFT,
+        )
+        self.client.force_login(self.admin)
+        resp_mismatch = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
+        self.assertContains(resp_mismatch, "audit_payment_destinations")
+        self.assertContains(resp_mismatch, "AUD-SUMI")
+        self.assertNotContains(resp_mismatch, "AUD-RAHIM")
+
+        # Fix Sumi's assignment to bank -> 0 mismatches -> no alert
+        sumi.salary_assignments.update(payment_mode=PaymentMode.BANK)
+        resp_clean = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
+        self.assertNotContains(resp_clean, "audit_payment_destinations")

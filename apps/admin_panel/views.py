@@ -2939,6 +2939,10 @@ def _bounded_heavy_export():
 
 @admin_required
 def export_monthly_xlsx(request):
+    if not request.user.is_superuser:
+        eval_export = PermissionEngine.evaluate(request.user, 'reports.export', action_type='export')
+        if not eval_export.allowed:
+            raise PermissionDenied("You do not have permission to export reports.")
     with _bounded_heavy_export() as admitted:
         if not admitted:
             return _export_busy_response()

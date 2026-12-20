@@ -334,6 +334,13 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
             .order_by('employee_number')
         )
 
+        from apps.payroll.management.commands.audit_payment_destinations import find_destination_assignment_mismatches
+        ctx['destination_mismatches'] = find_destination_assignment_mismatches(
+            employees=scoped_emps,
+            period_start=p_start,
+            period_end=p_end,
+        )
+
         # Initial calculation pagination
         search = self.request.GET.get('search', '').strip()
         dept_id = self.request.GET.get('department')
