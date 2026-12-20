@@ -58,7 +58,7 @@
             <!-- Attendance Snapshot Metrics -->
             <div class="py-3 px-4 bg-blue-50/50 dark:bg-blue-950/20 border rounded-xl my-4 text-xs" style="border-color:var(--border)">
                 <div class="font-bold text-gray-700 dark:text-gray-300 mb-2">Monthly Attendance Summary</div>
-                <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+                <div class="grid grid-cols-2 {% if calc.show_late_summary %}sm:grid-cols-5{% else %}sm:grid-cols-4{% endif %} gap-3 text-center">
                     <div class="p-2 bg-white dark:bg-gray-800 rounded-lg border" style="border-color:var(--border)">
                         <div class="text-emerald-600 font-bold text-base">{{ calc.source_total_present_days }}</div>
                         <div class="text-[11px] text-gray-500">Present Days</div>
@@ -76,6 +76,12 @@
                         <div class="text-indigo-600 font-bold text-base">{{ calc.ot_hours|floatformat:1 }} hrs</div>
                         <div class="text-[11px] text-gray-500">Approved OT</div>
                     </div>
+                    {% if calc.show_late_summary %}
+                    <div class="p-2 bg-white dark:bg-gray-800 rounded-lg border" style="border-color:var(--border)">
+                        <div class="text-amber-600 font-bold text-base">{{ calc.source_total_late_days }}</div>
+                        <div class="text-[11px] text-gray-500">Late Days</div>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
 
@@ -122,6 +128,13 @@
                         <div class="flex justify-between items-center text-rose-600">
                             <span>Absence Deduction ({{ calc.unpaid_absent_days }} days)</span>
                             <span class="font-mono font-medium">- BDT {{ calc.absence_deduction|floatformat:2 }}</span>
+                        </div>
+                        {% endif %}
+
+                        {% if calc.late_deduction > 0 %}
+                        <div class="flex justify-between items-center text-rose-600">
+                            <span>{{ calc.late_deduction_line_label }}</span>
+                            <span class="font-mono font-medium">- BDT {{ calc.late_deduction|floatformat:2 }}</span>
                         </div>
                         {% endif %}
 

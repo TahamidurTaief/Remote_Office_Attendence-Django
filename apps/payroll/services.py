@@ -43,6 +43,7 @@ class PayrollCalculationEngine:
         rounding_rule: str = RoundingRule.NEAREST_INTEGER,
         negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
         has_mfs_wallet: bool = False,
+        late_deduction_days: Decimal = Decimal('0.00'),
     ) -> dict:
         """
         Calculates all payroll values deterministically.
@@ -168,6 +169,7 @@ class PayrollCalculationEngine:
             rounding_rule=rounding_rule,
             negative_net_pay_policy=negative_net_pay_policy,
             has_mfs_wallet=has_mfs_wallet,
+            late_deduction_days=late_deduction_days,
         )
 
     @staticmethod
@@ -186,6 +188,7 @@ class PayrollCalculationEngine:
         rounding_rule: str,
         negative_net_pay_policy: str,
         has_mfs_wallet: bool = False,
+        late_deduction_days: Decimal = Decimal('0.00'),
     ) -> dict:
         # 2. Absence Deduction: Gross / Divisor * unpaid_absent_days
         absence_divisor_val = max(int(absence_divisor or 30), 1)
@@ -196,6 +199,16 @@ class PayrollCalculationEngine:
         else:
             absence_deduction = Decimal('0.0000')
 
+        # 2b. Late Arrival Deduction: Gross / Divisor * late_deduction_days
+        late_deduction_days_dec = Decimal(str(late_deduction_days or Decimal('0.00'))).quantize(
+            Decimal('0.01'), rounding=ROUND_HALF_UP
+        )
+        if late_deduction_days_dec > Decimal('0.00'):
+            late_deduction = (gross_salary / absence_divisor_dec) * late_deduction_days_dec
+            late_deduction = late_deduction.quantize(Decimal('0.0001'), rounding=ROUND_HALF_UP)
+        else:
+            late_deduction = Decimal('0.0000')
+
         # 3. OT Amount using the callback, if provided
         if ot_policy_callback and ot_hours > Decimal('0.00'):
             ot_amount = Decimal(str(ot_policy_callback(gross_salary, ot_hours)))
@@ -205,7 +218,7 @@ class PayrollCalculationEngine:
 
         # 4. Total calculation
         total_earnings += ot_amount
-        total_deductions += absence_deduction + other_deduction
+        total_deductions += absence_deduction + late_deduction + other_deduction
 
         net_payable_raw = total_earnings - total_deductions
         if rounding_rule == RoundingRule.TWO_DECIMAL:
@@ -251,6 +264,8 @@ class PayrollCalculationEngine:
             'bank_limit': bank_limit,
             'unpaid_absent_days': unpaid_absent_days,
             'absence_deduction': absence_deduction.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
+            'late_deduction_days': late_deduction_days_dec,
+            'late_deduction': late_deduction.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'other_deduction': other_deduction.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'ot_hours': ot_hours,
             'ot_amount': ot_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
@@ -279,6 +294,7 @@ class PayrollCalculationEngine:
         rounding_rule: str = RoundingRule.NEAREST_INTEGER,
         negative_net_pay_policy: str = NegativeNetPayPolicy.ZERO_OUT,
         has_mfs_wallet: bool = False,
+        late_deduction_days: Decimal = Decimal('0.00'),
     ) -> dict:
         """
         Calculates payroll across multiple salary assignment segments in a single period.
@@ -367,6 +383,7 @@ class PayrollCalculationEngine:
             rounding_rule=rounding_rule,
             negative_net_pay_policy=negative_net_pay_policy,
             has_mfs_wallet=has_mfs_wallet,
+            late_deduction_days=late_deduction_days,
         )
 
 class PayrollService:
@@ -518,10 +535,34 @@ class PayrollService:
         if negative_net_pay_policy not in NegativeNetPayPolicy.values:
             raise ValidationError(f"Unsupported negative_net_pay_policy '{negative_net_pay_policy}'.")
 
+        if 'late_deduction_enabled' in run_snap:
+            late_deduction_enabled = bool(run_snap.get('late_deduction_enabled'))
+        elif cfg is not None:
+            late_deduction_enabled = bool(cfg.late_deduction_enabled)
+        else:
+            late_deduction_enabled = False
+
+        raw_per = (
+            run_snap.get('late_days_per_deduction')
+            if 'late_days_per_deduction' in run_snap
+            else (cfg.late_days_per_deduction if cfg is not None else 3)
+        )
+        late_days_per_deduction = max(int(raw_per or 3), 1)
+
+        raw_unit = (
+            run_snap.get('late_deduction_days')
+            if 'late_deduction_days' in run_snap
+            else (cfg.late_deduction_days if cfg is not None else Decimal('1.00'))
+        )
+        late_deduction_days = max(Decimal(str(raw_unit if raw_unit is not None else '1.00')), Decimal('0.00'))
+
         return {
             'proration_method': proration_method,
             'rounding_rule': rounding_rule,
             'negative_net_pay_policy': negative_net_pay_policy,
+            'late_deduction_enabled': late_deduction_enabled,
+            'late_days_per_deduction': late_days_per_deduction,
+            'late_deduction_days': late_deduction_days,
         }
 
     @classmethod
@@ -725,6 +766,8 @@ class PayrollService:
             'segments': calc.salary_segments,
             'rounding_rule': rounding_rule,
             'negative_net_pay_policy': negative_net_pay_policy,
+            'late_deduction_days': calc.late_deduction_days,
+            'source_total_late_days': calc.source_total_late_days,
         }
 
     @classmethod
@@ -766,6 +809,8 @@ class PayrollService:
             total_period_days=basis.get('total_period_days'),
             leave_covered_absent_days=basis.get('leave_covered_absent_days', Decimal('0.00')),
             total_absent_days=basis.get('total_absent_days'),
+            late_deduction_days=basis.get('late_deduction_days', Decimal('0.00')),
+            source_total_late_days=basis.get('source_total_late_days', 0),
         )
 
     @staticmethod
@@ -845,6 +890,8 @@ class PayrollService:
         total_period_days: int = None,
         leave_covered_absent_days: Decimal = Decimal('0.00'),
         total_absent_days: Decimal = None,
+        late_deduction_days: Decimal = Decimal('0.00'),
+        source_total_late_days: int = 0,
     ) -> EmployeePayrollCalculation:
         """
         Runs payroll for a single employee, snapshots their salary structures, and saves the calculations.
@@ -1096,6 +1143,7 @@ class PayrollService:
                 rounding_rule=effective_rounding_rule,
                 negative_net_pay_policy=effective_negative_policy,
                 has_mfs_wallet=has_mfs_wallet,
+                late_deduction_days=late_deduction_days,
             )
         else:
             calc_result = PayrollCalculationEngine.calculate_employee_payroll(
@@ -1113,6 +1161,7 @@ class PayrollService:
                 rounding_rule=effective_rounding_rule,
                 negative_net_pay_policy=effective_negative_policy,
                 has_mfs_wallet=has_mfs_wallet,
+                late_deduction_days=late_deduction_days,
             )
 
         # Serialize the Decimal values to string to ensure JSON serialization succeeds.
@@ -1150,6 +1199,7 @@ class PayrollService:
         serialized_snapshot['employed_days'] = employed_days
         serialized_snapshot['total_period_days'] = total_period_days
         serialized_snapshot['proration_factor'] = str(effective_proration_factor)
+        run_policies_for_snap = cls.resolve_run_policies(payroll_run)
         serialized_snapshot['policy_snapshot'] = {
             'absence_divisor': int(absence_divisor),
             'ot_multiplier': str(effective_ot_multiplier),
@@ -1160,6 +1210,9 @@ class PayrollService:
             'total_period_days': total_period_days,
             'rounding_rule': effective_rounding_rule,
             'negative_net_pay_policy': effective_negative_policy,
+            'late_deduction_enabled': run_policies_for_snap['late_deduction_enabled'],
+            'late_days_per_deduction': run_policies_for_snap['late_days_per_deduction'],
+            'late_deduction_days_unit': str(run_policies_for_snap['late_deduction_days']),
         }
 
         # Save / Update calculation record
@@ -1172,6 +1225,8 @@ class PayrollService:
                 'bank_limit': calc_result['bank_limit'],
                 'unpaid_absent_days': calc_result['unpaid_absent_days'],
                 'absence_deduction': calc_result['absence_deduction'],
+                'late_deduction_days': calc_result['late_deduction_days'],
+                'late_deduction': calc_result['late_deduction'],
                 'other_deduction': calc_result['other_deduction'],
                 'ot_hours': calc_result['ot_hours'],
                 'ot_amount': calc_result['ot_amount'],
@@ -1187,7 +1242,8 @@ class PayrollService:
                 'synced_at': synced_at,
                 'source_total_present_days': source_total_present_days,
                 'source_total_approved_leave_days': source_total_approved_leave_days,
-                'source_total_approved_ot_hours': source_total_approved_ot_hours
+                'source_total_approved_ot_hours': source_total_approved_ot_hours,
+                'source_total_late_days': int(source_total_late_days or 0),
             }
         )
 
@@ -1431,16 +1487,18 @@ class PayrollService:
             else:
                 global_holidays.add(h.date)
 
-        # Resolve PayrollConfiguration once for run/tenant
+        # Resolve PayrollConfiguration once for run/tenant (never overwrite an existing run snapshot)
         default_tenant = getattr(payroll_run, 'tenant', None) or get_current_tenant()
         cfg = payroll_run.configuration
-        if not cfg and default_tenant:
+        if not cfg and not payroll_run.configuration_snapshot and default_tenant:
             try:
                 cfg = PayrollConfigurationService.get_active_config(default_tenant, create_if_missing=False)
                 if cfg and not payroll_run.configuration_id:
                     PayrollConfigurationService.attach_to_payroll_run(payroll_run, config=cfg)
             except Exception:
                 cfg = None
+        run_snap = payroll_run.configuration_snapshot if isinstance(payroll_run.configuration_snapshot, dict) else {}
+        run_policies = cls.resolve_run_policies(payroll_run)
 
         calculations = []
         gap_warnings = []
@@ -1498,10 +1556,29 @@ class PayrollService:
             deduction_days = (unpaid_absent_only_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
             total_absent_with_unpaid_leave = (total_absent_days + leave_deduction_days).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
+            # Count late days from the exact employee-day rows used by attendance reports,
+            # excluding holidays and approved-leave days (and corrected sessions already cleared).
+            late_days = sum(
+                1 for r in emp_rows
+                if r.get('is_late')
+                and not r.get('has_leave_conflict')
+                and not (r.get('day_calc') or {}).get('is_holiday')
+                and (profile.id, r['date']) not in leave_by_emp_date
+            )
+            if run_policies['late_deduction_enabled'] and late_days >= run_policies['late_days_per_deduction']:
+                late_units = late_days // run_policies['late_days_per_deduction']
+                emp_late_deduction_days = (Decimal(str(late_units)) * run_policies['late_deduction_days']).quantize(
+                    Decimal('0.01'), rounding=ROUND_HALF_UP
+                )
+            else:
+                emp_late_deduction_days = Decimal('0.00')
+
             branch = master_employee.branch if master_employee else profile.branch
             policy = payroll_policy_by_branch.get(branch.id if branch else None, global_payroll_policy)
 
-            if cfg:
+            if run_snap.get('working_day_basis'):
+                divisor_mode = run_snap['working_day_basis']
+            elif cfg:
                 divisor_mode = cfg.working_day_basis
             else:
                 divisor_mode = policy.absence_divisor_mode if policy else 'fixed_30'
@@ -1518,7 +1595,6 @@ class PayrollService:
             else:
                 absence_divisor = 30
 
-            run_policies = cls.resolve_run_policies(payroll_run)
             proration_method = run_policies['proration_method']
             proration_schedule = None
             if proration_method == ProrationMethod.WORKING_DAYS:
@@ -1534,7 +1610,9 @@ class PayrollService:
                 global_holidays=global_holidays,
             )
 
-            if cfg:
+            if run_snap.get('overtime_multiplier') is not None:
+                ot_multiplier = Decimal(str(run_snap['overtime_multiplier']))
+            elif cfg:
                 ot_multiplier = cfg.overtime_multiplier
             else:
                 ot_multiplier = policy.default_ot_multiplier if policy else Decimal('1.50')
@@ -1579,6 +1657,8 @@ class PayrollService:
                     total_period_days=len(period_dates),
                     leave_covered_absent_days=leave_covered_absent_days,
                     total_absent_days=total_absent_with_unpaid_leave,
+                    late_deduction_days=emp_late_deduction_days,
+                    source_total_late_days=late_days,
                 )
             except ValidationError as exc:
                 msg = str(exc.message if hasattr(exc, 'message') else exc)

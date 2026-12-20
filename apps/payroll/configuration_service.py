@@ -92,6 +92,9 @@ class PayrollConfigurationService:
             leave_source='leave.LeaveRequest',
             overtime_source='attendance.AttendanceRecord',
             overtime_multiplier=Decimal('1.50'),
+            late_deduction_enabled=False,
+            late_days_per_deduction=3,
+            late_deduction_days=Decimal('1.00'),
             proration_method=ProrationMethod.CALENDAR_DAYS,
             rounding_rule=RoundingRule.NEAREST_INTEGER,
             negative_net_pay_policy=NegativeNetPayPolicy.ZERO_OUT,
@@ -415,16 +418,19 @@ class PayrollConfigurationService:
         allowed_fields = [
             'currency', 'pay_frequency', 'payroll_period_type', 'cutoff_day',
             'payment_day', 'working_day_basis', 'attendance_source', 'leave_source',
-            'overtime_source', 'overtime_multiplier', 'proration_method',
+            'overtime_source', 'overtime_multiplier', 'late_deduction_enabled',
+            'late_days_per_deduction', 'late_deduction_days', 'proration_method',
             'rounding_rule', 'negative_net_pay_policy', 'approval_workflow_steps',
             'payslip_prefix', 'supported_payment_methods', 'effective_from', 'notes'
         ]
         for f in allowed_fields:
             if f in data:
                 val = data[f]
-                if f in ['cutoff_day', 'payment_day', 'approval_workflow_steps'] and val is not None:
+                if f in ['cutoff_day', 'payment_day', 'approval_workflow_steps', 'late_days_per_deduction'] and val is not None:
                     val = int(val)
-                elif f == 'overtime_multiplier' and val is not None:
+                elif f == 'late_deduction_enabled':
+                    val = bool(val)
+                elif f in ['overtime_multiplier', 'late_deduction_days'] and val is not None:
                     val = Decimal(str(val))
                 elif f == 'supported_payment_methods' and isinstance(val, str):
                     val = [m.strip() for m in val.split(',') if m.strip()]
@@ -435,6 +441,10 @@ class PayrollConfigurationService:
             sanitized['cutoff_day'] = max(1, min(31, sanitized['cutoff_day']))
         if 'payment_day' in sanitized:
             sanitized['payment_day'] = max(1, min(31, sanitized['payment_day']))
+        if 'late_days_per_deduction' in sanitized:
+            sanitized['late_days_per_deduction'] = max(1, sanitized['late_days_per_deduction'])
+        if 'late_deduction_days' in sanitized:
+            sanitized['late_deduction_days'] = max(Decimal('0.00'), sanitized['late_deduction_days'])
         if 'supported_payment_methods' in sanitized and not sanitized['supported_payment_methods']:
             sanitized['supported_payment_methods'] = ['bank', 'cash', 'split']
 

@@ -37,7 +37,9 @@
                     <th class="text-right">Gross</th>
                     <th class="text-right">OT (Tk)</th>
                     <th class="text-right">Total Earn</th>
+                    <th class="text-right">Late Days</th>
                     <th class="text-right">Abs. Ded</th>
+                    <th class="text-right">Late Ded</th>
                     <th class="text-right">Total Ded</th>
                     <th class="text-right">Net Pay</th>
                     <th>Mode</th>
@@ -59,7 +61,9 @@
                         <td class="text-right font-mono">{{ calc.gross_salary|floatformat:2 }}</td>
                         <td class="text-right font-mono">{{ calc.ot_amount|floatformat:2 }}</td>
                         <td class="text-right font-mono font-semibold text-emerald-600">{{ calc.total_earnings|floatformat:2 }}</td>
+                        <td class="text-right font-mono">{{ calc.source_total_late_days|default:0 }}</td>
                         <td class="text-right font-mono text-rose-600">{{ calc.absence_deduction|floatformat:2 }}</td>
+                        <td class="text-right font-mono text-rose-600">{{ calc.late_deduction|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono font-semibold text-rose-600">{{ calc.total_deductions|floatformat:2 }}</td>
                         <td class="text-right font-mono font-bold text-emerald-700 dark:text-emerald-300">{{ calc.net_payable|floatformat:2 }}</td>
                         <td class="capitalize">{{ calc.payment_mode }}</td>
@@ -69,7 +73,7 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="14" class="py-12 text-center">
+                        <td colspan="16" class="py-12 text-center">
                             <c-empty-state icon="table" title="No Data in Register" description="No calculated records exist in this payroll run yet."></c-empty-state>
                         </td>
                     </tr>
@@ -80,7 +84,9 @@
                         <td class="text-right font-mono">{{ totals.tot_gross|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono">{{ totals.tot_ot_amt|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono text-emerald-600">{{ totals.tot_earnings|default:0|floatformat:2 }}</td>
+                        <td class="text-right font-mono">{{ totals.tot_late_days|default:0 }}</td>
                         <td class="text-right font-mono text-rose-600">{{ totals.tot_abs_ded|default:0|floatformat:2 }}</td>
+                        <td class="text-right font-mono text-rose-600">{{ totals.tot_late_ded|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono text-rose-600">{{ totals.tot_deductions|default:0|floatformat:2 }}</td>
                         <td class="text-right font-mono text-emerald-700 dark:text-emerald-300">{{ totals.tot_net|default:0|floatformat:2 }}</td>
                         <td></td>

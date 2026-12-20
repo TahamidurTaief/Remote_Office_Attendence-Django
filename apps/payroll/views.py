@@ -768,6 +768,8 @@ class PayrollRegisterView(PayrollManagerMixin, DetailView):
             tot_ot_hours=Sum('ot_hours'),
             tot_ot_amt=Sum('ot_amount'),
             tot_abs_ded=Sum('absence_deduction'),
+            tot_late_days=Sum('source_total_late_days'),
+            tot_late_ded=Sum('late_deduction'),
         )
 
         ctx['calculations'] = calcs

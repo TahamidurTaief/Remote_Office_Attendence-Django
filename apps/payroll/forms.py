@@ -28,6 +28,9 @@ class PayrollConfigurationForm(forms.ModelForm):
             'leave_source',
             'overtime_source',
             'overtime_multiplier',
+            'late_deduction_enabled',
+            'late_days_per_deduction',
+            'late_deduction_days',
             'proration_method',
             'rounding_rule',
             'negative_net_pay_policy',
@@ -46,6 +49,9 @@ class PayrollConfigurationForm(forms.ModelForm):
             'leave_source': forms.TextInput(),
             'overtime_source': forms.TextInput(),
             'overtime_multiplier': forms.NumberInput(attrs={'step': '0.05', 'min': '1.00', 'max': '5.00'}),
+            'late_deduction_enabled': forms.CheckboxInput(),
+            'late_days_per_deduction': forms.NumberInput(attrs={'min': '1'}),
+            'late_deduction_days': forms.NumberInput(attrs={'step': '0.5', 'min': '0'}),
             'proration_method': forms.Select(),
             'rounding_rule': forms.Select(),
             'negative_net_pay_policy': forms.Select(),
@@ -70,6 +76,18 @@ class PayrollConfigurationForm(forms.ModelForm):
         val = self.cleaned_data.get('overtime_multiplier')
         if val is not None and val < Decimal('1.00'):
             raise forms.ValidationError("Overtime multiplier must be at least 1.00.")
+        return val
+
+    def clean_late_days_per_deduction(self):
+        val = self.cleaned_data.get('late_days_per_deduction')
+        if val is not None and val < 1:
+            raise forms.ValidationError("Late days per deduction must be at least 1.")
+        return val
+
+    def clean_late_deduction_days(self):
+        val = self.cleaned_data.get('late_deduction_days')
+        if val is not None and val < Decimal('0.00'):
+            raise forms.ValidationError("Late deduction days cannot be negative.")
         return val
 
 

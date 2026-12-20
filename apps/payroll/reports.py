@@ -143,6 +143,13 @@ def generate_payslip_pdf(calculation):
             Paragraph("<b>OT Hours:</b>", cell_bold), Paragraph(f"{calculation.ot_hours} hrs", cell_normal)
         ]
     ]
+    if calculation.show_late_summary:
+        att_summary_data.append([
+            Paragraph("<b>Late Days:</b>", cell_bold), Paragraph(str(calculation.source_total_late_days), cell_normal),
+            Paragraph("<b>Late Cut Days:</b>", cell_bold), Paragraph(calculation.late_deduction_days_display, cell_normal),
+            Paragraph("", cell_bold), Paragraph("", cell_normal),
+            Paragraph("", cell_bold), Paragraph("", cell_normal),
+        ])
     att_table = Table(att_summary_data, colWidths=[80, 50, 85, 45, 110, 45, 60, 45])
     att_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#EFF6FF')),
@@ -187,6 +194,10 @@ def generate_payslip_pdf(calculation):
     if calculation.absence_deduction > Decimal('0.00'):
         if not any('absence' in name.lower() for name, _ in deductions_list):
             deductions_list.append((f"Absence Deduction ({calculation.unpaid_absent_days} days)", calculation.absence_deduction))
+
+    late_ded = getattr(calculation, 'late_deduction', Decimal('0.00')) or Decimal('0.00')
+    if late_ded > Decimal('0.00'):
+        deductions_list.append((calculation.late_deduction_line_label, late_ded))
 
     if calculation.other_deduction > Decimal('0.00'):
         if not any('other' in name.lower() for name, _ in deductions_list):
@@ -344,7 +355,7 @@ def export_payroll_register_excel(payroll_run, calculations):
     headers = [
         'Sl', 'Employee ID', 'Name', 'Department', 'Designation', 'Gross Salary',
         'Basic', 'Allowances', 'OT Hours', 'OT Amount', 'Adjustments (+)', 'Total Earnings',
-        'PF Deduction', 'Absence Deduction', 'Adjustments (-)', 'Total Deductions',
+        'PF Deduction', 'Late Days', 'Absence Deduction', 'Late Deduction', 'Adjustments (-)', 'Total Deductions',
         'Net Payable', 'Payment Mode', 'Bank Payable', 'MFS Payable', 'Cash Payable'
     ]
 
@@ -362,7 +373,9 @@ def export_payroll_register_excel(payroll_run, calculations):
     tot_ot_amt = Decimal('0.00')
     tot_deductions = Decimal('0.00')
     tot_pf = Decimal('0.00')
+    tot_late_days = 0
     tot_absence = Decimal('0.00')
+    tot_late_ded = Decimal('0.00')
     tot_net = Decimal('0.00')
     tot_bank = Decimal('0.00')
     tot_mfs = Decimal('0.00')
@@ -410,21 +423,25 @@ def export_payroll_register_excel(payroll_run, calculations):
         ws.cell(row=row_num, column=10, value=float(calc.ot_amount))
         ws.cell(row=row_num, column=11, value=float(adj_plus))
         ws.cell(row=row_num, column=12, value=float(calc.total_earnings))
+        late_days_val = int(getattr(calc, 'source_total_late_days', 0) or 0)
+        late_ded_val = getattr(calc, 'late_deduction', Decimal('0.00')) or Decimal('0.00')
         ws.cell(row=row_num, column=13, value=float(pf_amt))
-        ws.cell(row=row_num, column=14, value=float(calc.absence_deduction))
-        ws.cell(row=row_num, column=15, value=float(adj_minus))
-        ws.cell(row=row_num, column=16, value=float(calc.total_deductions))
-        ws.cell(row=row_num, column=17, value=float(calc.net_payable))
-        ws.cell(row=row_num, column=18, value=calc.get_payment_mode_display()).alignment = Alignment(horizontal='center')
-        ws.cell(row=row_num, column=19, value=float(calc.bank_payable))
-        ws.cell(row=row_num, column=20, value=float(getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')))
-        ws.cell(row=row_num, column=21, value=float(calc.cash_payable))
+        ws.cell(row=row_num, column=14, value=late_days_val).alignment = Alignment(horizontal='center')
+        ws.cell(row=row_num, column=15, value=float(calc.absence_deduction))
+        ws.cell(row=row_num, column=16, value=float(late_ded_val))
+        ws.cell(row=row_num, column=17, value=float(adj_minus))
+        ws.cell(row=row_num, column=18, value=float(calc.total_deductions))
+        ws.cell(row=row_num, column=19, value=float(calc.net_payable))
+        ws.cell(row=row_num, column=20, value=calc.get_payment_mode_display()).alignment = Alignment(horizontal='center')
+        ws.cell(row=row_num, column=21, value=float(calc.bank_payable))
+        ws.cell(row=row_num, column=22, value=float(getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00')))
+        ws.cell(row=row_num, column=23, value=float(calc.cash_payable))
 
-        for c_idx in range(1, 22):
+        for c_idx in range(1, 24):
             cell = ws.cell(row=row_num, column=c_idx)
             cell.font = regular_font
             cell.border = border
-            if c_idx in [6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 19, 20, 21]:
+            if c_idx in [6, 7, 8, 9, 10, 11, 12, 13, 15, 16, 17, 18, 19, 21, 22, 23]:
                 cell.number_format = '#,##0.00'
 
         tot_gross += calc.gross_salary
@@ -433,7 +450,9 @@ def export_payroll_register_excel(payroll_run, calculations):
         tot_ot_amt += calc.ot_amount
         tot_deductions += calc.total_deductions
         tot_pf += pf_amt
+        tot_late_days += late_days_val
         tot_absence += calc.absence_deduction
+        tot_late_ded += late_ded_val
         tot_net += calc.net_payable
         tot_bank += calc.bank_payable
         tot_mfs += (getattr(calc, 'mfs_payable', Decimal('0.00')) or Decimal('0.00'))
@@ -449,19 +468,21 @@ def export_payroll_register_excel(payroll_run, calculations):
     ws.cell(row=row_num, column=10, value=float(tot_ot_amt))
     ws.cell(row=row_num, column=12, value=float(tot_earnings))
     ws.cell(row=row_num, column=13, value=float(tot_pf))
-    ws.cell(row=row_num, column=14, value=float(tot_absence))
-    ws.cell(row=row_num, column=16, value=float(tot_deductions))
-    ws.cell(row=row_num, column=17, value=float(tot_net))
-    ws.cell(row=row_num, column=19, value=float(tot_bank))
-    ws.cell(row=row_num, column=20, value=float(tot_mfs))
-    ws.cell(row=row_num, column=21, value=float(tot_cash))
+    ws.cell(row=row_num, column=14, value=tot_late_days).alignment = Alignment(horizontal='center')
+    ws.cell(row=row_num, column=15, value=float(tot_absence))
+    ws.cell(row=row_num, column=16, value=float(tot_late_ded))
+    ws.cell(row=row_num, column=18, value=float(tot_deductions))
+    ws.cell(row=row_num, column=19, value=float(tot_net))
+    ws.cell(row=row_num, column=21, value=float(tot_bank))
+    ws.cell(row=row_num, column=22, value=float(tot_mfs))
+    ws.cell(row=row_num, column=23, value=float(tot_cash))
 
-    for c_idx in range(1, 22):
+    for c_idx in range(1, 24):
         cell = ws.cell(row=row_num, column=c_idx)
         cell.font = total_font
         cell.fill = total_fill
         cell.border = border
-        if c_idx in [6, 9, 10, 12, 13, 14, 16, 17, 19, 20, 21]:
+        if c_idx in [6, 9, 10, 12, 13, 15, 16, 18, 19, 21, 22, 23]:
             cell.number_format = '#,##0.00'
 
     # Auto-adjust column widths
@@ -487,7 +508,7 @@ def export_payroll_register_csv(payroll_run, calculations):
     headers = [
         'Sl', 'Employee ID', 'Name', 'Department', 'Designation', 'Gross Salary',
         'Basic', 'Allowances', 'OT Hours', 'OT Amount', 'Adjustments (+)', 'Total Earnings',
-        'PF Deduction', 'Absence Deduction', 'Adjustments (-)', 'Total Deductions',
+        'PF Deduction', 'Late Days', 'Absence Deduction', 'Late Deduction', 'Adjustments (-)', 'Total Deductions',
         'Net Payable', 'Payment Mode', 'Bank Payable', 'MFS Payable', 'Cash Payable'
     ]
     writer.writerow(headers)
@@ -535,7 +556,9 @@ def export_payroll_register_csv(payroll_run, calculations):
             f"{adj_plus:.2f}",
             f"{calc.total_earnings:.2f}",
             f"{pf_amt:.2f}",
+            int(getattr(calc, 'source_total_late_days', 0) or 0),
             f"{calc.absence_deduction:.2f}",
+            f"{(getattr(calc, 'late_deduction', Decimal('0.00')) or Decimal('0.00')):.2f}",
             f"{adj_minus:.2f}",
             f"{calc.total_deductions:.2f}",
             f"{calc.net_payable:.2f}",
@@ -600,6 +623,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
         Paragraph("<b>Total Earn.</b>", cell_h),
         Paragraph("<b>PF Ded.</b>", cell_h),
         Paragraph("<b>Abs. Ded.</b>", cell_h),
+        Paragraph("<b>Late Ded.</b>", cell_h),
         Paragraph("<b>Total Ded.</b>", cell_h),
         Paragraph("<b>Net Pay.</b>", cell_h),
         Paragraph("<b>Mode</b>", cell_h),
@@ -652,6 +676,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
             Paragraph(f"{calc.total_earnings:,.0f}", cell_rb),
             Paragraph(f"{pf_amt:,.0f}", cell_r),
             Paragraph(f"{calc.absence_deduction:,.0f}", cell_r),
+            Paragraph(f"{(getattr(calc, 'late_deduction', Decimal('0.00')) or Decimal('0.00')):,.0f}", cell_r),
             Paragraph(f"{calc.total_deductions:,.0f}", cell_rb),
             Paragraph(f"{calc.net_payable:,.0f}", cell_rb),
             Paragraph(calc.payment_mode.upper()[:4], cell_n),
@@ -673,6 +698,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
         Paragraph(f"{tot_earnings:,.0f}", cell_rb),
         Paragraph("", cell_r),
         Paragraph("", cell_r),
+        Paragraph("", cell_r),
         Paragraph(f"{tot_ded:,.0f}", cell_rb),
         Paragraph(f"{tot_net:,.0f}", cell_rb),
         Paragraph("", cell_n),
@@ -681,7 +707,7 @@ def export_payroll_register_pdf(payroll_run, calculations):
         Paragraph(f"{tot_cash:,.0f}", cell_rb),
     ])
 
-    col_widths = [18, 42, 88, 60, 44, 38, 38, 38, 48, 38, 38, 48, 50, 28, 46, 46, 46]
+    col_widths = [22, 48, 82, 56, 42, 36, 36, 38, 46, 38, 38, 38, 46, 48, 34, 46, 46, 46]
     reg_table = Table(table_data, colWidths=col_widths, repeatRows=1)
     reg_table.setStyle(TableStyle([
         ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#1E293B')),

@@ -187,6 +187,8 @@ class EmployeePayrollCalculation(models.Model):
     # Inputs/Metrics
     unpaid_absent_days = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
     absence_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    late_deduction_days = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
+    late_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     other_deduction = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     ot_hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
     ot_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
@@ -196,6 +198,7 @@ class EmployeePayrollCalculation(models.Model):
     source_total_present_days = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
     source_total_approved_leave_days = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal('0.00'))
     source_total_approved_ot_hours = models.DecimalField(max_digits=6, decimal_places=2, default=Decimal('0.00'))
+    source_total_late_days = models.PositiveIntegerField(default=0)
     
     # Final Calculated Fields
     total_earnings = models.DecimalField(max_digits=12, decimal_places=2)
@@ -257,6 +260,26 @@ class EmployeePayrollCalculation(models.Model):
         snap = self.structure_snapshot or {}
         segs = snap.get('segments')
         return segs if isinstance(segs, list) else []
+
+    @property
+    def late_deduction_days_display(self) -> str:
+        val = Decimal(str(self.late_deduction_days or Decimal('0.00')))
+        s = format(val.normalize(), 'f')
+        if '.' in s:
+            s = s.rstrip('0').rstrip('.')
+        return s or '0'
+
+    @property
+    def late_deduction_line_label(self) -> str:
+        days_str = self.late_deduction_days_display
+        unit = "day" if days_str == "1" else "days"
+        return f"Late arrival ({days_str} {unit})"
+
+    @property
+    def show_late_summary(self) -> bool:
+        snap = self.structure_snapshot or {}
+        policy_snap = snap.get('policy_snapshot') or {}
+        return bool(policy_snap.get('late_deduction_enabled')) or self.late_deduction > Decimal('0.00')
 
     @property
     def salary_segments_display(self) -> str:
@@ -433,6 +456,22 @@ class PayrollConfiguration(TenantBaseModel):
         decimal_places=2,
         default=Decimal('1.50')
     )
+    late_deduction_enabled = models.BooleanField(
+        default=False,
+        help_text="Enable salary deduction for repeated late arrivals"
+    )
+    late_days_per_deduction = models.PositiveIntegerField(
+        default=3,
+        validators=[MinValueValidator(1)],
+        help_text="Number of late days that trigger one salary deduction"
+    )
+    late_deduction_days = models.DecimalField(
+        max_digits=4,
+        decimal_places=2,
+        default=Decimal('1.00'),
+        validators=[MinValueValidator(Decimal('0.00'))],
+        help_text="Number of salary days deducted per late threshold reached"
+    )
     proration_method = models.CharField(
         max_length=30,
         choices=ProrationMethod.choices,
@@ -521,6 +560,9 @@ class PayrollConfiguration(TenantBaseModel):
             'leave_source': self.leave_source,
             'overtime_source': self.overtime_source,
             'overtime_multiplier': str(self.overtime_multiplier),
+            'late_deduction_enabled': bool(self.late_deduction_enabled),
+            'late_days_per_deduction': int(self.late_days_per_deduction),
+            'late_deduction_days': str(self.late_deduction_days),
             'proration_method': self.proration_method,
             'rounding_rule': self.rounding_rule,
             'negative_net_pay_policy': self.negative_net_pay_policy,

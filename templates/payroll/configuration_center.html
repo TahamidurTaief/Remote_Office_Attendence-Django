@@ -145,6 +145,19 @@
                             <option value="1" {% if form.approval_workflow_steps.value == 1 %}selected{% endif %}>1-Step (Direct Approve)</option>
                             <option value="2" {% if form.approval_workflow_steps.value == 2 or not form.approval_workflow_steps.value %}selected{% endif %}>2-Step (Review then Approve)</option>
                         </c-select>
+
+                        <div class="flex items-center pt-5">
+                            <c-checkbox
+                                name="late_deduction_enabled"
+                                id="id_late_deduction_enabled"
+                                label="Enable Late-Arrival Deduction"
+                                checked="{% if form.late_deduction_enabled.value %}true{% endif %}"
+                            ></c-checkbox>
+                        </div>
+
+                        <c-input name="late_days_per_deduction" type="number" label="Late Days per Deduction (N)" value="{{ form.late_days_per_deduction.value|default:3 }}" help="Every N late days triggers 1 deduction"></c-input>
+
+                        <c-input name="late_deduction_days" type="number" label="Deduction Days per Threshold" value="{{ form.late_deduction_days.value|default:'1.00' }}" help="Salary days cut per N late days"></c-input>
                     </c-form-section>
                 </c-card>
 
