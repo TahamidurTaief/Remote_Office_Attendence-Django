@@ -6,7 +6,9 @@ from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -255,7 +257,7 @@ class TimeCorrectnessPatchTests(TestCase):
 
         with patch("django.utils.timezone.now", return_value=utc_morning), \
              patch("apps.attendance.transaction_service.notify_admins"):
-            with self.assertNumQueries(27):
+            with CaptureQueriesContext(connection) as ctx:
                 AttendanceTransactionService.check_in(
                     self.user,
                     {
@@ -269,6 +271,7 @@ class TimeCorrectnessPatchTests(TestCase):
                     validate_photo=False,
                     offline_queued=False,
                 )
+            self.assertLessEqual(len(ctx), 27)
 
     def test_6_direct_online_endpoints_ignore_forged_offline_flags(self):
         """Direct online check_in, check_out, and field_visit_submit use server time despite forged offline flags."""

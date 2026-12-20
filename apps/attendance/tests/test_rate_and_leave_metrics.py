@@ -90,8 +90,8 @@ class RateAndLeaveMetricsTests(TestCase):
         self.assertEqual(analytics["analytics_summary"]["attendance_rate"], 90.0)
 
     def test_2_half_day_leave_preserves_050_weight_not_100(self):
-        """A valid 0.50-day leave preserves 0.50 weight; fractional approval stays blocked on integer LeaveBalance."""
-        from django.core.exceptions import ValidationError
+        """A valid 0.50-day leave preserves 0.50 weight and deducts 0.50 from Decimal LeaveBalance."""
+        from apps.leave.models import LeaveBalance
 
         lr = LeaveRequest.objects.create(
             employee=self.emp, leave_type=self.lt,
@@ -102,8 +102,9 @@ class RateAndLeaveMetricsTests(TestCase):
         self.assertEqual(weight, Decimal("0.50"))
 
         lr.status = "approved"
-        with self.assertRaises(ValidationError):
-            lr.save()
+        lr.save()
+        bal = LeaveBalance.objects.get(employee=self.emp, leave_type=self.lt, year=2026)
+        self.assertEqual(bal.used_days, Decimal("0.50"))
 
     def test_3_leave_spanning_holiday_and_month_boundary_clipped_properly(self):
         """Leave spanning Friday/Saturday holiday and Oct->Nov boundary clips to Nov working days only."""

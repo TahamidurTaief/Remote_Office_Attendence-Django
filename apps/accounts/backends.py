@@ -34,6 +34,17 @@ def get_identifier_query(identifier):
 
 
 class PhoneOrEmailBackend(ModelBackend):
+    def get_user(self, user_id):
+        User = get_user_model()
+        try:
+            user = User._default_manager.select_related(
+                'employee_master',
+                'employee_profile__master_employee',
+            ).get(pk=user_id)
+        except User.DoesNotExist:
+            return None
+        return user if self.user_can_authenticate(user) else None
+
     def authenticate(self, request, username=None, password=None, **kwargs):
         # Retrieve identifier from username, email, or phone keyword arguments
         identifier = username or kwargs.get('email') or kwargs.get('username') or kwargs.get('phone')

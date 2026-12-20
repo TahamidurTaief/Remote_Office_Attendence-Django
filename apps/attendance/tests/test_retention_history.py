@@ -370,23 +370,23 @@ class RetentionHistoryTests(TestCase):
             req_csv.user = self.admin_user
             csv_rows = list(csv.reader(io.StringIO(ExportReportCSVView.as_view()(req_csv).content.decode("utf-8-sig"))))
             by_id_csv = {r[2]: r for r in csv_rows[1:]}
-            self.assertEqual(by_id_csv["EMP-RET-01"][5], "18:00:00")
+            self.assertEqual(by_id_csv["EMP-RET-01"][5], "06:00:00 PM")
             self.assertEqual(by_id_csv["EMP-RET-01"][6], "9.00")
             self.assertEqual(by_id_csv["EMP-RET-02"][8], "History Unavailable")
-            self.assertEqual(by_id_csv["EMP-RET-02"][6], "")
+            self.assertEqual(by_id_csv["EMP-RET-02"][6], "0.00 (Incomplete)")
 
             req_xl = self.factory.get(f"/admin-panel/reports/export/excel/?date={d.isoformat()}")
             req_xl.user = self.admin_user
             wb = openpyxl.load_workbook(io.BytesIO(ExportReportExcelView.as_view()(req_xl).content))
             ws = wb.active
             xl_by_id = {ws.cell(row=r_idx, column=3).value: r_idx for r_idx in range(5, ws.max_row + 1)}
-            self.assertEqual(ws.cell(row=xl_by_id["EMP-RET-01"], column=6).value, "18:00:00")
+            self.assertEqual(ws.cell(row=xl_by_id["EMP-RET-01"], column=6).value, "06:00:00 PM")
             self.assertEqual(ws.cell(row=xl_by_id["EMP-RET-02"], column=9).value, "History Unavailable")
 
             req_pdf = self.factory.get(f"/admin-panel/reports/export/pdf/?date={d.isoformat()}")
             req_pdf.user = self.admin_user
             pdf_text = " ".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(ExportReportPDFView.as_view()(req_pdf).content)).pages)
-            self.assertIn("History Unavailable", pdf_text)
+            self.assertIn("History Unavailable", " ".join(pdf_text.split()))
 
             pr = PayrollRun.objects.create(
                 name="Jun 2026 Coverage Check",

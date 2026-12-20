@@ -144,24 +144,37 @@ class MFARequiredMiddleware:
 class SuspendedEmployeeMiddleware:
     """
     Middleware enforcing suspension policy:
-    If a logged-in user has an associated Employee profile and that employee is suspended,
-    log them out immediately and redirect to login page with a suspension warning query parameter.
+    If a logged-in user (including superusers) has an associated Employee profile
+    and that employee is suspended, log them out immediately and redirect to login
+    page with a suspension warning query parameter.
     """
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def _get_cached_employee(self, request):
+        user = request.user
+        user_pk = getattr(user, 'pk', None)
+        cached = getattr(request, '_suspended_emp_cache', None)
+        if cached is not None and cached[0] == user_pk:
+            return cached[1]
+
+        # Uses select_related data loaded in backend.get_user() without extra queries
+        emp = getattr(user, 'employee_master', None)
+        if not emp:
+            profile = getattr(user, 'employee_profile', None)
+            if profile:
+                emp = getattr(profile, 'master_employee', None)
+
+        request._suspended_emp_cache = (user_pk, emp)
+        return emp
+
     def __call__(self, request):
-        if request.user.is_authenticated and not request.user.is_superuser:
-            # Check if master employee profile exists and is suspended
-            emp = getattr(request.user, 'employee_master', None)
-            if not emp:
-                # Try locating via legacy profile
-                profile = getattr(request.user, 'employee_profile', None)
-                if profile:
-                    emp = getattr(profile, 'master_employee', None)
-            
+        if request.user.is_authenticated:
+            emp = self._get_cached_employee(request)
+
             if emp and emp.is_suspended:
                 logout(request)
+                request._suspended_emp_cache = None
                 is_htmx = (
                     request.path.startswith('/api/') or
                     request.headers.get('hx-request') == 'true' or

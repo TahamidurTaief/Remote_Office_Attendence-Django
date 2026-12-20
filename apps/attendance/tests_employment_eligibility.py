@@ -12,7 +12,7 @@ from django.utils import timezone
 
 from apps.admin_panel.analytics_service import get_attendance_analytics
 from apps.admin_panel.views import get_absent_records
-from apps.attendance.models import Attendance
+from apps.attendance.models import Attendance, AttendanceCoverageRecord
 from apps.attendance.reporting_service import get_daily_report_data, get_monthly_report_data
 from apps.branches.models import Branch, OfficeSchedule
 from apps.employees.models import Department, Designation, Employee, EmployeeProfile, EmployeeStatus, EmploymentHistory
@@ -51,6 +51,15 @@ class EmploymentEligibilityTests(TestCase):
         cls.dept = Department.objects.create(name="Ops")
         cls.desig = Designation.objects.create(name="Officer")
         cls.admin = User.objects.create_superuser(email="elig_adm@example.com", password="pass", role="admin")
+
+    def _mark_complete_coverage(self, prof, start_d, end_d=None):
+        end_d = end_d or start_d
+        cur = start_d
+        while cur <= end_d:
+            AttendanceCoverageRecord.objects.get_or_create(
+                employee=prof, date=cur, defaults={"coverage_state": "complete"}
+            )
+            cur += timedelta(days=1)
 
     def _make_emp(self, code, joined_date, status=EmployeeStatus.ACTIVE, is_active=True):
         u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
@@ -140,6 +149,7 @@ class EmploymentEligibilityTests(TestCase):
                 self.assertEqual(daily_gap["absent"], 0)
 
             after_day = date(2026, 11, 23)  # Monday after Friday rejoin
+            self._mark_complete_coverage(prof, after_day)
             daily_after = get_daily_report_data(report_date=after_day, employee_id=prof.id)
             self.assertEqual(daily_after["absent"], 1)
 
@@ -200,6 +210,7 @@ class EmploymentEligibilityTests(TestCase):
         joined = month_start + timedelta(days=3)
 
         master, prof = self._make_emp("ELIG-PAY", joined_date=joined)
+        self._mark_complete_coverage(prof, month_start, month_end)
         comp = SalaryComponent.objects.create(name="Basic", code="ELIG_BASIC", type=SalaryComponentType.EARNING, value_type=SalaryComponentValueType.FIXED, value=Decimal("30000.00"))
         struct = SalaryStructure.objects.create(name="Std")
         SalaryStructureComponent.objects.create(salary_structure=struct, salary_component=comp, value_type=SalaryComponentValueType.FIXED, value=Decimal("30000.00"))
@@ -246,7 +257,8 @@ class EmploymentEligibilityTests(TestCase):
         )
 
         # Resolved employee synced first so stored calculation exists
-        res_master, _ = self._make_emp("ELIG-LV-OK", joined_date=p_start - timedelta(days=10))
+        res_master, res_prof = self._make_emp("ELIG-LV-OK", joined_date=p_start - timedelta(days=10))
+        self._mark_complete_coverage(res_prof, p_start, p_end)
         EmployeeSalaryAssignment.objects.create(
             employee=res_master, salary_structure=struct, gross_salary=Decimal("30000.00"),
             payment_mode=PaymentMode.BANK, effective_from=p_start - timedelta(days=10),
@@ -300,6 +312,7 @@ class EmploymentEligibilityTests(TestCase):
             value_type=SalaryComponentValueType.FIXED, value=Decimal("30000.00"),
         )
         master, prof = self._make_emp("ELIG-LV-VALID", joined_date=p_start - timedelta(days=10))
+        self._mark_complete_coverage(prof, p_start, p_end)
         EmployeeSalaryAssignment.objects.create(
             employee=master, salary_structure=struct, gross_salary=Decimal("30000.00"),
             payment_mode=PaymentMode.BANK, effective_from=p_start - timedelta(days=10),

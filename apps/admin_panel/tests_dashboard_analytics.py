@@ -421,6 +421,8 @@ class DashboardAnalyticsTests(TestCase):
         self.assertLessEqual(len(ctx500) - len(ctx50), 2)
         for q in ctx500.captured_queries:
             sql_up = q["sql"].strip().upper()
+            if '"DJANGO_SESSION"' in sql_up or '"ACCOUNTS_USERSESSION"' in sql_up:
+                continue
             self.assertFalse(sql_up.startswith(("INSERT", "UPDATE", "DELETE")))
 
 

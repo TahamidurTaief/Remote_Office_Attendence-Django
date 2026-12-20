@@ -10,7 +10,7 @@ from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
-from apps.attendance.models import Attendance, AttendanceAbsentLog
+from apps.attendance.models import Attendance, AttendanceAbsentLog, AttendanceCoverageRecord
 from apps.branches.models import Branch, Holiday, OfficeSchedule
 from apps.employees.models import Department, Designation, Employee, EmployeeProfile, EmployeeStatus
 from apps.leave.models import LeaveBalance, LeaveRequest, LeaveType
@@ -93,6 +93,7 @@ class MarkDailyAbsencesCanonicalTests(TestCase):
     def test_2_dry_run_and_rerun_idempotency(self):
         lt = LeaveType.objects.create(name="Default Annual", category="annual", is_default=True, default_days_per_year=15)
         emp = self._make_emp("ABS1", joined_date=self.target_date - timedelta(days=30))
+        AttendanceCoverageRecord.objects.create(employee=emp, date=self.target_date, coverage_state="complete")
 
         # Dry run: predicts 1, writes 0
         dry_out = StringIO()
