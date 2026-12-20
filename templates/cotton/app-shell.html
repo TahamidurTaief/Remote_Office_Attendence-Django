@@ -59,130 +59,7 @@
     }
   </script>
 
-  {# ── Sound FX ──────────────────────────────────────────────────────── #}
   <script>
-    const SoundFX = {
-      ctx: null,
-      get isMuted() {
-        return localStorage.getItem('sound_muted') !== 'false';
-      },
-      set isMuted(val) {
-        localStorage.setItem('sound_muted', val ? 'true' : 'false');
-      },
-      init() {
-        try {
-          if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-        } catch (e) {
-          this.ctx = null;
-        }
-      },
-      toggleMute() {
-        const val = !this.isMuted;
-        this.isMuted = val;
-        if (window.Alpine && Alpine.store('sound')) {
-          Alpine.store('sound').muted = val;
-        }
-        return val;
-      },
-      runAudio(cb) {
-        if (this.isMuted) return;
-        this.init();
-        const ctx = this.ctx;
-        if (!ctx) return;
-        if (ctx.state === 'suspended') {
-          ctx.resume().then(() => { try { cb(ctx); } catch(e){} }).catch(() => {});
-        } else {
-          try { cb(ctx); } catch(e){}
-        }
-      },
-      playClick() {
-        this.runAudio(ctx => {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.connect(g); g.connect(ctx.destination);
-          o.type = 'sine';
-          o.frequency.setValueAtTime(650, ctx.currentTime);
-          o.frequency.exponentialRampToValueAtTime(320, ctx.currentTime + 0.08);
-          g.gain.setValueAtTime(0.08, ctx.currentTime);
-          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
-          o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.08);
-        });
-      },
-      playToastSuccess() {
-        this.runAudio(ctx => {
-          const play = (f,t,d) => {
-            const o = ctx.createOscillator(), g = ctx.createGain();
-            o.connect(g); g.connect(ctx.destination);
-            o.frequency.setValueAtTime(f, t);
-            g.gain.setValueAtTime(0.09, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t+d);
-            o.start(t); o.stop(t+d);
-          };
-          const n = ctx.currentTime;
-          play(523.25, n, 0.12); play(659.25, n+0.06, 0.15);
-        });
-      },
-      playToastError() {
-        this.runAudio(ctx => {
-          const play = (f,t,d) => {
-            const o = ctx.createOscillator(), g = ctx.createGain();
-            o.connect(g); g.connect(ctx.destination);
-            g.gain.setValueAtTime(0.12, t);
-            g.gain.exponentialRampToValueAtTime(0.001, t+d);
-            o.frequency.setValueAtTime(f, t); o.start(t); o.stop(t+d);
-          };
-          const n = ctx.currentTime;
-          play(392, n, 0.12); play(349.23, n+0.08, 0.18);
-        });
-      },
-      playModalOpen() {
-        this.runAudio(ctx => {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.connect(g); g.connect(ctx.destination);
-          o.frequency.setValueAtTime(300, ctx.currentTime);
-          o.frequency.exponentialRampToValueAtTime(450, ctx.currentTime + 0.15);
-          g.gain.setValueAtTime(0.07, ctx.currentTime);
-          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.15);
-          o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.15);
-        });
-      },
-      playModalClose() {
-        this.runAudio(ctx => {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.connect(g); g.connect(ctx.destination);
-          o.frequency.setValueAtTime(450, ctx.currentTime);
-          o.frequency.exponentialRampToValueAtTime(300, ctx.currentTime + 0.12);
-          g.gain.setValueAtTime(0.07, ctx.currentTime);
-          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
-          o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.12);
-        });
-      },
-      playDropdownOpen() {
-        this.runAudio(ctx => {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.connect(g); g.connect(ctx.destination);
-          o.type = 'sine';
-          o.frequency.setValueAtTime(380, ctx.currentTime);
-          o.frequency.exponentialRampToValueAtTime(540, ctx.currentTime + 0.09);
-          g.gain.setValueAtTime(0.06, ctx.currentTime);
-          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.09);
-          o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.09);
-        });
-      },
-      playDropdownSelect() {
-        this.runAudio(ctx => {
-          const o = ctx.createOscillator(), g = ctx.createGain();
-          o.connect(g); g.connect(ctx.destination);
-          o.type = 'triangle';
-          o.frequency.setValueAtTime(580, ctx.currentTime);
-          o.frequency.exponentialRampToValueAtTime(780, ctx.currentTime + 0.08);
-          g.gain.setValueAtTime(0.07, ctx.currentTime);
-          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.08);
-          o.start(ctx.currentTime); o.stop(ctx.currentTime + 0.08);
-        });
-      }
-    };
-    window.SoundFX = SoundFX;
-
     document.addEventListener('alpine:init', () => {
       Alpine.store('moduleFilter', {
         active: (function() {
@@ -200,17 +77,6 @@
           if (!this.active || this.active === 'all') return true;
           if (moduleKey === 'ai_workspace') return true;
           return this.active === moduleKey;
-        }
-      });
-
-      Alpine.store('sound', {
-        muted: localStorage.getItem('sound_muted') !== 'false',
-        toggle() {
-          this.muted = !this.muted;
-          localStorage.setItem('sound_muted', this.muted ? 'true' : 'false');
-          if (window.SoundFX) {
-            window.SoundFX.isMuted = this.muted;
-          }
         }
       });
 
@@ -320,16 +186,11 @@
     window.showToast = (message, type = 'info', redirectUrl = null) =>
       window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type, redirectUrl } }));
 
-    // Universal sound effect on all buttons, links & interactive controls
+    // Clear staff page cache before logout navigation; normal links navigate immediately
     document.addEventListener('click', e => {
       const t = e.target.closest('button, a, input[type=submit], input[type=button], [role=button], .ft-btn, .ft-nav-item, .ft-topbar-icon, .ft-page-btn, summary, [onclick], [hx-get], [hx-post]');
       if (!t) return;
 
-      if (window.SoundFX) {
-        SoundFX.playClick();
-      }
-
-      // Clear staff page cache before logout navigation; normal links navigate immediately
       if (t.tagName === 'A' && t.href && !t.href.startsWith('#') &&
           !t.href.includes('javascript:') && !t.getAttribute('target') &&
           !t.hasAttribute('hx-get') && !t.hasAttribute('hx-post') &&
@@ -471,9 +332,7 @@
 
 <body class="ft-page-bg antialiased"
       data-shell-type="{{ shell_type|default:'admin' }}"
-      x-data="{
-        muted: localStorage.getItem('sound_muted') !== 'false',
-      }"
+      x-data="{}"
       @keydown.escape.window="$dispatch('close-modal'); $dispatch('close-drawer')">
 
   {# ── Global Google-Style Live Loading Progress Bar & Indicator ────────────── #}
@@ -607,9 +466,6 @@
          addToast(msg, type, redirectUrl) {
            const id = Date.now() + Math.random();
            this.toasts.push({ id, message: msg, type, redirectUrl });
-           if (window.SoundFX) {
-             type === 'error' ? SoundFX.playToastError() : SoundFX.playToastSuccess();
-           }
            this.$nextTick(() => { if(window.lucide) lucide.createIcons(); });
            setTimeout(() => this.removeToast(id), 4500);
          },
@@ -665,12 +521,10 @@
              this.message = e.detail.message;
              this.onConfirmCb = () => { e.detail.onConfirm(); this.close(); };
              this.open = true;
-             if(window.SoundFX) SoundFX.playModalOpen();
            });
          },
          close() {
            this.open = false;
-           if(window.SoundFX) SoundFX.playModalClose();
          }
        }"
        x-show="open"

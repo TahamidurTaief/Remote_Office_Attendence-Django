@@ -86,19 +86,6 @@
       </div>
     </div>
 
-    {# Mute toggle #}
-    <button type="button"
-            @click="$store.sound.toggle()"
-            class="ft-btn ft-btn-ghost ft-btn-sm w-8 h-8 p-0 flex items-center justify-center"
-            title="Toggle sound">
-      <span x-show="!$store.sound.muted" class="inline-flex items-center justify-center">
-        <i data-lucide="volume-2" class="w-4 h-4"></i>
-      </span>
-      <span x-show="$store.sound.muted" x-cloak class="inline-flex items-center justify-center">
-        <i data-lucide="volume-x" class="w-4 h-4"></i>
-      </span>
-    </button>
-
     {# Notifications bell #}
     <div class="relative">
       <button type="button"
