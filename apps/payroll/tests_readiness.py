@@ -111,7 +111,7 @@ class PayrollReadinessTests(TestCase):
             status=PayrollRunStatus.DRAFT,
         )
         with self.assertRaises(ValidationError):
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertEqual(EmployeeSalaryAssignment.objects.filter(employee=emp).count(), 0)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), 0)
 

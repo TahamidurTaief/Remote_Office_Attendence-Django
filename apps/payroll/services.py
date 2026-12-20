@@ -815,6 +815,9 @@ class PayrollService:
         for the exact inclusive [payroll_run.period_start, payroll_run.period_end] period,
         using bulk queries and authoritative employee-day calculations.
         """
+        if user is None:
+            raise ValueError("sync requires the acting user")
+
         payroll_run = PayrollRun.objects.select_for_update().get(pk=payroll_run.pk)
         if payroll_run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
             raise ValidationError("Cannot run or modify payroll calculations for locked or disbursed payroll runs.")
@@ -1180,40 +1183,26 @@ class PayrollService:
 
             EmployeePayrollCalculation.objects.filter(pk__in=[c.pk for c in stale_calcs]).delete()
 
-            audit_user = user
-            if audit_user is None:
-                audit_user_id = (
-                    payroll_run.workflow_audits.order_by('-action_at')
-                    .values_list('action_by_id', flat=True)
-                    .first()
-                )
-                if audit_user_id:
-                    from django.contrib.auth import get_user_model
-                    audit_user = get_user_model().objects.filter(pk=audit_user_id).first()
-                if audit_user is None:
-                    from django.contrib.auth import get_user_model
-                    UserModel = get_user_model()
-                    audit_user = UserModel.objects.filter(is_superuser=True).order_by('id').first() or UserModel.objects.order_by('id').first()
+            PayrollWorkflowAudit.objects.create(
+                payroll_run=payroll_run,
+                from_status=payroll_run.status,
+                to_status=payroll_run.status,
+                action_by=user,
+                note=f"Removed {len(stale_calcs)} stale calculations: {', '.join(removed_emp_numbers)}",
+                snapshot_data={
+                    'removed_employees': removed_emp_numbers,
+                    'adjustments_for_removed_employees': adjustments_for_removed,
+                },
+            )
 
-            if audit_user is not None:
-                PayrollWorkflowAudit.objects.create(
-                    payroll_run=payroll_run,
-                    from_status=payroll_run.status,
-                    to_status=payroll_run.status,
-                    action_by=audit_user,
-                    note=f"Removed {len(stale_calcs)} stale calculations: {', '.join(removed_emp_numbers)}",
-                    snapshot_data={
-                        'removed_employees': removed_emp_numbers,
-                        'adjustments_for_removed_employees': adjustments_for_removed,
-                    },
-                )
-
-        snap = dict(payroll_run.configuration_snapshot) if isinstance(payroll_run.configuration_snapshot, dict) else {}
-        snap['skipped_employees'] = skipped
-        snap['removed_stale_employees'] = removed_emp_numbers
-        snap['adjustments_for_removed_employees'] = adjustments_for_removed
-        payroll_run.configuration_snapshot = snap
-        payroll_run.save(update_fields=['configuration_snapshot'])
+        payroll_run.sync_summary = {
+            'skipped_employees': skipped,
+            'removed_stale_employees': removed_emp_numbers,
+            'adjustments_for_removed_employees': adjustments_for_removed,
+            'last_synced_at': timezone.now().isoformat(),
+            'synced_by': user.pk,
+        }
+        payroll_run.save(update_fields=['sync_summary'])
         payroll_run.skipped_employees = skipped
 
         return calculations
@@ -1264,7 +1253,7 @@ class PayrollService:
         if old_status == PayrollRunStatus.DRAFT and target_status == PayrollRunStatus.REVIEW:
             allowed = True
         elif old_status == PayrollRunStatus.REVIEW and target_status == PayrollRunStatus.APPROVED_LOCKED:
-            skipped_employees = (locked_run.configuration_snapshot or {}).get('skipped_employees', [])
+            skipped_employees = (locked_run.sync_summary or {}).get('skipped_employees', [])
             if skipped_employees and not (note or '').strip():
                 raise ValidationError(
                     f"Cannot approve payroll run: {len(skipped_employees)} employee(s) were skipped during sync. "

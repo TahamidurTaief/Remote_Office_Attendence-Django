@@ -314,7 +314,7 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
         ctx['branches'] = Branch.objects.all()
         ctx['payment_modes'] = PaymentMode.choices
         ctx['audits'] = run.workflow_audits.select_related('action_by').order_by('-action_at')[:10]
-        ctx['skipped_employees'] = (run.configuration_snapshot or {}).get('skipped_employees', [])
+        ctx['skipped_employees'] = (run.sync_summary or {}).get('skipped_employees', [])
         ctx['is_locked'] = run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
 
         # Initial calculation pagination
@@ -406,10 +406,10 @@ class PayrollRunSyncView(PayrollManagerMixin, View):
 
         try:
             calcs = PayrollService.sync_payroll_inputs(run, user=request.user)
-            run.refresh_from_db(fields=['configuration_snapshot'])
-            snap = run.configuration_snapshot or {}
-            skipped = snap.get('skipped_employees', [])
-            adj_removed = snap.get('adjustments_for_removed_employees', [])
+            run.refresh_from_db(fields=['sync_summary'])
+            sync_summary = run.sync_summary or {}
+            skipped = sync_summary.get('skipped_employees', [])
+            adj_removed = sync_summary.get('adjustments_for_removed_employees', [])
             summary = f"{len(calcs)} synced, {len(skipped)} skipped"
             if adj_removed:
                 summary += f" | Adjustments for removed employees: {', '.join(adj_removed)}"

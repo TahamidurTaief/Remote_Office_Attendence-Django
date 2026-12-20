@@ -252,7 +252,7 @@ class AutoCloseProvenanceTests(TestCase):
             status=PayrollRunStatus.DRAFT,
         )
         with self.assertRaises(ValidationError) as ctx:
-            PayrollService.sync_payroll_inputs(pr)
+            PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
         self.assertIn("ambiguous checkout", str(ctx.exception).lower())
 
     def test_3_later_authorized_correction_overrides_older_auto_close(self):
@@ -857,7 +857,7 @@ class FailClosedProvenanceRegressionTests(TestCase):
             status=PayrollRunStatus.DRAFT,
         )
         with self.assertRaises(ValidationError) as ctx:
-            PayrollService.sync_payroll_inputs(pr)
+            PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
         self.assertIn("ambiguous checkout", str(ctx.exception).lower())
 
         # Zero historical DB writes

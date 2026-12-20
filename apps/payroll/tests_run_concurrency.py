@@ -114,7 +114,7 @@ class PayrollRunLockAndWorkflowTests(TestCase):
         with self.assertRaises(ValidationError):
             PayrollService.recalculate_employee_for_adjustment(run_stale, self.emp, calc)
         with self.assertRaises(ValidationError):
-            PayrollService.sync_payroll_inputs(run_stale)
+            PayrollService.sync_payroll_inputs(run_stale, user=self.admin)
         with self.assertRaises(ValidationError):
             PayrollService.transition_payroll_status(run_stale, PayrollRunStatus.REVIEW, self.admin)
 

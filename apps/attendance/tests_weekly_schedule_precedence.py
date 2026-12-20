@@ -190,7 +190,7 @@ class WeeklySchedulePrecedenceTests(TestCase):
         PayrollPolicy.objects.create(branch=self.branch_fri_work, absence_divisor_mode=AbsenceDivisorMode.WORKING_DAYS)
 
         run = PayrollRun.objects.create(name="FriWorkRun", period_start=fri, period_end=fri, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         my_calc = next(c for c in calcs if c.employee_id == master.id)
         self.assertEqual(my_calc.unpaid_absent_days, Decimal("1.00"))
         self.assertEqual(my_calc.absence_deduction, Decimal("30000.00"))

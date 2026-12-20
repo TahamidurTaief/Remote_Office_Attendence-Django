@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
@@ -32,6 +32,7 @@ User = get_user_model()
 class PayrollPeriodSyncTests(TestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="period_sync_adm@example.com", password="pass")
         cls.branch = Branch.objects.create(name="Pay Branch", latitude=23.81, longitude=90.41, radius_meters=200)
         OfficeSchedule.objects.update_or_create(
             branch=cls.branch,
@@ -118,7 +119,7 @@ class PayrollPeriodSyncTests(TestCase):
 
         self._attest_coverage(prof, p_start, p_end)
         run = PayrollRun.objects.create(name="Partial", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == master.id)
         self.assertEqual(c.source_total_present_days, Decimal("1.00"))
         self.assertEqual(c.source_total_approved_ot_hours, Decimal("0.00"))
@@ -135,7 +136,7 @@ class PayrollPeriodSyncTests(TestCase):
 
         self._attest_coverage(prof, p_start, p_end)
         run = PayrollRun.objects.create(name="CrossMonth", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == master.id)
         self.assertEqual(c.source_total_approved_leave_days, Decimal("1.00"))
 
@@ -147,7 +148,7 @@ class PayrollPeriodSyncTests(TestCase):
         # Invalid period rejected before mutation
         bad_run = PayrollRun.objects.create(name="Bad", period_start=p_end, period_end=p_start, status=PayrollRunStatus.DRAFT)
         with self.assertRaises(ValidationError):
-            PayrollService.sync_payroll_inputs(bad_run)
+            PayrollService.sync_payroll_inputs(bad_run, user=self.admin)
 
         # Exited before period_start -> 0 eligible days -> excluded
         master, _ = self._make_emp("PAY-3", joined_date=p_start - timedelta(days=20))
@@ -155,7 +156,7 @@ class PayrollPeriodSyncTests(TestCase):
             employee=master, field_changed="status", old_value="Active", new_value="Resigned", effective_date=p_start - timedelta(days=5)
         )
         run = PayrollRun.objects.create(name="EmptyElig", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertFalse(any(c.employee_id == master.id for c in calcs))
 
     def test_4_idempotency_and_approved_only_ot_decimal(self):
@@ -170,8 +171,8 @@ class PayrollPeriodSyncTests(TestCase):
 
         self._attest_coverage(prof, p_start, p_end)
         run = PayrollRun.objects.create(name="Idem", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        c1 = next(c for c in PayrollService.sync_payroll_inputs(run) if c.employee_id == master.id)
-        c2 = next(c for c in PayrollService.sync_payroll_inputs(run) if c.employee_id == master.id)
+        c1 = next(c for c in PayrollService.sync_payroll_inputs(run, user=self.admin) if c.employee_id == master.id)
+        c2 = next(c for c in PayrollService.sync_payroll_inputs(run, user=self.admin) if c.employee_id == master.id)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run, employee=master).count(), 1)
         self.assertEqual(c1.net_payable, c2.net_payable)
         self.assertEqual(c2.source_total_approved_ot_hours, Decimal("1.50"))
@@ -185,20 +186,21 @@ class PayrollPeriodSyncTests(TestCase):
 
         run = PayrollRun.objects.create(name="Lock", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
         with CaptureQueriesContext(connection) as ctx:
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertLessEqual(len(ctx), 50)
 
         before_count = EmployeePayrollCalculation.objects.filter(payroll_run=run).count()
         run.status = PayrollRunStatus.APPROVED_LOCKED
         run.save()
         with self.assertRaises(ValidationError):
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), before_count)
 
 
 class PayrollLeaveWeightingTests(TestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="lw_adm@example.com", password="pass")
         cls.branch = Branch.objects.create(name="LeaveWt Branch", latitude=23.81, longitude=90.41, radius_meters=200)
         OfficeSchedule.objects.update_or_create(
             branch=cls.branch,
@@ -281,7 +283,7 @@ class PayrollLeaveWeightingTests(TestCase):
         LeaveRequest.objects.filter(pk=lr2_half.pk).update(number_of_days=Decimal("0.5"))
 
         run = PayrollRun.objects.create(name="HalfWtRun", period_start=d1, period_end=d2, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c1 = next(c for c in calcs if c.employee_id == m1.id)
         c2 = next(c for c in calcs if c.employee_id == m2.id)
 
@@ -305,7 +307,7 @@ class PayrollLeaveWeightingTests(TestCase):
 
         self._attest_coverage(prof, d2, d2)
         run = PayrollRun.objects.create(name="OutHalfRun", period_start=d2, period_end=d2, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == master.id)
         self.assertEqual(c.source_total_approved_leave_days, Decimal("0.00"))
         self.assertEqual(c.absence_deduction, Decimal("1000.00"))  # Only d2 absent (30000/30), 0 from outside half-day
@@ -319,7 +321,7 @@ class PayrollLeaveWeightingTests(TestCase):
         Attendance.objects.create(employee=prof, date=d2, attendance_type="check_in", type="office", status="on_time", check_in_time=ci, check_out_time=ci + timedelta(hours=8), total_hours=8.0)
 
         run = PayrollRun.objects.create(name="ConflictHalfRun", period_start=d2, period_end=d2, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == master.id)
         self.assertEqual(c.source_total_present_days, Decimal("1.00"))
         self.assertEqual(c.source_total_approved_leave_days, Decimal("0.00"))
@@ -332,15 +334,15 @@ class PayrollLeaveWeightingTests(TestCase):
         LeaveRequest.objects.create(employee=prof, leave_type=lt, start_date=d2, end_date=d2, number_of_days=Decimal("0.5"), reason="First", status="approved")
 
         run = PayrollRun.objects.create(name="OverlapRun", period_start=d2, period_end=d2, status=PayrollRunStatus.DRAFT)
-        PayrollService.sync_payroll_inputs(run)
+        PayrollService.sync_payroll_inputs(run, user=self.admin)
         existing_count = EmployeePayrollCalculation.objects.filter(payroll_run=run).count()
 
         LeaveRequest.objects.create(employee=prof, leave_type=lt, start_date=d2, end_date=d2, number_of_days=Decimal("0.5"), reason="Second", status="approved")
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         run.refresh_from_db()
         self.assertEqual(len(calcs), 0)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), 0)
-        skipped = (run.configuration_snapshot or {}).get("skipped_employees", [])
+        skipped = (run.sync_summary or {}).get("skipped_employees", [])
         self.assertEqual(len(skipped), 1)
         self.assertEqual(skipped[0]["employee_number"], "LW-5")
         self.assertEqual(skipped[0]["reason"], "overlapping leave")
@@ -424,12 +426,12 @@ class PayrollSkipBrokenEmployeesTests(TestCase):
         self._attest_coverage(p_bad, p_start, p_start)
 
         run = PayrollRun.objects.create(name="Skip One Run", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         run.refresh_from_db()
 
         self.assertEqual(len(calcs), 1)
         self.assertEqual(calcs[0].employee_id, m_clean.id)
-        skipped = (run.configuration_snapshot or {}).get("skipped_employees", [])
+        skipped = (run.sync_summary or {}).get("skipped_employees", [])
         self.assertEqual(len(skipped), 1)
         self.assertEqual(skipped[0]["name"], "Rahim Missing")
         self.assertEqual(skipped[0]["reason"], "history unavailable")
@@ -459,12 +461,12 @@ class PayrollSkipBrokenEmployeesTests(TestCase):
         self._attest_coverage(p_rahim, p_start, p_end)
 
         run = PayrollRun.objects.create(name="Bank Cleanse Run", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        PayrollService.sync_payroll_inputs(run)
+        PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run, employee=m_rahim).count(), 1)
 
         # Now Rahim loses coverage for Nov 12 -> skipped on re-sync -> old DRAFT calc deleted
         AttendanceCoverageRecord.objects.filter(employee=p_rahim, date=p_end).delete()
-        PayrollService.sync_payroll_inputs(run)
+        PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run, employee=m_rahim).count(), 0)
 
         self.client.force_login(self.admin)
@@ -481,7 +483,7 @@ class PayrollSkipBrokenEmployeesTests(TestCase):
         self._attest_coverage(p_clean, p_start, p_end)
 
         run = PayrollRun.objects.create(name="Approve Gate Run", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        PayrollService.sync_payroll_inputs(run)
+        PayrollService.sync_payroll_inputs(run, user=self.admin)
         PayrollService.transition_payroll_status(run, PayrollRunStatus.REVIEW, self.admin)
 
         with self.assertRaises(ValidationError):
@@ -500,7 +502,7 @@ class PayrollSkipBrokenEmployeesTests(TestCase):
 
         run = PayrollRun.objects.create(name="Warn Log Run", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
         with self.assertLogs("apps.payroll.services", level="WARNING") as cm:
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertTrue(any("AttendanceCoverageRecord" in msg for msg in cm.output))
 
 
@@ -591,7 +593,7 @@ class PayrollProrationTests(TestCase):
             name="Nov Joiner", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"proration_method": "calendar_days"},
         )
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == m.id)
 
         self.assertEqual(c.total_earnings, Decimal("12000.00"))
@@ -620,7 +622,7 @@ class PayrollProrationTests(TestCase):
             name="Nov Leaver", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"proration_method": "calendar_days"},
         )
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == m.id)
         self.assertEqual(c.structure_snapshot["employed_days"], 10)
         self.assertEqual(c.total_earnings, Decimal("10000.00"))
@@ -638,7 +640,7 @@ class PayrollProrationTests(TestCase):
             name="Nov Join+Leave", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"proration_method": "calendar_days"},
         )
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == m.id)
         self.assertEqual(c.structure_snapshot["employed_days"], 16)
         self.assertEqual(c.total_earnings, Decimal("16000.00"))
@@ -653,7 +655,7 @@ class PayrollProrationTests(TestCase):
             name="Nov None", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"proration_method": "none"},
         )
-        calcs_none = PayrollService.sync_payroll_inputs(run_none)
+        calcs_none = PayrollService.sync_payroll_inputs(run_none, user=self.admin)
         c_none = next(x for x in calcs_none if x.employee_id == m1.id)
         self.assertEqual(c_none.total_earnings, Decimal("30000.00"))
         self.assertEqual(c_none.absence_deduction, Decimal("0.00"))
@@ -665,7 +667,7 @@ class PayrollProrationTests(TestCase):
             name="Nov Prorate+Abs", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"proration_method": "calendar_days"},
         )
-        calcs_abs = PayrollService.sync_payroll_inputs(run_abs)
+        calcs_abs = PayrollService.sync_payroll_inputs(run_abs, user=self.admin)
         c_abs = next(x for x in calcs_abs if x.employee_id == m1.id)
         self.assertEqual(c_abs.total_earnings, Decimal("12000.00"))
         self.assertEqual(c_abs.unpaid_absent_days, Decimal("1.00"))
@@ -1287,3 +1289,143 @@ class MyPayslipsLinkingTests(TestCase):
         self.assertTrue(any("mismatched employee links" in msg for msg in cm.output))
         self.assertContains(resp, "45000")
         self.assertNotContains(resp, "99000")
+
+
+class PayrollSyncSummaryTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.admin = User.objects.create_superuser(email="syncsum_adm@example.com", password="pass")
+        cls.branch = Branch.objects.create(name="SyncSum Branch", latitude=23.81, longitude=90.41, radius_meters=200)
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch,
+            defaults={
+                "office_start_time": datetime.strptime("09:00", "%H:%M").time(),
+                "office_end_time": datetime.strptime("18:00", "%H:%M").time(),
+                "late_after_minutes": 15,
+                "working_days": ["saturday", "sunday", "monday", "tuesday", "wednesday", "thursday"],
+            },
+        )
+        cls.dept = Department.objects.create(name="SyncSumDept")
+        cls.desig = Designation.objects.create(name="SyncSumDesig")
+        cls.comp = SalaryComponent.objects.create(
+            name="Basic", code="SS_BASIC", type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.FIXED, value=Decimal("30000.00"),
+        )
+        cls.struct = SalaryStructure.objects.create(name="SyncSumStd")
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct, salary_component=cls.comp,
+            value_type=SalaryComponentValueType.FIXED, value=Decimal("30000.00"),
+        )
+
+    def _make_emp(self, code):
+        u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
+        m = Employee.objects.create(
+            user=u, employee_number=code, first_name="Sync", last_name=code,
+            department=self.dept, designation=self.desig, branch=self.branch,
+            status=EmployeeStatus.ACTIVE, joined_date=date(2026, 1, 1),
+        )
+        p = EmployeeProfile.objects.create(
+            user=u, master_employee=m, employee_id=code, full_name=f"Sync {code}",
+            phone=f"0179{code[-4:].zfill(7)}", branch=self.branch, is_active=True,
+            joined_date=date(2026, 1, 1),
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=m, salary_structure=self.struct, gross_salary=Decimal("30000.00"),
+            effective_from=date(2026, 1, 1), payment_mode=PaymentMode.BANK,
+        )
+        return m, p
+
+    def test_1_sync_requires_acting_user_and_changes_no_data(self):
+        self._make_emp("SS-01")
+        run = PayrollRun.objects.create(
+            name="No User Run", period_start=date(2026, 10, 1), period_end=date(2026, 10, 1), status=PayrollRunStatus.DRAFT
+        )
+        with self.assertRaisesMessage(ValueError, "sync requires the acting user"):
+            PayrollService.sync_payroll_inputs(run)
+        with self.assertRaisesMessage(ValueError, "sync requires the acting user"):
+            PayrollService.sync_payroll_inputs(run, user=None)
+
+        run.refresh_from_db()
+        self.assertEqual(run.sync_summary, {})
+        self.assertEqual(run.configuration_snapshot, {})
+        self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), 0)
+
+    def test_2_sync_writes_only_to_sync_summary_and_leaves_configuration_snapshot_empty(self):
+        m_ok, p_ok = self._make_emp("SS-02")
+        m_skip, _p_skip = self._make_emp("SS-03")
+        d = date(2026, 10, 5)
+        AttendanceCoverageRecord.objects.create(
+            employee=p_ok, date=d, coverage_state="complete", attestation_source="ingestion_reconciler"
+        )
+        # m_skip has no coverage on d -> skipped in sync_summary
+
+        run = PayrollRun.objects.create(
+            name="Sync Summary Run", period_start=d, period_end=d, status=PayrollRunStatus.DRAFT
+        )
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+
+        self.assertEqual(len(calcs), 1)
+        self.assertEqual(calcs[0].employee_id, m_ok.id)
+        self.assertEqual(run.configuration_snapshot, {})
+        self.assertEqual(run.sync_summary["synced_by"], self.admin.pk)
+        self.assertIn("last_synced_at", run.sync_summary)
+        self.assertEqual(len(run.sync_summary["skipped_employees"]), 1)
+        self.assertEqual(run.sync_summary["skipped_employees"][0]["employee_number"], "SS-03")
+        self.assertEqual(run.sync_summary["removed_stale_employees"], [])
+        self.assertEqual(run.sync_summary["adjustments_for_removed_employees"], [])
+
+        print(f"\n[SYNC_SUMMARY OUTPUT EXAMPLE] {run.sync_summary}")
+
+        # Approve still sees skipped_employees from sync_summary and requires a note
+        PayrollService.transition_payroll_status(run, PayrollRunStatus.REVIEW, self.admin)
+        with self.assertRaises(ValidationError):
+            PayrollService.transition_payroll_status(run, PayrollRunStatus.APPROVED_LOCKED, self.admin)
+        PayrollService.transition_payroll_status(
+            run, PayrollRunStatus.APPROVED_LOCKED, self.admin, note="Proceeding with skipped SS-03"
+        )
+        run.refresh_from_db()
+        self.assertEqual(run.status, PayrollRunStatus.APPROVED_LOCKED)
+
+
+class PayrollSyncSummaryMigrationTests(TransactionTestCase):
+    migrate_from = [("payroll", "0008_payrollrun_unique_payroll_run_period")]
+    migrate_to = [("payroll", "0009_payrollrun_sync_summary")]
+
+    def test_migration_moves_sync_keys_out_of_configuration_snapshot(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_from)
+        old_apps = executor.loader.project_state(self.migrate_from).apps
+        OldPayrollRun = old_apps.get_model("payroll", "PayrollRun")
+
+        run = OldPayrollRun.objects.create(
+            name="Pre-0009 Run",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            status="review",
+            configuration_snapshot={
+                "rounding_rule": "nearest_integer",
+                "skipped_employees": [{"employee_number": "OLD-1", "reason": "history unavailable"}],
+                "removed_stale_employees": ["OLD-2"],
+                "adjustments_for_removed_employees": ["OLD-2 (BONUS: 500.00)"],
+            },
+        )
+
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.migrate_to)
+        new_apps = executor.loader.project_state(self.migrate_to).apps
+        NewPayrollRun = new_apps.get_model("payroll", "PayrollRun")
+
+        migrated = NewPayrollRun.objects.get(pk=run.pk)
+        self.assertEqual(migrated.configuration_snapshot, {"rounding_rule": "nearest_integer"})
+        self.assertEqual(
+            migrated.sync_summary,
+            {
+                "skipped_employees": [{"employee_number": "OLD-1", "reason": "history unavailable"}],
+                "removed_stale_employees": ["OLD-2"],
+                "adjustments_for_removed_employees": ["OLD-2 (BONUS: 500.00)"],
+            },
+        )

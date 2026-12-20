@@ -221,7 +221,7 @@ class EmploymentEligibilityTests(TestCase):
             monthly = get_monthly_report_data(month_start.year, month_start.month, employee_id=prof.id)
         self.assertLessEqual(len(ctx), 15)
 
-        calcs = PayrollService.sync_payroll_inputs(run_draft)
+        calcs = PayrollService.sync_payroll_inputs(run_draft, user=self.admin)
         my_calc = next(c for c in calcs if c.employee_id == master.id)
         self.assertEqual(my_calc.unpaid_absent_days, Decimal(str(monthly["rows"][0]["absent"])))
         existing_count = EmployeePayrollCalculation.objects.filter(payroll_run=run_draft).count()
@@ -231,7 +231,7 @@ class EmploymentEligibilityTests(TestCase):
         unres_master, _ = self._make_emp("ELIG-MIX", joined_date=month_start, status=EmployeeStatus.RESIGNED, is_active=True)
         EmployeeSalaryAssignment.objects.create(employee=unres_master, salary_structure=struct, gross_salary=Decimal("30000.00"), payment_mode=PaymentMode.BANK, effective_from=month_start)
         with self.assertRaises(ValidationError) as cm:
-            PayrollService.sync_payroll_inputs(run_draft)
+            PayrollService.sync_payroll_inputs(run_draft, user=self.admin)
         self.assertIn("ELIG-MIX", str(cm.exception))
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run_draft).count(), existing_count)
         my_calc.refresh_from_db()
@@ -241,7 +241,7 @@ class EmploymentEligibilityTests(TestCase):
         run_draft.status = PayrollRunStatus.APPROVED_LOCKED
         run_draft.save()
         with self.assertRaises(ValidationError):
-            PayrollService.sync_payroll_inputs(run_draft)
+            PayrollService.sync_payroll_inputs(run_draft, user=self.admin)
 
     def test_6_unresolved_employment_with_approved_unpaid_leave_rejected_without_writes(self):
         p_start = date(2026, 10, 25)
@@ -264,7 +264,7 @@ class EmploymentEligibilityTests(TestCase):
             payment_mode=PaymentMode.BANK, effective_from=p_start - timedelta(days=10),
         )
         run = PayrollRun.objects.create(name="LvUnres", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         res_calc = next(c for c in calcs if c.employee_id == res_master.id)
         stored_absent = res_calc.unpaid_absent_days
         stored_count = EmployeePayrollCalculation.objects.filter(payroll_run=run).count()
@@ -293,7 +293,7 @@ class EmploymentEligibilityTests(TestCase):
         self.assertFalse(row["day_calc"]["is_on_leave"])
 
         with self.assertRaises(ValidationError) as cm:
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.admin)
         self.assertIn("ELIG-LV-BAD", str(cm.exception))
         self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), stored_count)
         res_calc.refresh_from_db()
@@ -334,7 +334,7 @@ class EmploymentEligibilityTests(TestCase):
         self.assertFalse(leave_row["day_calc"]["eligibility_conflict"])
 
         run = PayrollRun.objects.create(name="LvValid", period_start=p_start, period_end=p_end, status=PayrollRunStatus.DRAFT)
-        calcs = PayrollService.sync_payroll_inputs(run)
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
         c = next(x for x in calcs if x.employee_id == master.id)
         self.assertEqual(c.source_total_approved_leave_days, Decimal("1.00"))
         self.assertEqual(c.unpaid_absent_days, Decimal("2.00"))

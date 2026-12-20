@@ -395,7 +395,7 @@ class RetentionHistoryTests(TestCase):
                 status=PayrollRunStatus.DRAFT,
             )
             with self.assertRaises(ValidationError) as ctx:
-                PayrollService.sync_payroll_inputs(pr)
+                PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
             self.assertIn("unavailable or expired attendance history", str(ctx.exception).lower())
 
             att_active.refresh_from_db()

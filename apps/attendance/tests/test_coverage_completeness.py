@@ -245,7 +245,7 @@ class CoverageCompletenessIntegrationTests(TestCase):
             "django.utils.timezone.localdate", return_value=FROZEN_NOW.date()
         ):
             with self.assertRaises(ValidationError) as cm:
-                PayrollService.sync_payroll_inputs(run)
+                PayrollService.sync_payroll_inputs(run, user=self.u1)
             self.assertIn("unavailable or expired attendance history", str(cm.exception).lower())
 
         # Reconciled late offline + absent log -> blocked as discrepancy (attest e2 complete)
@@ -274,7 +274,7 @@ class CoverageCompletenessIntegrationTests(TestCase):
             "django.utils.timezone.localdate", return_value=FROZEN_NOW.date()
         ):
             with self.assertRaises(ValidationError) as cm_disc:
-                PayrollService.sync_payroll_inputs(run)
+                PayrollService.sync_payroll_inputs(run, user=self.u1)
             self.assertIn("late offline attendance", str(cm_disc.exception).lower())
 
         # Clean purged_retained with explicit pre_purge_status='absent' -> allowed
@@ -292,7 +292,7 @@ class CoverageCompletenessIntegrationTests(TestCase):
         with patch("django.utils.timezone.now", return_value=FROZEN_NOW), patch(
             "django.utils.timezone.localdate", return_value=FROZEN_NOW.date()
         ):
-            PayrollService.sync_payroll_inputs(run)
+            PayrollService.sync_payroll_inputs(run, user=self.u1)
             e1_calc = run.calculations.get(employee=self.m1)
             self.assertEqual(e1_calc.unpaid_absent_days, decimal.Decimal("1.00"))
 

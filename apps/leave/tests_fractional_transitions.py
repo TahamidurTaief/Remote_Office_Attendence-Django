@@ -237,7 +237,7 @@ class FractionalLeaveTransitionTests(TestCase):
             period_start=d_in,
             period_end=d_in,
         )
-        PayrollService.sync_payroll_inputs(run)
+        PayrollService.sync_payroll_inputs(run, user=self.user)
         calc = run.calculations.get(employee=self.master)
         self.assertEqual(calc.unpaid_absent_days, Decimal("0.50"))
         # Daily rate for Nov (30 days): 30000 / 30 = 1000.00; 0.50 day deduction = 500.00

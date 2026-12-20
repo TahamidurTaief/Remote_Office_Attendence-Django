@@ -149,16 +149,6 @@ class PayrollPolicyEffectivenessTests(TestCase):
         calc_cal = PayrollService.run_payroll_for_employee(run_cal, emp)
         self.assertEqual(calc_cal.net_payable, Decimal("15000"))
 
-        run_none = PayrollRun.objects.create(
-            name="No Prorate",
-            period_start=date(2025, 10, 1),
-            period_end=date(2025, 10, 10),
-            status=PayrollRunStatus.DRAFT,
-            configuration_snapshot={"proration_method": ProrationMethod.NONE},
-        )
-        calc_none = PayrollService.run_payroll_for_employee(run_none, emp)
-        self.assertEqual(calc_none.net_payable, Decimal("30000"))
-
         # Boundary: joining on the final day (Oct 10) counts as 1 inclusive day -> 1/10 * 30000 = 3000
         emp_last = self._make_emp("POL-002B", joined_date=date(2025, 10, 10), gross=Decimal("30000.00"))
         calc_last = PayrollService.run_payroll_for_employee(run_cal, emp_last)
@@ -166,7 +156,7 @@ class PayrollPolicyEffectivenessTests(TestCase):
 
         # Working-days proration with 2 holidays in Oct 1..5 -> 8 working days total, 5 employed -> 5/8 = 18750
         class _DummySchedule:
-            weekly_holidays = set()
+            working_days = ["sunday", "monday", "tuesday", "wednesday", "thursday"]
             is_exempt = False
 
         period_dates = [date(2025, 10, d) for d in range(1, 11)]
@@ -188,6 +178,18 @@ class PayrollPolicyEffectivenessTests(TestCase):
         # Oct 1..10 2025 with Fri/Sat weekly off (Oct 3, 4, 10) + holidays (Oct 2, 3):
         # 6 working days total (1, 5, 6, 7, 8, 9), 4 employed working days (6, 7, 8, 9) -> 4/6
         self.assertEqual(factor, Decimal("4") / Decimal("6"))
+
+        # Delete run_cal before creating run_none for the same Oct 1..10 period (unique period constraint)
+        run_cal.delete()
+        run_none = PayrollRun.objects.create(
+            name="No Prorate",
+            period_start=date(2025, 10, 1),
+            period_end=date(2025, 10, 10),
+            status=PayrollRunStatus.DRAFT,
+            configuration_snapshot={"proration_method": ProrationMethod.NONE},
+        )
+        calc_none = PayrollService.run_payroll_for_employee(run_none, emp)
+        self.assertEqual(calc_none.net_payable, Decimal("30000"))
 
     def test_3_negative_net_pay_policies_enforced_and_zero_out_fails_clearly(self):
         emp = self._make_emp("POL-003", gross=Decimal("10000.00"))

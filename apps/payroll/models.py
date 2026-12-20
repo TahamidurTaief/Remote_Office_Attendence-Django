@@ -155,6 +155,11 @@ class PayrollRun(models.Model):
         blank=True,
         help_text="Immutable snapshot of the configuration at the time of calculation/finalization"
     )
+    sync_summary = models.JSONField(
+        default=dict,
+        blank=True,
+        help_text="Summary of the latest payroll input sync (skipped/removed employees, timestamps, acting user)"
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

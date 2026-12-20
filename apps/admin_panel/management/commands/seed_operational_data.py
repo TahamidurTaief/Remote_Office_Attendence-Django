@@ -1449,11 +1449,12 @@ class Command(BaseCommand):
                 record_metric("PayrollRun", "created")
 
                 # Sync inputs and calculate
-                try:
-                    PayrollService.sync_payroll_inputs(prun)
-                    record_metric("EmployeePayrollCalculation", "created")
-                except Exception as exc:
-                    self.stdout.write(self.style.WARNING(f"Payroll sync notice for {r_name}: {exc}"))
+                if admin_user:
+                    try:
+                        PayrollService.sync_payroll_inputs(prun, user=admin_user)
+                        record_metric("EmployeePayrollCalculation", "created")
+                    except Exception as exc:
+                        self.stdout.write(self.style.WARNING(f"Payroll sync notice for {r_name}: {exc}"))
 
                 # Progress workflow status if not Draft
                 if final_status != PayrollRunStatus.DRAFT and admin_user:

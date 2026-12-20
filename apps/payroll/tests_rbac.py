@@ -235,8 +235,13 @@ class PayrollRBACAuthorizationTests(TestCase):
         other_payslip = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": self.calc_b.pk}))
         self.assertEqual(other_payslip.status_code, 403)
 
-        # Branch B employee can still view own payslip
+        # Branch B employee cannot view own DRAFT payslip (404), but can view once APPROVED_LOCKED
         self.client.force_login(self.user_b)
+        draft_own_payslip = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": self.calc_b.pk}))
+        self.assertEqual(draft_own_payslip.status_code, 404)
+
+        PayrollService.transition_payroll_status(self.payroll_run, PayrollRunStatus.REVIEW, self.user_a)
+        PayrollService.transition_payroll_status(self.payroll_run, PayrollRunStatus.APPROVED_LOCKED, self.user_a)
         own_payslip = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": self.calc_b.pk}))
         self.assertEqual(own_payslip.status_code, 200)
 
