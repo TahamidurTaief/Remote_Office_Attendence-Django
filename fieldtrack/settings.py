@@ -27,6 +27,20 @@ def _parse_comma_separated(value, default=None):
     return list(default) if default else []
 
 
+def _parse_env_int(name, default):
+    val = os.getenv(name)
+    if val is None or not val.strip():
+        return default
+    return int(val.strip())
+
+
+def _parse_env_float(name, default):
+    val = os.getenv(name)
+    if val is None or not val.strip():
+        return default
+    return float(val.strip())
+
+
 # ── ENVIRONMENT & RUNTIME FLAGS ──────────────────────────────────────────────
 
 _is_prod_db = bool(os.getenv('DATABASE_URL') or os.getenv('DB_HOST'))
@@ -78,7 +92,7 @@ SECURE_REFERRER_POLICY = 'same-origin'
 SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').lower() in ('true', '1', 'yes')
 SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False').lower() in ('true', '1', 'yes')
 CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False').lower() in ('true', '1', 'yes')
-SECURE_HSTS_SECONDS = int(os.getenv('SECURE_HSTS_SECONDS', '0'))
+SECURE_HSTS_SECONDS = _parse_env_int('SECURE_HSTS_SECONDS', 0)
 SECURE_HSTS_INCLUDE_SUBDOMAINS = False
 SECURE_HSTS_PRELOAD = False
 TRUST_X_FORWARDED_FOR = os.getenv('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
@@ -180,7 +194,7 @@ WSGI_APPLICATION = 'fieldtrack.wsgi.application'
 # ── DATABASE CONFIGURATION (POSTGRESQL / SQLITE HYBRID) ─────────────────────
 DATABASE_URL = os.getenv('DATABASE_URL', '')
 _sqlite_path = Path(os.getenv('SQLITE_PATH', str(BASE_DIR / 'db.sqlite3'))).resolve()
-_sqlite_timeout = float(os.getenv('SQLITE_TIMEOUT', '20.0'))
+_sqlite_timeout = _parse_env_float('SQLITE_TIMEOUT', 20.0)
 
 if DATABASE_URL:
     db_config = env.db_url_config(DATABASE_URL)
@@ -190,7 +204,7 @@ if DATABASE_URL:
     DATABASES = {
         'default': db_config,
     }
-    DATABASES['default']['CONN_MAX_AGE'] = int(os.getenv('DB_CONN_MAX_AGE', '600'))
+    DATABASES['default']['CONN_MAX_AGE'] = _parse_env_int('DB_CONN_MAX_AGE', 600)
     # If sqlite file exists, make it accessible for data import/sync
     if _sqlite_path.exists():
         DATABASES['sqlite_source'] = {
@@ -204,12 +218,12 @@ elif os.getenv('DB_HOST'):
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.getenv('DB_NAME', 'trackme'),
-            'USER': os.getenv('DB_USER', 'trackme'),
+            'NAME': os.getenv('DB_NAME', 'trackme') or 'trackme',
+            'USER': os.getenv('DB_USER', 'trackme') or 'trackme',
             'PASSWORD': os.getenv('DB_PASSWORD', ''),
             'HOST': os.getenv('DB_HOST'),
-            'PORT': int(os.getenv('DB_PORT', '5432')),
-            'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '600')),
+            'PORT': _parse_env_int('DB_PORT', 5432),
+            'CONN_MAX_AGE': _parse_env_int('DB_CONN_MAX_AGE', 600),
         }
     }
     if _sqlite_path.exists():
@@ -267,18 +281,18 @@ DATETIME_FORMAT = 'd/m/Y g:i A'
 SHORT_DATETIME_FORMAT = 'd/m/Y g:i A'
 
 # Maximum tolerated forward client clock skew for attendance timestamps (seconds).
-ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS = int(
-    os.environ.get('ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', '300')
+ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS = _parse_env_int(
+    'ATTENDANCE_CLIENT_TIME_MAX_FUTURE_SKEW_SECONDS', 300
 )
 
 # Clock-skew gap (seconds) between server time and client_event_time that flags an attendance record for review.
-ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS = int(
-    os.environ.get('ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS', '600')
+ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS = _parse_env_int(
+    'ATTENDANCE_CLIENT_TIME_SKEW_REVIEW_SECONDS', 600
 )
 
 # Maximum hours after shift end that a non-overnight session remains open for normal checkout.
-ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS = int(
-    os.environ.get('ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS', '6')
+ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS = _parse_env_int(
+    'ATTENDANCE_MAX_CHECKOUT_AFTER_SHIFT_HOURS', 6
 )
 
 APPEND_SLASH = True
@@ -369,9 +383,9 @@ def _parse_env_bool(name, default=False):
     raise ImproperlyConfigured(f"Invalid boolean value for {name}: {val!r}")
 
 
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend')
-EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com')
-EMAIL_PORT = int(os.getenv('EMAIL_PORT', '587'))
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend') or 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com') or 'smtp.gmail.com'
+EMAIL_PORT = _parse_env_int('EMAIL_PORT', 587)
 EMAIL_USE_TLS = _parse_env_bool('EMAIL_USE_TLS', default=True)
 EMAIL_USE_SSL = _parse_env_bool('EMAIL_USE_SSL', default=False)
 if EMAIL_USE_TLS and EMAIL_USE_SSL:
@@ -379,8 +393,8 @@ if EMAIL_USE_TLS and EMAIL_USE_SSL:
     raise ImproperlyConfigured("EMAIL_USE_TLS and EMAIL_USE_SSL cannot both be True.")
 EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER', '')
 EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
-EMAIL_TIMEOUT = int(os.getenv('EMAIL_TIMEOUT', '10'))
-DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@fieldtrack.com')
+EMAIL_TIMEOUT = _parse_env_int('EMAIL_TIMEOUT', 10)
+DEFAULT_FROM_EMAIL = os.getenv('DEFAULT_FROM_EMAIL', 'noreply@fieldtrack.com') or 'noreply@fieldtrack.com'
 TAIEFLAB_LOGO_PATH = os.getenv('TAIEFLAB_LOGO_PATH', '')
 
 

@@ -95,6 +95,15 @@ class SessionWritesAndAuthTests(TestCase):
         self.assertFalse(settings.SESSION_SAVE_EVERY_REQUEST)
         self.assertGreaterEqual(settings.SESSION_COOKIE_AGE, 14 * 24 * 60 * 60)
 
+    def test_empty_numeric_env_vars_fallback_to_defaults(self):
+        from unittest.mock import patch
+        from fieldtrack.settings import _parse_env_float, _parse_env_int
+
+        with patch.dict("os.environ", {"EMAIL_PORT": "", "EMAIL_TIMEOUT": "  ", "SQLITE_TIMEOUT": ""}):
+            self.assertEqual(_parse_env_int("EMAIL_PORT", 587), 587)
+            self.assertEqual(_parse_env_int("EMAIL_TIMEOUT", 10), 10)
+            self.assertEqual(_parse_env_float("SQLITE_TIMEOUT", 20.0), 20.0)
+
     def test_login_remember_zero_session_writes_existing_session_middleware_and_logout(self):
         client = Client()
         login_url = reverse("accounts:login")
