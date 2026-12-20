@@ -2,7 +2,9 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -17,10 +19,20 @@ from apps.accounts.rbac_models import (
     UserRoleAssignment,
 )
 from apps.attendance.models import Attendance, AttendanceLocation
-from apps.branches.models import Branch
-from apps.employees.models import EmployeeLocationSync, EmployeeProfile
+from apps.branches.models import Branch, Holiday, OfficeSchedule
+from apps.employees.models import EmployeeProfile
+from apps.leave.models import LeaveRequest, LeaveType
 
 User = get_user_model()
+ALL_WORKING_DAYS = [
+    "saturday",
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+]
 
 
 class AdminLiveAttendanceBoardTests(TestCase):
@@ -32,11 +44,19 @@ class AdminLiveAttendanceBoardTests(TestCase):
             longitude=Decimal("90.412500"),
             radius_meters=200,
         )
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch_a,
+            defaults={"working_days": ALL_WORKING_DAYS},
+        )
         cls.branch_b = Branch.objects.create(
             name="Admin Live Branch B",
             latitude=Decimal("22.356900"),
             longitude=Decimal("91.783200"),
             radius_meters=200,
+        )
+        OfficeSchedule.objects.update_or_create(
+            branch=cls.branch_b,
+            defaults={"working_days": ALL_WORKING_DAYS},
         )
 
         mod_att, _ = Module.objects.get_or_create(code="attendance", defaults={"name": "Attendance"})
@@ -44,6 +64,11 @@ class AdminLiveAttendanceBoardTests(TestCase):
         cls.perm_att, _ = Permission.objects.get_or_create(
             codename="attendance.view",
             defaults={"module": mod_att, "action": act_view, "name": "View Attendance"},
+        )
+
+        cls.leave_type, _ = LeaveType.objects.get_or_create(
+            name="Casual Live Test",
+            defaults={"default_days_per_year": 10, "category": "casual"},
         )
 
         # Admin / superuser with NO employee profile
@@ -147,12 +172,15 @@ class AdminLiveAttendanceBoardTests(TestCase):
         self.assertIn("Live Attendance Board", html)
         self.assertIn("Checked In Now", html)
         self.assertIn("Checked Out", html)
+        self.assertIn("Missed Checkout", html)
+        self.assertIn("Off Today / On Leave", html)
         self.assertIn("Not Yet In", html)
         self.assertIn("Alice Board", html)
         self.assertIn("Bob Board", html)
         self.assertIn("Admin Live Branch A", html)
         self.assertIn("Inside Geofence", html)
         self.assertIn(reverse("attendance:live_locations"), html)
+        self.assertIn("window.location.reload()", html)
         self.assertIn(f'href="{url}"', html)
         self.assertNotIn('href="/attendance/status/"', html)
 
@@ -178,3 +206,122 @@ class AdminLiveAttendanceBoardTests(TestCase):
         html = resp.content.decode("utf-8")
         self.assertIn("Alice Board", html)
         self.assertNotIn("Bob Board", html)
+
+    def test_stale_open_session_from_3_days_ago_is_missed_checkout(self):
+        """Open session from 3 days ago is classified as Missed checkout, not Checked in."""
+        now = timezone.now()
+        three_days_ago = timezone.localdate() - timedelta(days=3)
+
+        Attendance.objects.create(
+            employee=self.emp_a,
+            date=three_days_ago,
+            attendance_type="check_in",
+            check_in_time=now - timedelta(days=3),
+            check_out_time=None,
+            is_expired=False,
+        )
+
+        self.client.force_login(self.admin_no_emp)
+        resp = self.client.get(reverse("admin_panel:live_attendance"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["checked_in_count"], 0)
+        self.assertEqual(resp.context["missed_checkout_count"], 1)
+
+        html = resp.content.decode("utf-8")
+        self.assertIn("Missed checkout", html)
+        self.assertNotIn("72.00 hrs", html)
+
+    def test_employee_on_approved_leave_or_holiday_is_off_today_on_leave(self):
+        """Employee on approved leave or holiday gets Off today / On leave status."""
+        today = timezone.localdate()
+        LeaveRequest.objects.create(
+            employee=self.emp_a,
+            leave_type=self.leave_type,
+            start_date=today,
+            end_date=today,
+            number_of_days=Decimal("1.0"),
+            reason="Personal",
+            status="approved",
+        )
+        Holiday.objects.create(
+            branch=self.branch_b,
+            name="Branch B Holiday",
+            date=today,
+        )
+
+        self.client.force_login(self.admin_no_emp)
+        resp = self.client.get(reverse("admin_panel:live_attendance"))
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["off_today_count"], 2)
+        self.assertEqual(resp.context["not_yet_in_count"], 1)  # mgr_prof only
+
+        html = resp.content.decode("utf-8")
+        self.assertIn("On leave", html)
+        self.assertIn("Off today / On leave", html)
+
+    def test_queries_stay_bounded_as_employee_count_grows(self):
+        """Query count does not grow linearly with employee count."""
+        now = timezone.now()
+        today = timezone.localdate()
+        Attendance.objects.create(
+            employee=self.emp_a,
+            date=today,
+            attendance_type="check_in",
+            check_in_time=now - timedelta(hours=1),
+            is_expired=False,
+        )
+
+        self.client.force_login(self.admin_no_emp)
+        url = reverse("admin_panel:live_attendance")
+
+        with CaptureQueriesContext(connection) as ctx_small:
+            resp_small = self.client.get(url)
+        self.assertEqual(resp_small.status_code, 200)
+
+        # Add 10 more employees with mixed sessions, leaves, and locations
+        for idx in range(10):
+            u = User.objects.create_user(
+                email=f"scale_live_{idx}@example.com",
+                password="password123",
+                role="staff",
+            )
+            emp = EmployeeProfile.objects.create(
+                user=u,
+                employee_id=f"EMP-SCL-{idx:02d}",
+                full_name=f"Scale Emp {idx}",
+                phone=f"017600000{idx:02d}",
+                branch=self.branch_a if idx % 2 == 0 else self.branch_b,
+                is_active=True,
+                joined_date=date(2025, 1, 1),
+            )
+            if idx % 3 == 0:
+                att = Attendance.objects.create(
+                    employee=emp,
+                    date=today,
+                    attendance_type="check_in",
+                    check_in_time=now - timedelta(minutes=30),
+                    is_expired=False,
+                )
+                AttendanceLocation.objects.create(
+                    attendance=att,
+                    event="check_in",
+                    latitude=Decimal("23.810310"),
+                    longitude=Decimal("90.412510"),
+                    address="Scale Loc",
+                    timestamp=now - timedelta(minutes=10),
+                )
+            elif idx % 3 == 1:
+                LeaveRequest.objects.create(
+                    employee=emp,
+                    leave_type=self.leave_type,
+                    start_date=today,
+                    end_date=today,
+                    number_of_days=Decimal("1.0"),
+                    reason="Scale Leave",
+                    status="approved",
+                )
+
+        with CaptureQueriesContext(connection) as ctx_large:
+            resp_large = self.client.get(url)
+        self.assertEqual(resp_large.status_code, 200)
+        self.assertLessEqual(len(ctx_large), len(ctx_small))

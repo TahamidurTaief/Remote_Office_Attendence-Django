@@ -68,151 +68,233 @@ class AdminLiveAttendanceView(AdminRequiredMixin, TemplateView):
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         from django.db.models import OuterRef, Subquery
-        from apps.attendance.models import AttendanceLocation
+        from apps.attendance.models import AttendanceLocation, AttendancePolicy
+        from apps.attendance.schedule_utils import (
+            _SCHEDULE_REQUEST_CACHE,
+            get_branch_schedule,
+            is_session_open_for_event,
+            resolve_employee_holiday,
+            schedule_request_cache,
+        )
+        from apps.branches.models import Holiday
         from apps.branches.utils import is_within_geofence
 
-        scoped_employees = list(
-            get_scoped_employee_queryset(
-                self.request.user, permission_code='attendance.view', action='view'
-            )
-            .select_related('branch', 'master_employee__branch')
-            .order_by('full_name', 'employee_id')
-        )
-
-        today = timezone.localdate()
-        now = timezone.localtime()
-        emp_ids = [e.id for e in scoped_employees]
-
-        open_sessions_by_emp = {}
-        today_sessions_by_emp = defaultdict(list)
-
-        if emp_ids:
-            att_rows = (
-                Attendance.objects.filter(
-                    employee_id__in=emp_ids,
-                    attendance_type='check_in',
-                    is_expired=False,
+        with schedule_request_cache():
+            scoped_employees = list(
+                get_scoped_employee_queryset(
+                    self.request.user, permission_code='attendance.view', action='view'
                 )
-                .filter(Q(date=today) | Q(check_out_time__isnull=True))
-                .order_by('check_in_time', 'id')
+                .select_related(
+                    'branch',
+                    'branch__schedule',
+                    'master_employee',
+                    'master_employee__branch',
+                    'master_employee__branch__schedule',
+                )
+                .order_by('full_name', 'employee_id')
             )
-            for att in att_rows:
-                if att.check_out_time is None:
-                    open_sessions_by_emp[att.employee_id] = att
-                if att.date == today:
-                    today_sessions_by_emp[att.employee_id].append(att)
 
-            latest_sync_ids = [
-                sid for sid in (
-                    EmployeeProfile.objects.filter(id__in=emp_ids)
-                    .annotate(
-                        latest_sync_id=Subquery(
-                            EmployeeLocationSync.objects.filter(
-                                employee_id=OuterRef('pk')
-                            ).order_by('-timestamp', '-id').values('id')[:1]
-                        )
-                    )
-                    .values_list('latest_sync_id', flat=True)
-                ) if sid
-            ]
-            syncs_by_emp = {
-                s.employee_id: s
-                for s in EmployeeLocationSync.objects.filter(id__in=latest_sync_ids)
-            } if latest_sync_ids else {}
+            today = timezone.localdate()
+            now = timezone.localtime()
+            emp_ids = [e.id for e in scoped_employees]
+            emp_by_id = {e.id: e for e in scoped_employees}
 
-            open_session_ids = [s.id for s in open_sessions_by_emp.values()]
-            ci_loc_ids = [
-                lid for lid in (
-                    Attendance.objects.filter(id__in=open_session_ids)
-                    .annotate(
-                        latest_ci_loc_id=Subquery(
-                            AttendanceLocation.objects.filter(
-                                attendance_id=OuterRef('pk'),
-                                event='check_in',
-                                is_expired=False,
-                                latitude__isnull=False,
-                                longitude__isnull=False,
-                            ).order_by('-timestamp', '-id').values('id')[:1]
-                        )
-                    )
-                    .values_list('latest_ci_loc_id', flat=True)
-                ) if lid
-            ] if open_session_ids else []
-            ci_locs_by_att = {
-                loc.attendance_id: loc
-                for loc in AttendanceLocation.objects.filter(id__in=ci_loc_ids)
-            } if ci_loc_ids else {}
-        else:
-            syncs_by_emp = {}
-            ci_locs_by_att = {}
+            # Preload AttendancePolicy and today's Holiday records in O(1) queries
+            policies = list(AttendancePolicy.objects.all())
+            req_cache = _SCHEDULE_REQUEST_CACHE.get()
+            if req_cache is not None:
+                req_cache['all_policies_loaded'] = True
+                req_cache['policies'][None] = next((p for p in policies if p.branch_id is None), None)
+                for p in policies:
+                    if p.branch_id is not None:
+                        req_cache['policies'][p.branch_id] = p
 
-        checked_in_count = 0
-        checked_out_count = 0
-        not_yet_in_count = 0
-        live_rows = []
-
-        for emp in scoped_employees:
-            master = getattr(emp, 'master_employee', None)
-            branch = (
-                getattr(master, 'branch', None)
-                if (master and getattr(master, 'branch_id', None))
-                else getattr(emp, 'branch', None)
-            )
-            open_sess = open_sessions_by_emp.get(emp.id)
-            today_sess = today_sessions_by_emp.get(emp.id, [])
-
-            if open_sess:
-                status_key = 'checked_in'
-                checked_in_count += 1
-                check_in_dt = open_sess.check_in_time
-                elapsed_hours = max(0.0, (now - check_in_dt).total_seconds() / 3600.0) if check_in_dt else 0.0
-                hours_so_far = f"{elapsed_hours:.2f}"
-                sync = syncs_by_emp.get(emp.id)
-                ci_loc = ci_locs_by_att.get(open_sess.id)
-                if sync and (not check_in_dt or sync.timestamp >= check_in_dt):
-                    chosen = sync
+            holidays_today = list(Holiday.objects.filter(date=today))
+            branch_holidays = defaultdict(set)
+            global_holidays = set()
+            for h in holidays_today:
+                if h.branch_id:
+                    branch_holidays[h.branch_id].add(h.date)
                 else:
-                    chosen = ci_loc or sync
-            elif today_sess:
-                status_key = 'checked_out'
-                checked_out_count += 1
-                check_in_dt = today_sess[-1].check_in_time
-                total_hrs = sum(float(s.total_hours or 0) for s in today_sess)
-                hours_so_far = f"{total_hrs:.2f}"
-                chosen = syncs_by_emp.get(emp.id)
+                    global_holidays.add(h.date)
+
+            open_sessions_by_emp = defaultdict(list)
+            today_sessions_by_emp = defaultdict(list)
+
+            if emp_ids:
+                leave_emp_ids = set(
+                    LeaveRequest.objects.filter(
+                        employee_id__in=emp_ids,
+                        status='approved',
+                        start_date__lte=today,
+                        end_date__gte=today,
+                    ).values_list('employee_id', flat=True)
+                )
+
+                att_rows = (
+                    Attendance.objects.filter(
+                        employee_id__in=emp_ids,
+                        attendance_type='check_in',
+                        is_expired=False,
+                    )
+                    .filter(Q(date=today) | Q(check_out_time__isnull=True))
+                    .order_by('-check_in_time', '-id')
+                )
+                for att in att_rows:
+                    if att.check_out_time is None:
+                        open_sessions_by_emp[att.employee_id].append(att)
+                    if att.date == today:
+                        today_sessions_by_emp[att.employee_id].append(att)
+
+                latest_sync_ids = [
+                    sid for sid in (
+                        EmployeeProfile.objects.filter(id__in=emp_ids)
+                        .annotate(
+                            latest_sync_id=Subquery(
+                                EmployeeLocationSync.objects.filter(
+                                    employee_id=OuterRef('pk')
+                                ).order_by('-timestamp', '-id').values('id')[:1]
+                            )
+                        )
+                        .values_list('latest_sync_id', flat=True)
+                    ) if sid
+                ]
+                syncs_by_emp = {
+                    s.employee_id: s
+                    for s in EmployeeLocationSync.objects.filter(id__in=latest_sync_ids)
+                } if latest_sync_ids else {}
+
+                active_open_sess_ids = []
+                active_open_by_emp = {}
+                missed_open_by_emp = {}
+                for eid, open_list in open_sessions_by_emp.items():
+                    emp_obj = emp_by_id[eid]
+                    for sess in open_list:
+                        if is_session_open_for_event(sess, now, employee=emp_obj, local_today=today):
+                            if eid not in active_open_by_emp:
+                                active_open_by_emp[eid] = sess
+                                active_open_sess_ids.append(sess.id)
+                        elif eid not in missed_open_by_emp:
+                            missed_open_by_emp[eid] = sess
+
+                ci_loc_ids = [
+                    lid for lid in (
+                        Attendance.objects.filter(id__in=active_open_sess_ids)
+                        .annotate(
+                            latest_ci_loc_id=Subquery(
+                                AttendanceLocation.objects.filter(
+                                    attendance_id=OuterRef('pk'),
+                                    event='check_in',
+                                    is_expired=False,
+                                    latitude__isnull=False,
+                                    longitude__isnull=False,
+                                ).order_by('-timestamp', '-id').values('id')[:1]
+                            )
+                        )
+                        .values_list('latest_ci_loc_id', flat=True)
+                    ) if lid
+                ] if active_open_sess_ids else []
+                ci_locs_by_att = {
+                    loc.attendance_id: loc
+                    for loc in AttendanceLocation.objects.filter(id__in=ci_loc_ids)
+                } if ci_loc_ids else {}
             else:
-                status_key = 'not_yet_in'
-                not_yet_in_count += 1
-                check_in_dt = None
-                hours_so_far = None
-                chosen = None
+                leave_emp_ids = set()
+                syncs_by_emp = {}
+                ci_locs_by_att = {}
+                active_open_by_emp = {}
+                missed_open_by_emp = {}
 
-            if chosen and chosen.latitude is not None and chosen.longitude is not None:
-                last_location_time = chosen.timestamp
-                if branch:
-                    within_geofence, _ = is_within_geofence(
-                        float(chosen.latitude), float(chosen.longitude), branch
-                    )
+            checked_in_count = 0
+            checked_out_count = 0
+            missed_checkout_count = 0
+            off_today_count = 0
+            not_yet_in_count = 0
+            live_rows = []
+
+            for emp in scoped_employees:
+                master = getattr(emp, 'master_employee', None)
+                branch = (
+                    getattr(master, 'branch', None)
+                    if (master and getattr(master, 'branch_id', None))
+                    else getattr(emp, 'branch', None)
+                )
+                active_open_sess = active_open_by_emp.get(emp.id)
+                missed_open_sess = missed_open_by_emp.get(emp.id)
+                today_sess = today_sessions_by_emp.get(emp.id, [])
+
+                if active_open_sess:
+                    status_key = 'checked_in'
+                    checked_in_count += 1
+                    check_in_dt = active_open_sess.check_in_time
+                    elapsed_hours = max(0.0, (now - check_in_dt).total_seconds() / 3600.0) if check_in_dt else 0.0
+                    hours_so_far = f"{elapsed_hours:.2f}"
+                    sync = syncs_by_emp.get(emp.id)
+                    ci_loc = ci_locs_by_att.get(active_open_sess.id)
+                    if sync and (not check_in_dt or sync.timestamp >= check_in_dt):
+                        chosen = sync
+                    else:
+                        chosen = ci_loc or sync
+                elif missed_open_sess:
+                    status_key = 'missed_checkout'
+                    missed_checkout_count += 1
+                    check_in_dt = missed_open_sess.check_in_time
+                    hours_so_far = None
+                    chosen = None
+                elif today_sess:
+                    status_key = 'checked_out'
+                    checked_out_count += 1
+                    check_in_dt = today_sess[0].check_in_time
+                    total_hrs = sum(float(s.total_hours or 0) for s in today_sess)
+                    hours_so_far = f"{total_hrs:.2f}"
+                    chosen = syncs_by_emp.get(emp.id)
                 else:
+                    schedule = get_branch_schedule(emp)
+                    is_holiday = resolve_employee_holiday(
+                        emp,
+                        today,
+                        schedule=schedule,
+                        branch_holidays=branch_holidays,
+                        global_holidays=global_holidays,
+                    )
+                    if emp.id in leave_emp_ids or is_holiday:
+                        status_key = 'off_today'
+                        off_today_count += 1
+                    else:
+                        status_key = 'not_yet_in'
+                        not_yet_in_count += 1
+                    check_in_dt = None
+                    hours_so_far = None
+                    chosen = None
+
+                if chosen and chosen.latitude is not None and chosen.longitude is not None:
+                    last_location_time = chosen.timestamp
+                    if branch:
+                        within_geofence, _ = is_within_geofence(
+                            float(chosen.latitude), float(chosen.longitude), branch
+                        )
+                    else:
+                        within_geofence = None
+                else:
+                    last_location_time = None
                     within_geofence = None
-            else:
-                last_location_time = None
-                within_geofence = None
 
-            live_rows.append({
-                'employee_id': emp.employee_id,
-                'full_name': emp.full_name,
-                'branch_name': branch.name if branch else 'Not assigned',
-                'status_key': status_key,
-                'check_in_time': check_in_dt,
-                'hours_so_far': hours_so_far,
-                'last_location_time': last_location_time,
-                'is_within_geofence': within_geofence,
-            })
+                live_rows.append({
+                    'employee_id': emp.employee_id,
+                    'full_name': emp.full_name,
+                    'branch_name': branch.name if branch else 'Not assigned',
+                    'status_key': status_key,
+                    'check_in_time': check_in_dt,
+                    'hours_so_far': hours_so_far,
+                    'last_location_time': last_location_time,
+                    'is_within_geofence': within_geofence,
+                })
 
         context.update({
             'checked_in_count': checked_in_count,
             'checked_out_count': checked_out_count,
+            'missed_checkout_count': missed_checkout_count,
+            'off_today_count': off_today_count,
             'not_yet_in_count': not_yet_in_count,
             'live_rows': live_rows,
             'total_employees': len(scoped_employees),

@@ -7,6 +7,10 @@
        init() {
          this.refreshLocations();
        },
+       refreshBoard() {
+         this.loading = true;
+         window.location.reload();
+       },
        async refreshLocations() {
          this.loading = true;
          try {
@@ -52,13 +56,13 @@
       </p>
     </div>
     <div class="flex items-center gap-2.5 flex-wrap">
-      <c-button type="button" @click="refreshLocations()" variant="primary" icon="refresh-cw" label="Refresh" size="sm"></c-button>
+      <c-button type="button" @click="refreshBoard()" variant="primary" icon="refresh-cw" label="Refresh" size="sm"></c-button>
       <c-button href="{% url 'admin_panel:attendance_list' %}" variant="secondary" icon="list" label="Attendance Logs" size="sm"></c-button>
     </div>
   </div>
 
   {# ── Summary KPI Cards (Cotton c-kpi-widget) ─────────────────────────────── #}
-  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
     <c-kpi-widget
       label="Checked In Now"
       value="{{ checked_in_count }}"
@@ -70,6 +74,18 @@
       value="{{ checked_out_count }}"
       icon="log-out"
       color="primary"></c-kpi-widget>
+
+    <c-kpi-widget
+      label="Missed Checkout"
+      value="{{ missed_checkout_count }}"
+      icon="alert-circle"
+      color="danger"></c-kpi-widget>
+
+    <c-kpi-widget
+      label="Off Today / On Leave"
+      value="{{ off_today_count }}"
+      icon="calendar-off"
+      color="neutral"></c-kpi-widget>
 
     <c-kpi-widget
       label="Not Yet In"
@@ -104,8 +120,12 @@
             </div>
             {% if row.status_key == 'checked_in' %}
               <c-badge variant="success" label="Checked In" dot="true"></c-badge>
+            {% elif row.status_key == 'missed_checkout' %}
+              <c-badge variant="danger" label="Missed checkout"></c-badge>
             {% elif row.status_key == 'checked_out' %}
               <c-badge variant="info" label="Checked Out"></c-badge>
+            {% elif row.status_key == 'off_today' %}
+              <c-badge variant="neutral" label="Off today / On leave"></c-badge>
             {% else %}
               <c-badge variant="neutral" label="Not Yet In"></c-badge>
             {% endif %}
@@ -113,44 +133,68 @@
         </td>
         <td class="text-xs" style="color:var(--text-secondary)">{{ row.branch_name }}</td>
         <td class="text-xs font-medium text-gray-900 dark:text-white">
-          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
-                x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
-                x-cloak></span>
-          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+          {% if row.status_key == 'checked_in' %}
+            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
+                  x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+                  x-cloak></span>
+            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+              {% if row.check_in_time %}{{ row.check_in_time|date:"h:i A" }}{% else %}—{% endif %}
+            </span>
+          {% elif row.status_key == 'missed_checkout' %}
+            {% if row.check_in_time %}{{ row.check_in_time|date:"M d, h:i A" }}{% else %}—{% endif %}
+          {% else %}
             {% if row.check_in_time %}{{ row.check_in_time|date:"h:i A" }}{% else %}—{% endif %}
-          </span>
+          {% endif %}
         </td>
         <td class="text-xs font-semibold text-gray-900 dark:text-white">
-          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
-                x-text="formatHours(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
-                x-cloak></span>
-          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+          {% if row.status_key == 'checked_in' %}
+            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
+                  x-text="formatHours(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+                  x-cloak></span>
+            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+              {% if row.hours_so_far %}{{ row.hours_so_far }} hrs{% else %}—{% endif %}
+            </span>
+          {% else %}
             {% if row.hours_so_far %}{{ row.hours_so_far }} hrs{% else %}—{% endif %}
-          </span>
+          {% endif %}
         </td>
         <td class="text-xs" style="color:var(--text-secondary)">
-          <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp"
-                x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.timestamp)"
-                x-cloak></span>
-          <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp)">
+          {% if row.status_key == 'checked_in' %}
+            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp"
+                  x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.timestamp)"
+                  x-cloak></span>
+            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp)">
+              {% if row.last_location_time %}{{ row.last_location_time|date:"h:i A" }}{% else %}—{% endif %}
+            </span>
+          {% else %}
             {% if row.last_location_time %}{{ row.last_location_time|date:"h:i A" }}{% else %}—{% endif %}
-          </span>
+          {% endif %}
         </td>
         <td>
-          <template x-if="liveMap['{{ row.employee_id|escapejs }}']">
-            <span>
-              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === true">
+          {% if row.status_key == 'checked_in' %}
+            <template x-if="liveMap['{{ row.employee_id|escapejs }}']">
+              <span>
+                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === true">
+                  <c-badge variant="success" label="Inside Geofence"></c-badge>
+                </template>
+                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === false">
+                  <c-badge variant="warning" label="Outside Geofence"></c-badge>
+                </template>
+                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === null">
+                  <c-badge variant="neutral" label="No Branch"></c-badge>
+                </template>
+              </span>
+            </template>
+            <span x-show="!liveMap['{{ row.employee_id|escapejs }}']">
+              {% if row.is_within_geofence is True %}
                 <c-badge variant="success" label="Inside Geofence"></c-badge>
-              </template>
-              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === false">
+              {% elif row.is_within_geofence is False %}
                 <c-badge variant="warning" label="Outside Geofence"></c-badge>
-              </template>
-              <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === null">
-                <c-badge variant="neutral" label="No Branch"></c-badge>
-              </template>
+              {% else %}
+                <c-badge variant="neutral" label="—"></c-badge>
+              {% endif %}
             </span>
-          </template>
-          <span x-show="!liveMap['{{ row.employee_id|escapejs }}']">
+          {% else %}
             {% if row.is_within_geofence is True %}
               <c-badge variant="success" label="Inside Geofence"></c-badge>
             {% elif row.is_within_geofence is False %}
@@ -158,7 +202,7 @@
             {% else %}
               <c-badge variant="neutral" label="—"></c-badge>
             {% endif %}
-          </span>
+          {% endif %}
         </td>
       </tr>
       {% empty %}
