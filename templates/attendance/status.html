@@ -19,6 +19,15 @@
     </div>
   </div>
 
+  {% if not employee %}
+  <c-card>
+    <c-empty-state
+      icon="user-x"
+      title="{{ error_message|default:'No employee profile linked' }}"
+      description="Your account is not linked to an employee profile. Ask HR/admin to create one.">
+    </c-empty-state>
+  </c-card>
+  {% else %}
   {% if error_message %}
   <div class="p-4 bg-red-50 border border-red-200 text-red-700 rounded-card text-xs flex items-center gap-2">
     <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
@@ -221,12 +230,12 @@
         <div class="space-y-4 pt-2">
           <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-800">
             <span class="text-[12px] text-gray-500 dark:text-gray-400 font-medium">Assigned Branch</span>
-            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{{ branch.name|default:"Head Office" }}</span>
+            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{{ branch.name|default:"Not assigned" }}</span>
           </div>
 
           <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-800">
             <span class="text-[12px] text-gray-500 dark:text-gray-400 font-medium">Geofence Radius</span>
-            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{{ branch.geofence_radius|default:200 }} meters</span>
+            <span class="text-[12px] font-bold text-gray-900 dark:text-white">{% if branch %}{% if branch.radius_meters is not None %}{{ branch.radius_meters }} meters{% elif branch.geofence_radius is not None %}{{ branch.geofence_radius }} meters{% else %}Not assigned{% endif %}{% else %}Not assigned{% endif %}</span>
           </div>
 
           <div class="flex items-center justify-between border-b pb-3 border-gray-100 dark:border-gray-800">
@@ -248,6 +257,7 @@
     </div>
 
   </div>
+  {% endif %}
 
 </div>
 </c-app-shell>

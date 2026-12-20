@@ -208,7 +208,7 @@ def attendance_status(request):
                     'recent_locations': [],
                     'branch': None,
                     'total_hours_today': 0,
-                }, status=404)
+                }, status=200)
             return JsonResponse({'success': False, 'error': 'Employee profile not found.'}, status=404)
 
         if not employee.is_active:
@@ -223,7 +223,7 @@ def attendance_status(request):
                     'recent_locations': [],
                     'branch': None,
                     'total_hours_today': 0,
-                }, status=403)
+                }, status=200)
             return JsonResponse({'success': False, 'error': 'Employee profile is inactive.'}, status=403)
 
         if not check_role(request.user):
