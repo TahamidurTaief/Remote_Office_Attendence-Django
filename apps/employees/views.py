@@ -642,7 +642,7 @@ class EmployeeMasterDetailView(AdminRequiredMixin, DetailView):
 
     def get_queryset(self):
         base_qs = Employee.objects.select_related(
-            'branch', 'department', 'designation', 'reporting_manager', 'user'
+            'branch', 'department', 'designation', 'reporting_manager', 'user', 'payment_destination'
         ).prefetch_related(
             'direct_reports',
             'employment_history__approved_by',
@@ -776,10 +776,32 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
             department=form.cleaned_data.get('department'),
             action='edit',
         )
-        old_instance = Employee.objects.get(pk=self.object.pk)
+        old_instance = Employee.objects.select_related('payment_destination').get(pk=self.object.pk)
         old_status = old_instance.status
+        old_dest = getattr(old_instance, 'payment_destination', None)
+        old_acc_masked = old_dest.masked_account if old_dest else (
+            f"••••{old_instance.bank_account[-4:]}" if old_instance.bank_account else ""
+        )
 
-        response = super().form_valid(form)
+        from django.core.exceptions import ValidationError as DjangoValidationError
+        try:
+            response = super().form_valid(form)
+        except DjangoValidationError as exc:
+            if hasattr(exc, 'message_dict'):
+                field_map = {
+                    'bank': 'bank_name',
+                    'account_number': 'bank_account',
+                    'wallet_number': 'bank_account',
+                }
+                for fld, msgs in exc.message_dict.items():
+                    target_fld = field_map.get(fld, fld)
+                    if target_fld not in form.fields:
+                        target_fld = None
+                    for msg in msgs:
+                        form.add_error(target_fld, msg)
+            else:
+                form.add_error(None, exc)
+            return self.form_invalid(form)
         employee = self.object
         reason_text = (self.request.POST.get('change_reason') or 'Admin update').strip()
 
@@ -807,6 +829,29 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
             )
 
 
+        # Track masked bank_account change via PayrollPaymentDestination
+        from apps.payroll.models import PayrollPaymentDestination
+        new_dest = PayrollPaymentDestination.objects.filter(employee=employee).first()
+        new_acc_masked = new_dest.masked_account if new_dest else ""
+        if old_acc_masked != new_acc_masked:
+            old_values['bank_account'] = old_acc_masked
+            new_values['bank_account'] = new_acc_masked
+            EmploymentHistory.objects.create(
+                employee=employee,
+                field_changed='bank_account',
+                old_value=old_acc_masked,
+                new_value=new_acc_masked,
+                reason=reason_text,
+                approved_by=self.request.user,
+                effective_date=timezone.now().date(),
+            )
+            log_audit(
+                actor=self.request.user,
+                action='employee_bank_account_changed',
+                target=employee,
+                summary=f"Changed bank_account: {old_acc_masked or 'None'} → {new_acc_masked or 'None'}",
+            )
+
         # Track other field changes
         fields_to_track = [
             'first_name', 'last_name', 'dob', 'gender', 'national_id',
@@ -814,7 +859,7 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
             'emergency_contact_name', 'emergency_contact_phone', 'emergency_contact_relation', 'emergency_contact_address',
             'branch', 'department', 'designation', 'reporting_manager', 'joined_date',
             'employment_type', 'shift', 'weekly_holiday_policy',
-            'basic_salary', 'salary_structure', 'bank_name', 'bank_account', 'payment_method',
+            'basic_salary', 'salary_structure', 'bank_name', 'payment_method',
             'tax_profile', 'pf_enabled', 'overtime_policy', 'user', 'data_scope', 'mfa_required'
         ]
 

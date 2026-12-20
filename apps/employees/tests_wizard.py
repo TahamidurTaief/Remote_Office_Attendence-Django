@@ -565,10 +565,11 @@ class EmployeeWizardFullTestSuite(TestCase):
         emp.refresh_from_db()
         self.assertEqual(emp.payment_method, 'bank')
         self.assertEqual(emp.bank_name, 'The City Bank Limited')
-        self.assertEqual(emp.bank_account, '98765432101')
+        self.assertEqual(emp.bank_account, '')
         self.assertTrue(hasattr(emp, 'payment_destination'))
         dest = emp.payment_destination
         self.assertEqual(dest.payment_type, 'bank')
+        self.assertEqual(dest.get_account_number(), '98765432101')
         self.assertEqual(dest.account_holder_name, 'Bank User Official')
 
     def test_wizard_step_3_mfs_method(self):
@@ -592,7 +593,7 @@ class EmployeeWizardFullTestSuite(TestCase):
 
         emp.refresh_from_db()
         self.assertEqual(emp.payment_method, 'mfs')
-        self.assertEqual(emp.bank_account, '01711223344')
+        self.assertEqual(emp.bank_account, '')
         dest = emp.payment_destination
         self.assertEqual(dest.payment_type, 'mfs')
         self.assertEqual(dest.mfs_provider, 'bkash')

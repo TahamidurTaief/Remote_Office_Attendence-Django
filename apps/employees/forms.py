@@ -772,6 +772,15 @@ class EmployeeMasterForm(forms.ModelForm):
             self.fields['designation'].queryset = Designation.objects.filter(is_active=True)
 
         if self.instance and self.instance.pk:
+            dest = getattr(self.instance, 'payment_destination', None)
+            if dest and not self.initial.get('bank_account'):
+                if dest.payment_type == 'mfs':
+                    raw_acc = dest.get_wallet_number()
+                else:
+                    raw_acc = dest.get_account_number() or dest.get_wallet_number()
+                if raw_acc:
+                    self.fields['bank_account'].initial = raw_acc
+                    self.initial['bank_account'] = raw_acc
             from apps.employees.models import EmployeeProfile
             profile = getattr(self.instance, 'legacy_profile', None)
             if not profile and self.instance.user_id:
@@ -823,6 +832,9 @@ class EmployeeMasterForm(forms.ModelForm):
         return cleaned_data
 
     def save(self, commit=True):
+        raw_bank_account = (self.cleaned_data.get('bank_account') or '').strip()
+        # Never store plain-text account numbers on Employee.bank_account
+        self.instance.bank_account = ''
         instance = super().save(commit=commit)
         if commit and instance.pk:
             from apps.employees.reconciliation import ensure_legacy_profile_for_employee
@@ -839,19 +851,20 @@ class EmployeeMasterForm(forms.ModelForm):
         if commit and instance.pk:
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
             pm = self.cleaned_data.get('payment_method') or 'bank'
-            dest_data = {
-                'bank_name': self.cleaned_data.get('bank_name'),
-                'account_number': self.cleaned_data.get('bank_account'),
-                'account_holder_name': instance.get_full_name(),
-            }
-            try:
+            bank_name_val = (self.cleaned_data.get('bank_name') or '').strip()
+            has_existing_dest = hasattr(instance, 'payment_destination')
+            if raw_bank_account or bank_name_val or pm == 'cash' or has_existing_dest:
+                dest_data = {
+                    'bank_name': bank_name_val,
+                    'account_number': raw_bank_account,
+                    'wallet_number': raw_bank_account,
+                    'account_holder_name': instance.get_full_name(),
+                }
                 PayrollPaymentDestinationService.save_destination(
                     employee=instance,
                     payment_type=pm,
-                    data=dest_data
+                    data=dest_data,
                 )
-            except Exception as e:
-                logger.warning("Could not sync payment destination during EmployeeMasterForm save: %s", e)
         return instance
 
 
@@ -1489,6 +1502,10 @@ class WizardStep3Form(forms.ModelForm):
         return cleaned_data
 
     def save(self, commit=True):
+        raw_bank_account = (self.cleaned_data.get('bank_account') or '').strip()
+        raw_wallet = (self.cleaned_data.get('wallet_number') or raw_bank_account).strip()
+        # Never store plain-text account numbers on Employee.bank_account
+        self.instance.bank_account = ''
         employee = super().save(commit=commit)
         if commit and employee.pk:
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
@@ -1498,21 +1515,18 @@ class WizardStep3Form(forms.ModelForm):
                 'bank_name': self.cleaned_data.get('bank_name'),
                 'branch': self.cleaned_data.get('branch'),
                 'account_holder_name': (self.cleaned_data.get('account_holder_name') or employee.get_full_name()).strip(),
-                'account_number': self.cleaned_data.get('bank_account'),
+                'account_number': raw_bank_account,
                 'routing_number': self.cleaned_data.get('routing_number'),
                 'mfs_provider': self.cleaned_data.get('mfs_provider'),
-                'wallet_number': self.cleaned_data.get('wallet_number') or self.cleaned_data.get('bank_account'),
+                'wallet_number': raw_wallet,
                 'transaction_id': self.cleaned_data.get('transaction_id') or '',
                 'notes': self.cleaned_data.get('transaction_id') or '',
             }
-            try:
-                PayrollPaymentDestinationService.save_destination(
-                    employee=employee,
-                    payment_type=pm,
-                    data=dest_data
-                )
-            except Exception as e:
-                logger.warning("Could not sync payment destination during WizardStep3Form save: %s", e)
+            PayrollPaymentDestinationService.save_destination(
+                employee=employee,
+                payment_type=pm,
+                data=dest_data,
+            )
         return employee
 
 

@@ -184,7 +184,7 @@
                             </c-info-field>
                             <c-info-field label="Salary Structure" :value="employee.salary_structure|default:''"></c-info-field>
                             <c-info-field label="Bank Name" :value="employee.bank_name|default:''"></c-info-field>
-                            <c-info-field label="Bank Account" :value="employee.bank_account|default:''" extra_class="font-mono"></c-info-field>
+                            <c-info-field label="Bank Account" :value="employee.payment_destination.masked_account|default:''" extra_class="font-mono"></c-info-field>
                             <c-info-field label="Payment Method" :value="employee.get_payment_method_display|default:''" extra_class="capitalize"></c-info-field>
                             <c-info-field label="Tax Profile" :value="employee.tax_profile|default:''"></c-info-field>
                             <c-info-field label="Provident Fund (PF)">

@@ -278,7 +278,7 @@ class PayrollPaymentDestinationService:
         if destination.payment_type == PaymentType.BANK:
             employee.payment_method = 'bank'
             employee.bank_name = destination.bank_name
-            employee.bank_account = destination.get_account_number()
+            employee.bank_account = ''
             emp_updated = True
 
             # Sync primary EmployeeBankAccount if bank and branch foreign keys exist
@@ -297,7 +297,7 @@ class PayrollPaymentDestinationService:
         elif destination.payment_type == PaymentType.MFS:
             employee.payment_method = 'mfs'
             employee.bank_name = f"MFS - {destination.get_mfs_provider_display()}"
-            employee.bank_account = destination.get_wallet_number()
+            employee.bank_account = ''
             emp_updated = True
             # Deactivate bank accounts to avoid stale active bank records
             EmployeeBankAccount.objects.filter(employee=employee).update(is_active=False, is_primary=False)
@@ -308,8 +308,7 @@ class PayrollPaymentDestinationService:
             elif destination.mfs_provider:
                 employee.bank_name = f"MFS - {destination.get_mfs_provider_display()}"
             raw_acc = destination.get_account_number()
-            raw_wallet = destination.get_wallet_number()
-            employee.bank_account = raw_acc or raw_wallet or ''
+            employee.bank_account = ''
             emp_updated = True
             if destination.bank and destination.branch and raw_acc:
                 account = EmployeeBankAccount.objects.filter(employee=employee, is_primary=True).first()
