@@ -77,8 +77,9 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
 
     @property
     def security_policy(self):
-        policy = SecurityPolicy.objects.filter(role=self.role).first()
-        return policy
+        if not hasattr(self, '_security_policy_cache'):
+            self._security_policy_cache = SecurityPolicy.objects.filter(role=self.role).first()
+        return self._security_policy_cache
 
     @property
     def idle_timeout_minutes(self):

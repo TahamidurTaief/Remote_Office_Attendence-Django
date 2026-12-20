@@ -122,8 +122,8 @@ class MFARequiredMiddleware:
         return response
 
     def _check_mfa_required(self, request):
-        from apps.accounts.models import SecurityPolicy, UserSecurityProfile
-        policy = SecurityPolicy.objects.filter(role=request.user.role).first()
+        from apps.accounts.models import UserSecurityProfile
+        policy = getattr(request.user, 'security_policy', None)
         if policy and policy.mfa_required:
             sec_prof = getattr(request.user, 'security_profile', None)
             if sec_prof is None:

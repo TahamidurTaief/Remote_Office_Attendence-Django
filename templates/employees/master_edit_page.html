@@ -110,9 +110,17 @@
                             {% if form.designation.errors %}<p class="mt-1 text-xs text-red-600">{{ form.designation.errors.0 }}</p>{% endif %}
                         </div>
 
-                        <c-select label="REPORTING MANAGER" name="reporting_manager" value="{{ form.reporting_manager.value|default:'' }}" is_django_form="true" error="{{ form.reporting_manager.errors.0 }}">
-                            {{ form.reporting_manager }}
-                        </c-select>
+                        <c-htmx-autocomplete
+                            label="REPORTING MANAGER"
+                            name="reporting_manager"
+                            id="id_reporting_manager"
+                            search_url="{% url 'employees:api_manager_autocomplete' %}"
+                            value="{{ form.reporting_manager.value|default:'' }}"
+                            display_label="{{ form.reporting_manager_display|default:'' }}"
+                            exclude_pk="{{ form.instance.pk|default:'' }}"
+                            placeholder="Search manager by name or ID..."
+                            error="{{ form.reporting_manager.errors.0 }}"
+                        ></c-htmx-autocomplete>
                         <c-select label="LIFECYCLE STATUS *" name="status" value="{{ form.status.value|default:'' }}" is_django_form="true" error="{{ form.status.errors.0 }}">
                             {{ form.status }}
                         </c-select>
@@ -140,9 +148,18 @@
                         </div>
                         {% if form.user %}
                         <div class="grid-cols-1 md:col-span-2 lg:col-span-3">
-                            <c-select label="LINK AUTH ACCOUNT (CUSTOMUSER)" name="user" value="{{ form.user.value|default:'' }}" is_django_form="true" error="{{ form.user.errors.0 }}" help="Optional. Link to enable user login when status allows.">
-                                {{ form.user }}
-                            </c-select>
+                            <c-htmx-autocomplete
+                                label="LINK AUTH ACCOUNT (CUSTOMUSER)"
+                                name="user"
+                                id="id_user"
+                                search_url="{% url 'employees:api_user_autocomplete' %}"
+                                value="{{ form.user.value|default:'' }}"
+                                display_label="{{ form.user_display|default:'' }}"
+                                exclude_pk="{{ form.instance.pk|default:'' }}"
+                                placeholder="Search user by email or phone..."
+                                error="{{ form.user.errors.0 }}"
+                                help="Optional. Link to enable user login when status allows."
+                            ></c-htmx-autocomplete>
                         </div>
                         {% endif %}
                         <div class="grid-cols-1 md:col-span-2 lg:col-span-3">

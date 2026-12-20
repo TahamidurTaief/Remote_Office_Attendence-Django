@@ -38,6 +38,20 @@
             </div>
         </div>
 
+        <!-- Sync Banner for Unlinked Profiles -->
+        {% if can_sync_profiles and unsynced_profiles_count %}
+        <div class="flex flex-wrap items-center justify-between gap-3 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 px-4 py-2.5 rounded-xl text-xs">
+            <div class="flex items-center gap-2 text-amber-800 dark:text-amber-200 font-medium">
+                <i data-lucide="refresh-cw" class="w-4 h-4 shrink-0"></i>
+                <span>{{ unsynced_profiles_count }} profile{{ unsynced_profiles_count|pluralize }} need sync</span>
+            </div>
+            <form method="post" action="{% url 'employees:reconcile_profiles' %}">
+                {% csrf_token %}
+                <c-button type="submit" variant="secondary" size="sm" icon="refresh-cw" label="Sync Now"></c-button>
+            </form>
+        </div>
+        {% endif %}
+
         <!-- Expandable Import Panel -->
         {% if import_result %}
         <c-alert variant="{% if import_result.skipped > 0 %}warning{% else %}success{% endif %}" title="CSV Import Result: {{ import_result.created }} created, {{ import_result.updated }} updated, {{ import_result.skipped }} skipped">
@@ -155,4 +169,8 @@
         <!-- Employee Table container -->
         {% include "employees/partials/master_table.html" %}
     </div>
+
+    <c-right-drawer id="employee-quick-drawer" title="Quick Actions & Details">
+        <div id="employee-quick-drawer-body" class="py-4 text-center text-xs text-slate-400">Loading...</div>
+    </c-right-drawer>
 </c-app-shell>

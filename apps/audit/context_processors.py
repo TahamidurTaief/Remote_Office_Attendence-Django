@@ -89,7 +89,7 @@ def audit_context(request):
         
     pinned_items = []
     pinned_keys = []
-    if request.user and getattr(request.user, "is_authenticated", False):
+    if request.user and getattr(request.user, "is_authenticated", False) and not request.headers.get("HX-Request"):
         from apps.audit.models import PinnedMenuItem
         from apps.audit.menu_registry import PINNABLE_MENUS, can_view_menu, get_menu_url
         user_pins = PinnedMenuItem.objects.filter(user=request.user)

@@ -21,6 +21,8 @@ urlpatterns = [
     # Phase 2 Employee Master (SSOT) Routes
     path('master/', views.EmployeeMasterListView.as_view(), name='master_list'),
     path('master/create/', views.EmployeeMasterCreateView.as_view(), name='master_create'),
+    path('master/reconcile/', views.EmployeeReconcileProfilesView.as_view(), name='reconcile_profiles'),
+    path('master/<int:pk>/quick-card/', views.EmployeeQuickCardView.as_view(), name='employee_quick_card'),
     path('master/<int:pk>/', views.EmployeeMasterDetailView.as_view(), name='master_detail'),
     path('master/<int:pk>/edit/', views.EmployeeMasterEditView.as_view(), name='master_edit'),
     path('master/<int:pk>/archive/', views.EmployeeMasterArchiveView.as_view(), name='master_archive'),
@@ -80,9 +82,11 @@ urlpatterns = [
     path('master/export/', views.EmployeeExportCSVView.as_view(), name='employee_export_csv'),
     path('master/import/', views.EmployeeImportCSVView.as_view(), name='employee_import_csv'),
 
-    # HTMX cascade APIs
+    # HTMX cascade & autocomplete APIs
     path('api/departments-for-branch/', views.DepartmentsForBranchAPIView.as_view(), name='api_departments_for_branch'),
     path('api/designations-for-department/', views.DesignationsForDepartmentAPIView.as_view(), name='api_designations_for_department'),
+    path('api/autocomplete/managers/', views.EmployeeManagerAutocompleteAPIView.as_view(), name='api_manager_autocomplete'),
+    path('api/autocomplete/users/', views.EmployeeUserAutocompleteAPIView.as_view(), name='api_user_autocomplete'),
 
     # Bank Directory & Account Verification Routes
     path('api/banks/<int:bank_id>/branches/', views.BankBranchesAPIView.as_view(), name='api_bank_branches'),

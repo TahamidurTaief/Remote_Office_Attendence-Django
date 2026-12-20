@@ -1,5 +1,6 @@
 import logging
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 from apps.employees.models import Employee, EmployeeProfile, Department, Designation, EmployeeStatus
 
@@ -120,6 +121,14 @@ def reconcile_single_profile(profile):
         return False
 
 
+def get_unsynced_profiles_queryset(base_qs=None):
+    """Returns EmployeeProfile queryset missing a valid linked Employee master."""
+    qs = base_qs if base_qs is not None else EmployeeProfile.objects.all()
+    return qs.filter(
+        Q(master_employee__isnull=True) | ~Q(master_employee_id__in=Employee.objects.values('pk'))
+    )
+
+
 def reconcile_all_employee_profiles():
     """
     Reconciliation service:
@@ -129,15 +138,16 @@ def reconcile_all_employee_profiles():
     visible in the Employee Directory.
     """
     try:
-        profiles = list(EmployeeProfile.objects.select_related('user', 'branch', 'master_employee').all())
+        profiles = list(
+            get_unsynced_profiles_queryset()
+            .select_related('user', 'branch', 'master_employee')
+        )
     except Exception as e:
         logger.warning(f"Could not load EmployeeProfiles during reconciliation: {e}")
         return 0
 
     reconciled_count = 0
     for profile in profiles:
-        if profile.master_employee_id and Employee.objects.filter(pk=profile.master_employee_id).exists():
-            continue
         if reconcile_single_profile(profile):
             reconciled_count += 1
 

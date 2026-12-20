@@ -59,7 +59,14 @@ class PermissionEngine:
         """
         if not user:
             return
-        for attr in ('_resolved_permissions_cache', '_effective_perms', '_has_perm_cache', '_permission_eval_cache'):
+        for attr in (
+            '_resolved_permissions_cache',
+            '_effective_perms',
+            '_has_perm_cache',
+            '_permission_eval_cache',
+            '_perm_mfa_required_cache',
+            '_perm_deps_cache',
+        ):
             if hasattr(user, attr):
                 try:
                     delattr(user, attr)
@@ -247,9 +254,15 @@ class PermissionEngine:
 
         # Verify prerequisite permission dependencies
         perm_obj = perm_entry['permission']
-        req_deps = PermissionDependency.objects.filter(permission=perm_obj).select_related('requires_permission')
-        for dep in req_deps:
-            req_code = dep.requires_permission.codename
+        deps_cache = getattr(user, '_perm_deps_cache', None)
+        if deps_cache is None:
+            deps_cache = {}
+            perm_ids = [v['permission'].pk for v in resolved_map.values() if v.get('permission')]
+            if perm_ids:
+                for dep in PermissionDependency.objects.filter(permission_id__in=perm_ids).select_related('requires_permission'):
+                    deps_cache.setdefault(dep.permission_id, []).append(dep.requires_permission.codename)
+            user._perm_deps_cache = deps_cache
+        for req_code in deps_cache.get(perm_obj.pk, ()):
             req_entry = resolved_map.get(req_code)
             if not req_entry or not req_entry['granted']:
                 return _finish(PermissionResolutionResult(
@@ -275,20 +288,21 @@ class PermissionEngine:
         # -------------------------------------------------------------
         # Layer 7: Security Policy Check
         # -------------------------------------------------------------
-        mfa_required = False
-        assigned_role_codes = list(
-            UserRoleAssignment.objects.filter(user=user, role__is_active=True).values_list('role__code', flat=True)
-        )
-        sec_policies = SecurityPolicy.objects.filter(role__in=assigned_role_codes)
-        if any(p.mfa_required for p in sec_policies):
-            mfa_required = True
+        if hasattr(user, '_perm_mfa_required_cache'):
+            mfa_required = user._perm_mfa_required_cache
+        else:
+            assigned_role_codes = list(
+                UserRoleAssignment.objects.filter(user=user, role__is_active=True).values_list('role__code', flat=True)
+            )
+            mfa_required = SecurityPolicy.objects.filter(role__in=assigned_role_codes, mfa_required=True).exists() if assigned_role_codes else False
+            user._perm_mfa_required_cache = mfa_required
 
         # -------------------------------------------------------------
         # Layer 8: Approval Policy Check
         # -------------------------------------------------------------
         needs_approval = False
-        if ApprovalPolicy.objects.filter(permission=perm_obj, is_active=True).exists():
-            if action_type in ('release', 'approve', 'delete', 'export'):
+        if action_type in ('release', 'approve', 'delete', 'export'):
+            if ApprovalPolicy.objects.filter(permission=perm_obj, is_active=True).exists():
                 needs_approval = True
 
         # -------------------------------------------------------------

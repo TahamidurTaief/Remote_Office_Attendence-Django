@@ -685,6 +685,49 @@ class EmployeeEditForm(forms.ModelForm):
 
 from apps.employees.models import Employee, Department, Designation, EmployeeStatus, EmploymentHistory
 
+def _scoped_reporting_manager_queryset(request_user, instance=None):
+    """Return active non-archived manager queryset scoped to the actor's DataScope."""
+    base_qs = Employee.objects.filter(is_trashed=False).exclude(status=EmployeeStatus.ARCHIVED)
+    if instance and instance.pk:
+        base_qs = base_qs.exclude(pk=instance.pk)
+    if request_user and getattr(request_user, 'is_authenticated', False):
+        from apps.employees.scoping import get_scoped_employee_queryset
+        codename = 'employees.edit' if (instance and instance.pk) else 'employees.add'
+        action = 'edit' if (instance and instance.pk) else 'add'
+        base_qs = get_scoped_employee_queryset(
+            request_user, codename=codename, action=action, base_qs=base_qs
+        )
+    return base_qs.only('id', 'employee_number', 'first_name', 'last_name').order_by(
+        'first_name', 'last_name', 'employee_number'
+    )
+
+
+def _resolve_autocomplete_display(form, field_name, qs, formatter):
+    """Resolve display label for selected FK without evaluating full field choices."""
+    raw_val = form.data.get(field_name) if form.is_bound else form.initial.get(field_name)
+    if raw_val in (None, ''):
+        if form.instance and form.instance.pk and getattr(form.instance, f'{field_name}_id', None):
+            obj = getattr(form.instance, field_name, None)
+            return formatter(obj) if obj else ''
+        return ''
+    if form.instance and form.instance.pk and str(getattr(form.instance, f'{field_name}_id', '') or '') == str(raw_val):
+        obj = getattr(form.instance, field_name, None)
+        if obj:
+            return formatter(obj)
+    obj = qs.filter(pk=raw_val).first()
+    return formatter(obj) if obj else ''
+
+
+def _format_manager_label(emp):
+    return f"{emp.employee_number} - {emp.get_full_name()}" if emp else ''
+
+
+def _format_user_label(user):
+    if not user:
+        return ''
+    return user.email or user.phone or str(user)
+
+
 class EmployeeMasterForm(forms.ModelForm):
     is_project_manager = forms.BooleanField(
         required=False,
@@ -761,15 +804,19 @@ class EmployeeMasterForm(forms.ModelForm):
                 linked_qs = linked_qs.exclude(pk=self.instance.pk)
             linked_user_ids = linked_qs.values_list('user_id', flat=True)
             if 'user' in self.fields:
-                self.fields['user'].queryset = User.objects.exclude(pk__in=linked_user_ids).order_by('email')
+                user_qs = User.objects.exclude(pk__in=linked_user_ids).only('id', 'email', 'phone').order_by('email')
+                self.fields['user'].queryset = user_qs
+                self.user_display = _resolve_autocomplete_display(self, 'user', user_qs, _format_user_label)
         else:
             self.fields.pop('user', None)
             self.fields.pop('data_scope', None)
+            self.user_display = ''
 
-        if self.instance and self.instance.pk:
-            self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
-        else:
-            self.fields['reporting_manager'].queryset = Employee.objects.all()
+        mgr_qs = _scoped_reporting_manager_queryset(request_user, instance=self.instance)
+        self.fields['reporting_manager'].queryset = mgr_qs
+        self.reporting_manager_display = _resolve_autocomplete_display(
+            self, 'reporting_manager', mgr_qs, _format_manager_label
+        )
 
         # Populate department queryset scoped to selected branch
         branch = None
@@ -1235,34 +1282,15 @@ class WizardStep2Form(forms.ModelForm):
         request_user = kwargs.pop('user', None)
         super().__init__(*args, **kwargs)
 
-        from django.contrib.auth import get_user_model
-        from apps.accounts.engine import PermissionEngine
-
-        can_manage_access = bool(
-            request_user
-            and getattr(request_user, 'is_authenticated', False)
-            and (
-                request_user.is_superuser
-                or PermissionEngine.evaluate(request_user, 'employees.manage_access').allowed
-                or request_user.has_perm('employees.manage_access')
-            )
-        )
-        if can_manage_access:
-            User = get_user_model()
-            linked_qs = Employee.objects.filter(user__isnull=False)
-            if self.instance and self.instance.pk:
-                linked_qs = linked_qs.exclude(pk=self.instance.pk)
-            linked_user_ids = linked_qs.values_list('user_id', flat=True)
-            if 'user' in self.fields:
-                self.fields['user'].queryset = User.objects.exclude(pk__in=linked_user_ids).order_by('email')
-        else:
-            self.fields.pop('user', None)
-            self.fields.pop('data_scope', None)
-
-        if self.instance and self.instance.pk:
-            self.fields['reporting_manager'].queryset = Employee.objects.exclude(pk=self.instance.pk)
+        mgr_qs = _scoped_reporting_manager_queryset(request_user, instance=self.instance)
+        self.fields['reporting_manager'].queryset = mgr_qs
         if not self.initial.get('joined_date'):
             self.initial['joined_date'] = date.today()
+        self.reporting_manager_display = _resolve_autocomplete_display(
+            self, 'reporting_manager', mgr_qs, _format_manager_label
+        )
+        self.fields['department'].queryset = Department.objects.filter(is_active=True).only('id', 'name', 'code')
+        self.fields['designation'].queryset = Designation.objects.filter(is_active=True).only('id', 'name', 'code', 'department_id')
 
     def clean(self):
         cleaned_data = super().clean()

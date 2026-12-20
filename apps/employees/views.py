@@ -14,7 +14,7 @@ from .models import EmployeeProfile, EmployeeLocationSync, EmployeeDocument, Emp
 from .forms import EmployeeCreateForm, EmployeeEditForm, EmployeeDocumentForm, AssetAssignmentForm, AssetReturnForm, AssetReassignForm
 from apps.branches.models import Branch
 from apps.attendance.models import Attendance
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 import calendar
 
@@ -527,21 +527,38 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
     paginate_by = 20
 
     def get_queryset(self):
-        from apps.employees.reconciliation import reconcile_all_employee_profiles
-        from apps.employees.models import EmployeeProfile
-        has_unlinked = EmployeeProfile.objects.filter(
-            Q(master_employee__isnull=True) | ~Q(master_employee_id__in=Employee.objects.values('pk'))
-        ).exists()
-        if has_unlinked or not Employee.objects.filter(is_trashed=False).exists() or Employee.objects.filter(is_trashed=False).count() < EmployeeProfile.objects.filter(is_active=True).count():
-            reconcile_all_employee_profiles()
+        from apps.employees.models import EmployeeDocument, AssetAssignment, EmployeeSuspension
+        from apps.leave.models import LeaveRequest
 
-        from django.db.models import Prefetch
-        from apps.employees.models import EmployeeSuspension
+        today = timezone.localdate()
+        active_docs_subq = EmployeeDocument.objects.filter(
+            employee_master_id=OuterRef('pk'),
+            is_active=True,
+            is_archived=False,
+        ).filter(Q(expiry_date__isnull=True) | Q(expiry_date__gte=today))
+        active_assets_subq = AssetAssignment.objects.filter(
+            employee_id=OuterRef('pk'),
+            returned_date__isnull=True,
+        )
+        active_leave_subq = LeaveRequest.objects.filter(
+            employee__master_employee_id=OuterRef('pk'),
+            status='approved',
+            start_date__lte=today,
+            end_date__gte=today,
+        )
+        active_susp_subq = EmployeeSuspension.objects.filter(
+            employee_id=OuterRef('pk'),
+            is_active=True,
+        ).order_by('-changed_at')
 
         base_qs = Employee.objects.filter(is_trashed=False).select_related(
             'branch', 'department', 'designation', 'reporting_manager', 'user', 'legacy_profile'
-        ).prefetch_related(
-            Prefetch('suspensions', queryset=EmployeeSuspension.objects.order_by('-changed_at')),
+        ).annotate(
+            _has_docs_annotated=Exists(active_docs_subq),
+            _has_assets_annotated=Exists(active_assets_subq),
+            _has_active_leave=Exists(active_leave_subq),
+            has_active_suspension=Exists(active_susp_subq),
+            active_suspension_end_date=Subquery(active_susp_subq.values('suspension_end_date')[:1]),
         )
         queryset = get_scoped_employee_queryset(
             self.request.user, codename='employees.view', action='view', base_qs=base_qs
@@ -596,66 +613,195 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
         context['branch_filter'] = self.request.GET.get('branch', '')
         context['desig_filter'] = self.request.GET.get('designation', '')
 
-        context['departments'] = Department.objects.filter(is_active=True).only('id', 'name')
-        context['designations'] = Designation.objects.filter(is_active=True).only('id', 'name')
-        from apps.branches.utils import get_cached_branches
-        context['branches'] = get_cached_branches()
-        context['statuses'] = EmployeeStatus.choices
-        context['import_result'] = self.request.session.pop('employee_import_result', None)
+        is_htmx_partial = bool(
+            self.request.headers.get('HX-Request')
+            and self.request.headers.get('HX-Target') != 'modal-container'
+        )
+        if not is_htmx_partial:
+            context['departments'] = Department.objects.filter(is_active=True).only('id', 'name')
+            context['designations'] = Designation.objects.filter(is_active=True).only('id', 'name')
+            from apps.branches.utils import get_cached_branches
+            context['branches'] = get_cached_branches()
+            context['statuses'] = EmployeeStatus.choices
+            if 'employee_import_result' in self.request.session:
+                context['import_result'] = self.request.session.pop('employee_import_result', None)
+            else:
+                context['import_result'] = None
+
+            from apps.accounts.engine import PermissionEngine
+            from apps.employees.reconciliation import get_unsynced_profiles_queryset
+            user = self.request.user
+            can_sync = user.is_superuser or PermissionEngine.evaluate(
+                user, 'employees.edit', action_type='update'
+            ).allowed
+            context['can_sync_profiles'] = can_sync
+            if can_sync:
+                scoped_profiles = get_scoped_employee_profile_queryset(
+                    user, codename='employees.edit', action='edit'
+                )
+                context['unsynced_profiles_count'] = get_unsynced_profiles_queryset(scoped_profiles).count()
+            else:
+                context['unsynced_profiles_count'] = 0
+
         empty_title, empty_desc = get_missing_scope_message(
             self.request.user, codename='employees.view', action='view'
         )
         context['empty_state_title'] = empty_title
         context['empty_state_description'] = empty_desc
-
-        # Batch-resolve completion and status indicators to eliminate per-row N+1 queries
-        employees = list(context.get('employees', []))
-        emp_ids = [e.pk for e in employees]
-        if emp_ids:
-            from apps.employees.models import EmployeeDocument, AssetAssignment
-            from apps.leave.models import LeaveRequest
-            today = timezone.localdate()
-
-            doc_emp_ids = set(EmployeeDocument.objects.filter(
-                employee_master_id__in=emp_ids,
-                is_active=True,
-                is_archived=False
-            ).filter(
-                Q(expiry_date__isnull=True) | Q(expiry_date__gte=today)
-            ).values_list('employee_master_id', flat=True))
-
-            asset_emp_ids = set(AssetAssignment.objects.filter(
-                employee_id__in=emp_ids,
-                returned_date__isnull=True
-            ).values_list('employee_id', flat=True))
-
-            legacy_profile_map = {}
-            for e in employees:
-                prof = getattr(e, 'legacy_profile', None)
-                if prof:
-                    legacy_profile_map[e.pk] = prof.id
-
-            leave_profile_ids = set()
-            if legacy_profile_map:
-                leave_profile_ids = set(LeaveRequest.objects.filter(
-                    employee_id__in=legacy_profile_map.values(),
-                    status='approved',
-                    start_date__lte=today,
-                    end_date__gte=today
-                ).values_list('employee_id', flat=True))
-
-            for emp in employees:
-                emp._has_valid_docs = emp.pk in doc_emp_ids
-                emp._has_unreturned_assets = emp.pk in asset_emp_ids
-                prof_id = legacy_profile_map.get(emp.pk)
-                emp._has_active_leave = (prof_id in leave_profile_ids) if prof_id else False
-
         return context
 
     def render_to_response(self, context, **response_kwargs):
         if self.request.headers.get('HX-Request') and not self.request.headers.get('HX-Target') == 'modal-container':
             return render(self.request, 'employees/partials/master_table.html', context)
         return super().render_to_response(context, **response_kwargs)
+
+
+class EmployeeReconcileProfilesView(AdminRequiredMixin, View):
+    required_permission = 'employees.edit'
+    action_type = 'edit'
+    http_method_names = ['post']
+
+    def post(self, request):
+        from apps.employees.reconciliation import (
+            get_unsynced_profiles_queryset,
+            reconcile_all_employee_profiles,
+            reconcile_single_profile,
+        )
+        if request.user.is_superuser:
+            synced = reconcile_all_employee_profiles()
+        else:
+            scoped = get_scoped_employee_profile_queryset(
+                request.user, codename='employees.edit', action='edit'
+            )
+            profiles = list(
+                get_unsynced_profiles_queryset(scoped)
+                .select_related('user', 'branch', 'master_employee')
+            )
+            synced = sum(1 for p in profiles if reconcile_single_profile(p))
+
+        messages.success(request, f"Synced {synced} employee profile(s).")
+        if request.headers.get('HX-Request'):
+            resp = HttpResponse(status=204)
+            resp['HX-Redirect'] = reverse('employees:employee_list')
+            return resp
+        return redirect('employees:employee_list')
+
+
+class EmployeeQuickCardView(AdminRequiredMixin, View):
+    required_permission = 'employees.view'
+    action_type = 'view'
+
+    def get(self, request, pk):
+        base_qs = Employee.objects.select_related(
+            'branch', 'department', 'designation', 'reporting_manager', 'user', 'legacy_profile'
+        )
+        employee = get_scoped_employee_or_404(
+            request.user, pk, codename='employees.view', action='view', base_qs=base_qs
+        )
+        return render(request, 'employees/partials/quick_card.html', {'employee': employee})
+
+
+class EmployeeManagerAutocompleteAPIView(AdminRequiredMixin, View):
+    required_permission = 'employees.view'
+    action_type = 'view'
+
+    def _resolve_perm(self, user):
+        if user.is_superuser:
+            return 'employees.view', 'view'
+        from apps.accounts.engine import PermissionEngine
+        for code, act in (('employees.view', 'view'), ('employees.edit', 'update'), ('employees.add', 'create')):
+            if PermissionEngine.evaluate(user, code, action_type=act).allowed:
+                return code, act
+        return 'employees.view', 'view'
+
+    def get_required_permission(self):
+        code, act = self._resolve_perm(self.request.user)
+        self.action_type = act
+        return code
+
+    def get(self, request):
+        q = (request.GET.get('q') or '').strip()
+        exclude_pk = (request.GET.get('exclude') or '').strip()
+        perm_code, perm_act = self._resolve_perm(request.user)
+
+        base_qs = Employee.objects.filter(is_trashed=False).exclude(status=EmployeeStatus.ARCHIVED)
+        if exclude_pk.isdigit():
+            base_qs = base_qs.exclude(pk=int(exclude_pk))
+
+        qs = get_scoped_employee_queryset(
+            request.user, codename=perm_code, action=perm_act, base_qs=base_qs
+        )
+        if q:
+            if ' ' in q:
+                p1, p2 = q.split(None, 1)
+                qs = qs.filter(
+                    (Q(first_name__icontains=p1) & Q(last_name__icontains=p2))
+                    | Q(first_name__icontains=q)
+                    | Q(last_name__icontains=q)
+                    | Q(employee_number__icontains=q)
+                )
+            else:
+                qs = qs.filter(
+                    Q(first_name__icontains=q)
+                    | Q(last_name__icontains=q)
+                    | Q(employee_number__icontains=q)
+                )
+
+        rows = qs.only('id', 'employee_number', 'first_name', 'last_name').order_by(
+            'first_name', 'last_name', 'employee_number'
+        )[:20]
+        results = [
+            {
+                'value': emp.pk,
+                'label': f"{emp.employee_number} - {emp.get_full_name()}",
+                'meta': emp.employee_number,
+            }
+            for emp in rows
+        ]
+        return render(request, 'employees/partials/autocomplete_results.html', {'results': results})
+
+
+class EmployeeUserAutocompleteAPIView(AdminRequiredMixin, View):
+    required_permission = 'employees.manage_access'
+    action_type = 'view'
+
+    def get(self, request):
+        from django.contrib.auth import get_user_model
+        from apps.accounts.engine import PermissionEngine
+        from apps.accounts.models import DataScope
+        from apps.employees.scoping import _resolve_user_branch
+
+        q = (request.GET.get('q') or '').strip()
+        exclude_emp_pk = (request.GET.get('exclude') or '').strip()
+        User = get_user_model()
+
+        linked_qs = Employee.objects.filter(user__isnull=False)
+        if exclude_emp_pk.isdigit():
+            linked_qs = linked_qs.exclude(pk=int(exclude_emp_pk))
+        qs = User.objects.exclude(pk__in=linked_qs.values('user_id'))
+
+        if not request.user.is_superuser:
+            eval_res = PermissionEngine.evaluate(request.user, 'employees.manage_access', action_type='view')
+            if eval_res.data_scope == DataScope.BRANCH:
+                user_branch = _resolve_user_branch(request.user)
+                if user_branch is not None:
+                    qs = qs.filter(Q(employee_profile__isnull=True) | Q(employee_profile__branch=user_branch))
+            elif eval_res.data_scope == DataScope.OWN:
+                qs = qs.filter(pk=request.user.pk)
+
+        if q:
+            qs = qs.filter(Q(email__icontains=q) | Q(phone__icontains=q))
+
+        rows = qs.only('id', 'email', 'phone').order_by('email', 'phone')[:20]
+        results = [
+            {
+                'value': u.pk,
+                'label': u.email or u.phone or str(u),
+                'meta': u.phone if (u.email and u.phone) else '',
+            }
+            for u in rows
+        ]
+        return render(request, 'employees/partials/autocomplete_results.html', {'results': results})
 
 
 class EmployeeMasterDetailView(AdminRequiredMixin, DetailView):
@@ -806,7 +952,9 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
         return kwargs
 
     def get_queryset(self):
-        base_qs = Employee.objects.select_related('branch', 'department', 'designation', 'reporting_manager', 'user')
+        base_qs = Employee.objects.select_related(
+            'branch', 'department', 'designation', 'reporting_manager', 'user', 'legacy_profile', 'payment_destination'
+        )
         return get_scoped_employee_queryset(
             self.request.user, codename='employees.edit', action='edit', base_qs=base_qs
         )
@@ -1853,14 +2001,17 @@ class EmployeeWizardView(AdminRequiredMixin, View):
 
     def _resolve_scoped_employee(self, request, uuid=None):
         perm, act = self._resolve_wizard_permission()
+        base_qs = Employee.objects.select_related(
+            'branch', 'department', 'designation', 'reporting_manager', 'user', 'legacy_profile'
+        )
         if uuid:
             return get_scoped_employee_by_uuid_or_404(
-                request.user, uuid, codename=perm, action=act
+                request.user, uuid, codename=perm, action=act, base_qs=base_qs
             )
         draft = WizardDraftManager.get_draft(request, request.user.id)
         if draft and not draft.get('expired') and draft.get('employee_uuid'):
             return get_scoped_employee_by_uuid_or_404(
-                request.user, draft.get('employee_uuid'), codename=perm, action=act
+                request.user, draft.get('employee_uuid'), codename=perm, action=act, base_qs=base_qs
             )
         return None
 
@@ -2287,7 +2438,7 @@ class EmployeeTimelineView(AdminRequiredMixin, DetailView):
         # 4. Documents
         if category in ('all', 'document'):
             from apps.employees.models import EmployeeDocument
-            from django.db.models import Q
+            from django.db.models import Exists, OuterRef, Q, Subquery
             doc_qs = EmployeeDocument.objects.filter(
                 Q(employee_master=employee) | Q(employee=profile) if profile else Q(employee_master=employee)
             ).select_related('uploaded_by')

@@ -43,8 +43,8 @@ class EmployeeProfile(models.Model):
     master_employee = models.OneToOneField('Employee', on_delete=models.SET_NULL, null=True, blank=True, related_name='legacy_profile')
     branch = models.ForeignKey(Branch, on_delete=models.SET_NULL, null=True, blank=True, related_name='employees')
     employee_id = models.CharField(max_length=50, unique=True)
-    full_name = models.CharField(max_length=255)
-    department = models.CharField(max_length=100, null=True, blank=True)
+    full_name = models.CharField(max_length=255, db_index=True)
+    department = models.CharField(max_length=100, null=True, blank=True, db_index=True)
     designation = models.CharField(max_length=100, null=True, blank=True)
     phone = models.CharField(max_length=20, blank=True, default='')
     emergency_contact = models.CharField(max_length=20, null=True, blank=True)
@@ -59,7 +59,7 @@ class EmployeeProfile(models.Model):
         null=True,
         blank=True
     )
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     joined_date = models.DateField()
     # Admin sets how often (in minutes) to auto-sync this employee's location.
     # 0 = disabled.
@@ -361,7 +361,7 @@ class Department(models.Model):
     description = models.TextField(blank=True)
     is_global = models.BooleanField(default=True, db_index=True)
     branches = models.ManyToManyField(Branch, blank=True, related_name='departments')
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -385,7 +385,7 @@ class Designation(models.Model):
     name = models.CharField(max_length=100)
     code = models.CharField(max_length=20, blank=True)
     description = models.TextField(blank=True)
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -486,14 +486,14 @@ class Employee(models.Model):
 
     employee_number = models.CharField(max_length=50, unique=True, db_index=True)
     uuid = models.UUIDField(default=uuid.uuid4, unique=True, editable=False, db_index=True)
-    first_name = models.CharField(max_length=100)
-    last_name = models.CharField(max_length=100)
+    first_name = models.CharField(max_length=100, db_index=True)
+    last_name = models.CharField(max_length=100, db_index=True)
     dob = models.DateField(null=True, blank=True)
     gender = models.CharField(max_length=20, choices=GENDER_CHOICES, blank=True)
     national_id = models.CharField(max_length=100, blank=True, help_text="National ID reference link")
 
-    phone = models.CharField(max_length=30, blank=True)
-    personal_email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=30, blank=True, db_index=True)
+    personal_email = models.EmailField(blank=True, db_index=True)
     address = models.TextField(blank=True)
     emergency_contact_name = models.CharField(max_length=255, blank=True)
     emergency_contact_relation = models.CharField(max_length=50, blank=True)
@@ -544,10 +544,10 @@ class Employee(models.Model):
         default=EmployeeStatus.DRAFT, db_index=True
     )
 
-    is_suspended = models.BooleanField(default=False)
+    is_suspended = models.BooleanField(default=False, db_index=True)
     is_trashed = models.BooleanField(default=False, db_index=True)
     trashed_at = models.DateTimeField(null=True, blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @property
@@ -641,6 +641,9 @@ class Employee(models.Model):
             models.Index(fields=['designation']),
             models.Index(fields=['reporting_manager']),
             models.Index(fields=['branch']),
+            models.Index(fields=['is_trashed', 'status', '-created_at'], name='emp_trashed_stat_created_idx'),
+            models.Index(fields=['branch', 'is_trashed', 'status'], name='emp_branch_trashed_stat_idx'),
+            models.Index(fields=['first_name', 'last_name'], name='emp_first_last_name_idx'),
         ]
 
     def get_full_name(self):

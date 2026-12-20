@@ -24,35 +24,35 @@
 
   <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
     <div>
-      <c-select name="branch" id="id_branch" label="Branch" value="{{ form.branch.value|default:'' }}" error="{{ form.branch.errors.0 }}">
-        {% for val, label in form.branch.field.choices %}
-          <option value="{{ val }}" {% if form.branch.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
+      <c-select name="branch" id="id_branch" label="Branch" value="{{ form.branch.value|default:'' }}" is_django_form="true" error="{{ form.branch.errors.0 }}">
+        {{ form.branch }}
       </c-select>
     </div>
 
     <div>
-      <c-select name="department" id="id_department" label="Department" value="{{ form.department.value|default:'' }}" error="{{ form.department.errors.0 }}">
-        {% for val, label in form.department.field.choices %}
-          <option value="{{ val }}" {% if form.department.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
+      <c-select name="department" id="id_department" label="Department" value="{{ form.department.value|default:'' }}" is_django_form="true" error="{{ form.department.errors.0 }}">
+        {{ form.department }}
       </c-select>
     </div>
 
     <div>
-      <c-select name="designation" id="id_designation" label="Designation" value="{{ form.designation.value|default:'' }}" error="{{ form.designation.errors.0 }}">
-        {% for val, label in form.designation.field.choices %}
-          <option value="{{ val }}" {% if form.designation.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
+      <c-select name="designation" id="id_designation" label="Designation" value="{{ form.designation.value|default:'' }}" is_django_form="true" error="{{ form.designation.errors.0 }}">
+        {{ form.designation }}
       </c-select>
     </div>
 
     <div>
-      <c-select name="reporting_manager" id="id_reporting_manager" label="Reporting Manager" value="{{ form.reporting_manager.value|default:'' }}" error="{{ form.reporting_manager.errors.0 }}">
-        {% for val, label in form.reporting_manager.field.choices %}
-          <option value="{{ val }}" {% if form.reporting_manager.value == val %}selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </c-select>
+      <c-htmx-autocomplete
+        name="reporting_manager"
+        id="id_reporting_manager"
+        label="Reporting Manager"
+        search_url="{% url 'employees:api_manager_autocomplete' %}"
+        value="{{ form.reporting_manager.value|default:'' }}"
+        display_label="{{ form.reporting_manager_display|default:'' }}"
+        exclude_pk="{{ employee.pk|default:'' }}"
+        placeholder="Search manager by name or ID..."
+        error="{{ form.reporting_manager.errors.0 }}"
+      ></c-htmx-autocomplete>
     </div>
 
     <div>

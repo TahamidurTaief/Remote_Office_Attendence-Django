@@ -1,0 +1,101 @@
+{% comment %} c-htmx-autocomplete — Search-as-you-type HTMX autocomplete (max 20 results)
+   Props:
+   - name: form field name (required)
+   - id: input id (defaults to id_<name>)
+   - label: field label
+   - search_url: HTMX GET endpoint returning option buttons
+   - value: initial selected PK (string/int)
+   - display_label: initial display text for selected value
+   - placeholder: search input placeholder
+   - exclude_pk: optional PK to exclude (sent as exclude param)
+   - error: error message string
+   - help: help text
+   - extra_class: wrapper class
+{% endcomment %}
+<c-vars name="" id="" label="" search_url="" value="" display_label="" placeholder="Type to search..." exclude_pk="" error="" help="" extra_class="" />
+
+{% with field_id=id|default:name %}
+<div
+  x-data="{
+    open: false,
+    selectedValue: '{{ value|default:''|escapejs }}',
+    selectedLabel: '{{ display_label|default:''|escapejs }}',
+    query: '{{ display_label|default:''|escapejs }}',
+    clearSelection() {
+      this.selectedValue = '';
+      this.selectedLabel = '';
+      this.query = '';
+      this.open = false;
+    },
+    pickItem(val, lbl) {
+      this.selectedValue = val;
+      this.selectedLabel = lbl;
+      this.query = lbl;
+      this.open = false;
+    }
+  }"
+  @click.outside="open = false; if (!selectedValue) { query = ''; } else { query = selectedLabel; }"
+  class="flex flex-col gap-0.5 relative {{ extra_class }}"
+>
+  {% if label %}
+    <label for="{{ field_id }}_search" class="ft-label">{{ label }}</label>
+  {% endif %}
+
+  <input type="hidden" name="{{ name }}" id="{{ field_id }}" :value="selectedValue" />
+
+  <div class="relative w-full">
+    <input
+      type="text"
+      id="{{ field_id }}_search"
+      name="q"
+      x-model="query"
+      autocomplete="off"
+      placeholder="{{ placeholder }}"
+      hx-get="{{ search_url }}"
+      hx-trigger="input changed delay:250ms, focus"
+      hx-target="#{{ field_id }}_results"
+      hx-swap="innerHTML"
+      hx-vals='{"field": "{{ name }}"{% if exclude_pk %}, "exclude": "{{ exclude_pk }}"{% endif %}}'
+      @focus="open = true"
+      @keydown.escape.prevent.stop="open = false"
+      class="ft-input w-full text-[12px] rounded-[4px] h-[34px] px-[10px] pr-14 focus:outline-none focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2]/10 {% if error %}!border-red-500 border-red-500{% endif %}"
+      style="background: var(--surface); border: 1px solid {% if error %}#ef4444{% else %}var(--border){% endif %}; color: var(--text);"
+    />
+
+    <button
+      type="button"
+      x-show="selectedValue"
+      x-cloak
+      @click="clearSelection()"
+      title="Clear selection"
+      class="absolute right-7 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+    >
+      <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+      </svg>
+    </button>
+
+    <svg class="w-3.5 h-3.5 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" style="color: var(--text-muted)" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+    </svg>
+
+    <div
+      id="{{ field_id }}_results"
+      x-show="open"
+      x-cloak
+      @click="const btn = $event.target.closest('[data-autocomplete-item]'); if (btn) { pickItem(btn.dataset.value, btn.dataset.label); }"
+      class="absolute z-[100] w-full top-full mt-1 rounded-[4px] overflow-y-auto max-h-56 shadow-xl py-1"
+      style="background: var(--surface); border: 1px solid var(--border); box-shadow: var(--shadow-md);"
+    >
+      <div class="px-3 py-2 text-[12px] italic" style="color: var(--text-muted)">Type to search...</div>
+    </div>
+  </div>
+
+  {% if error %}
+    <p id="{{ field_id }}-error" class="ft-error-text">{{ error }}</p>
+  {% endif %}
+  {% if help and not error %}
+    <p id="{{ field_id }}-help" class="ft-help-text">{{ help }}</p>
+  {% endif %}
+</div>
+{% endwith %}

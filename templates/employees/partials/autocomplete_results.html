@@ -1,0 +1,19 @@
+{% for item in results %}
+  <button
+    type="button"
+    data-autocomplete-item
+    data-value="{{ item.value }}"
+    data-label="{{ item.label }}"
+    class="w-full text-left px-3 py-1.5 text-[12px] flex items-center justify-between gap-2 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer transition-colors"
+    style="color: var(--text);"
+  >
+    <span class="truncate font-medium">{{ item.label }}</span>
+    {% if item.meta %}
+      <span class="text-[11px] shrink-0 font-mono" style="color: var(--text-muted);">{{ item.meta }}</span>
+    {% endif %}
+  </button>
+{% empty %}
+  <div class="px-3 py-2 text-[12px] text-center italic" style="color: var(--text-muted);">
+    No matches found
+  </div>
+{% endfor %}

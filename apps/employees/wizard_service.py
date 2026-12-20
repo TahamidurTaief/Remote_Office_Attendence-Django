@@ -45,6 +45,11 @@ class WizardDraftManager:
         return session[DRAFT_SESSION_KEY]
 
     @classmethod
+    def _peek_drafts_dict(cls, request):
+        session = cls._get_session(request)
+        return session.get(DRAFT_SESSION_KEY, {})
+
+    @classmethod
     def get_draft_key(cls, user_id, employee_uuid=None):
         if employee_uuid:
             return f"emp_{employee_uuid}"
@@ -52,7 +57,7 @@ class WizardDraftManager:
 
     @classmethod
     def get_draft(cls, request, user_id, employee_uuid=None):
-        drafts = cls._get_drafts_dict(request)
+        drafts = cls._peek_drafts_dict(request)
         key = cls.get_draft_key(user_id, employee_uuid)
         draft = drafts.get(key)
         if not draft:
@@ -167,7 +172,7 @@ class WizardDraftManager:
                 draft['step_errors']['1'] = field_errors
 
         elif step == 2:
-            form = WizardStep2Form(post_data, instance=employee)
+            form = WizardStep2Form(post_data, instance=employee, user=request.user)
             if form.is_valid():
                 if employee:
                     form.save()
@@ -252,7 +257,7 @@ class WizardDraftManager:
             if not employee and not step_data.get('joined_date'):
                 initial['joined_date'] = date.today()
             initial.update(step_data)
-            return WizardStep2Form(data=data, instance=employee, initial=initial)
+            return WizardStep2Form(data=data, instance=employee, initial=initial, user=request.user)
 
         elif step == 3:
             initial = {}
@@ -354,7 +359,7 @@ class WizardDraftManager:
 
         # Validate Step 2 if submitted in draft
         if step_data.get('2'):
-            f2 = WizardStep2Form(step_data['2'], instance=employee)
+            f2 = WizardStep2Form(step_data['2'], instance=employee, user=request.user)
             if not f2.is_valid():
                 errors_by_step[2] = f2.errors
             forms_by_step[2] = f2
