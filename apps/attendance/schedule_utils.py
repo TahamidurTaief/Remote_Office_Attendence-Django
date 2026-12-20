@@ -312,6 +312,26 @@ def get_branch_schedule(employee):
         req_cache['schedules'][emp_id] = schedule
     return schedule
 
+
+def get_effective_tracking_interval(employee):
+    """Return effective auto-tracking interval in minutes (0 = disabled).
+
+    Positive employee.tracking_interval overrides the branch schedule;
+    0 falls back to branch.schedule.tracking_interval_minutes.
+    """
+    if not employee:
+        return 0
+    emp_interval = getattr(employee, 'tracking_interval', 0) or 0
+    if emp_interval > 0:
+        return int(emp_interval)
+    branch = _get_canonical_branch(employee)
+    if branch is not None:
+        schedule = getattr(branch, 'schedule', None)
+        if schedule is not None:
+            branch_interval = getattr(schedule, 'tracking_interval_minutes', 0) or 0
+            return max(0, int(branch_interval))
+    return 0
+
 def resolve_employee_holiday(
     employee,
     target_date,

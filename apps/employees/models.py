@@ -23,7 +23,7 @@ class EmployeeProfile(models.Model):
     objects = EmployeeProfileManager()
 
     TRACKING_INTERVAL_CHOICES = (
-        (0,  'Disabled'),
+        (0,  'Use branch default'),
         (5,  'Every 5 minutes'),
         (10, 'Every 10 minutes'),
         (15, 'Every 15 minutes'),

@@ -180,7 +180,7 @@ def attendance_card(request):
     pending_forgot_count = ForgotCheckoutRequest.objects.filter(attendance__employee=employee, status__in=['pending_manager', 'pending_hr']).count()
 
     # Shift Info
-    from apps.attendance.schedule_utils import get_branch_schedule
+    from apps.attendance.schedule_utils import get_branch_schedule, get_effective_tracking_interval
     schedule = get_branch_schedule(employee)
     shift_info = f"{schedule.office_start_time.strftime('%I:%M %p')} - {schedule.office_end_time.strftime('%I:%M %p')}" if schedule else "Standard Shift"
 
@@ -196,7 +196,7 @@ def attendance_card(request):
         'all_sessions_today':       all_sessions_today,
         'stats':                    stats,
         'now':                      timezone.localtime(),
-        'tracking_interval':        employee.tracking_interval if employee else 0,
+        'tracking_interval':        get_effective_tracking_interval(employee),
         'next_holiday':             next_holiday,
         'pending_correction_count': pending_correction_count,
         'pending_forgot_count':     pending_forgot_count,
@@ -217,7 +217,7 @@ def check_in_page(request):
     today = timezone.localdate()
 
     from apps.attendance.views import get_attendance_policy
-    from apps.attendance.schedule_utils import get_branch_schedule, get_current_active_session_info
+    from apps.attendance.schedule_utils import get_branch_schedule, get_effective_tracking_interval, get_current_active_session_info
     policy = get_attendance_policy(employee)
     session_info = get_current_active_session_info(employee, policy=policy)
     active = session_info['active_session']

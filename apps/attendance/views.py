@@ -231,7 +231,10 @@ def attendance_status(request):
 
         today = timezone.localdate()
 
-        from apps.attendance.schedule_utils import get_current_active_session_info
+        from apps.attendance.schedule_utils import (
+            get_current_active_session_info,
+            get_effective_tracking_interval,
+        )
         policy = get_attendance_policy(employee)
         session_info = get_current_active_session_info(employee, policy=policy)
         active = session_info['active_session']
@@ -256,7 +259,7 @@ def attendance_status(request):
                 'type': s.type,
             })
 
-        tracking_interval = getattr(employee, 'tracking_interval', 0) if employee else 0
+        tracking_interval = get_effective_tracking_interval(employee)
         from apps.branches.utils import resolve_employee_office, serialize_office_config
         office = resolve_employee_office(employee) if employee else resolve_employee_office(None)
         branch = office.get('branch')
@@ -368,7 +371,10 @@ def location_sync(request):
         else:
             synced_at = None
 
-        from apps.attendance.schedule_utils import get_current_active_session_info
+        from apps.attendance.schedule_utils import (
+            get_current_active_session_info,
+            get_effective_tracking_interval,
+        )
         policy = get_attendance_policy(employee)
         event_ref = client_time or timezone.localtime()
         active = get_current_active_session_info(employee, now=event_ref, policy=policy)['active_session']
@@ -609,15 +615,8 @@ def get_tracking_config(request):
         return JsonResponse({'success': False, 'error': 'Employee profile not found.'}, status=404)
     if not employee.is_active:
         return JsonResponse({'success': False, 'error': 'Employee profile is inactive.'}, status=403)
-    try:
-        if employee.tracking_interval and employee.tracking_interval > 0:
-            interval_minutes = employee.tracking_interval
-        elif employee.branch and hasattr(employee.branch, 'schedule'):
-            interval_minutes = employee.branch.schedule.tracking_interval_minutes
-        else:
-            interval_minutes = 10
-    except Exception:
-        interval_minutes = 10  # fallback default
+    from apps.attendance.schedule_utils import get_effective_tracking_interval
+    interval_minutes = get_effective_tracking_interval(employee)
     
     # If disabled (0), return large number
     # so tracking never fires
