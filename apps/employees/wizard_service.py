@@ -418,10 +418,8 @@ class WizardDraftManager:
             employee.status = EmployeeStatus.ACTIVE
             employee.save()
 
-            # Ensure EmployeeProfile is active and synchronized
-            profile = getattr(employee, 'legacy_profile', None)
-            if not profile and employee.user:
-                profile = getattr(employee.user, 'employee_profile', None)
+            # Ensure EmployeeProfile is active and synchronized (even without login)
+            from apps.employees.reconciliation import ensure_legacy_profile_for_employee
             has_pm_role = False
             if employee.user:
                 from apps.accounts.rbac_models import UserRoleAssignment
@@ -431,26 +429,10 @@ class WizardDraftManager:
                     ).exists()
                     or employee.user.role == 'project_manager'
                 )
-            if profile:
-                profile.is_active = True
-                profile.full_name = employee.get_full_name()
-                profile.branch = employee.branch
-                if has_pm_role:
-                    profile.is_project_manager = True
-                profile.save()
-            elif employee.user:
-                from apps.employees.models import EmployeeProfile
-                EmployeeProfile.objects.create(
-                    user=employee.user,
-                    master_employee=employee,
-                    employee_id=employee.employee_number,
-                    full_name=employee.get_full_name(),
-                    phone=employee.phone or employee.user.phone or f"+8801000000{employee.pk}",
-                    joined_date=employee.joined_date or timezone.localdate(),
-                    branch=employee.branch,
-                    is_active=True,
-                    is_project_manager=has_pm_role,
-                )
+            ensure_legacy_profile_for_employee(
+                employee,
+                is_project_manager=True if has_pm_role else None,
+            )
 
             log_audit(
                 actor=request.user,

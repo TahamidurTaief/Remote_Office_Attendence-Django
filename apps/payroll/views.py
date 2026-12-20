@@ -318,6 +318,19 @@ class PayrollRunDetailView(PayrollManagerMixin, DetailView):
         ctx['pending_carry_forwards'] = PayrollService.get_pending_carry_forwards(run)
         ctx['is_locked'] = run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
 
+        p_start = run.period_start or timezone.localdate()
+        p_end = run.period_end or timezone.localdate()
+        ctx['missing_profile_employees'] = list(
+            scoped_emps.filter(
+                is_trashed=False,
+                legacy_profile__isnull=True,
+                salary_assignments__effective_from__lte=p_end,
+            )
+            .filter(Q(salary_assignments__effective_to__isnull=True) | Q(salary_assignments__effective_to__gte=p_start))
+            .distinct()
+            .order_by('employee_number')
+        )
+
         # Initial calculation pagination
         search = self.request.GET.get('search', '').strip()
         dept_id = self.request.GET.get('department')

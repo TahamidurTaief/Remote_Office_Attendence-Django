@@ -3197,20 +3197,8 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                             status=status,
                             joined_date=joined_date,
                         )
-                        if user is not None:
-                            EmployeeProfile.objects.get_or_create(
-                                employee_id=emp.employee_number,
-                                defaults={
-                                    'user': user,
-                                    'master_employee': emp,
-                                    'full_name': emp.get_full_name(),
-                                    'department': dept.name if dept else '',
-                                    'phone': phone or f"000{emp.pk:08d}",
-                                    'branch': branch,
-                                    'is_active': (status == EmployeeStatus.ACTIVE),
-                                    'joined_date': joined_date,
-                                },
-                            )
+                        from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+                        ensure_legacy_profile_for_employee(emp)
                         EmploymentHistory.objects.create(
                             employee=emp,
                             field_changed='status',

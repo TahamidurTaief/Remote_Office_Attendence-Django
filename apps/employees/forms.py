@@ -808,12 +808,13 @@ class EmployeeMasterForm(forms.ModelForm):
                 self.add_error('department', f'Department "{department.name}" is not available for branch "{branch.name}".')
 
         phone = (cleaned_data.get('phone') or '').strip()
-        from apps.employees.models import EmployeeProfile
-        qs_prof = EmployeeProfile.objects.filter(phone=phone)
-        if self.instance and self.instance.pk:
-            qs_prof = qs_prof.exclude(master_employee_id=self.instance.pk)
-        if qs_prof.exists():
-            self.add_error('phone', "Another employee profile already uses this phone value.")
+        if phone:
+            from apps.employees.models import EmployeeProfile
+            qs_prof = EmployeeProfile.objects.filter(phone=phone)
+            if self.instance and self.instance.pk:
+                qs_prof = qs_prof.exclude(master_employee_id=self.instance.pk)
+            if qs_prof.exists():
+                self.add_error('phone', "Another employee profile already uses this phone value.")
 
         if designation and department:
             if designation.department_id and designation.department_id != department.pk:
@@ -823,33 +824,18 @@ class EmployeeMasterForm(forms.ModelForm):
 
     def save(self, commit=True):
         instance = super().save(commit=commit)
-        if commit and instance.user:
-            from django.utils import timezone
-            from apps.employees.models import EmployeeProfile
-            has_pm_role = (
-                UserRoleAssignment.objects.filter(
-                    user=instance.user, role__code='project_manager', role__is_active=True
-                ).exists()
-                or instance.user.role == 'project_manager'
-            )
-            is_pm = bool(self.cleaned_data.get('is_project_manager')) or has_pm_role
-            profile = getattr(instance, 'legacy_profile', None)
-            if not profile:
-                profile = getattr(instance.user, 'employee_profile', None)
-            if not profile:
-                EmployeeProfile.objects.create(
-                    user=instance.user,
-                    master_employee=instance,
-                    employee_id=instance.employee_number,
-                    full_name=instance.get_full_name(),
-                    phone=instance.phone or instance.user.phone or f"+8801000000{instance.pk}",
-                    joined_date=instance.joined_date or timezone.localdate(),
-                    branch=instance.branch,
-                    is_project_manager=is_pm,
+        if commit and instance.pk:
+            from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+            has_pm_role = False
+            if instance.user:
+                has_pm_role = (
+                    UserRoleAssignment.objects.filter(
+                        user=instance.user, role__code='project_manager', role__is_active=True
+                    ).exists()
+                    or instance.user.role == 'project_manager'
                 )
-            elif profile.is_project_manager != is_pm:
-                profile.is_project_manager = is_pm
-                profile.save(update_fields=['is_project_manager'])
+            is_pm = bool(self.cleaned_data.get('is_project_manager')) or has_pm_role
+            ensure_legacy_profile_for_employee(instance, is_project_manager=is_pm)
         if commit and instance.pk:
             from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
             pm = self.cleaned_data.get('payment_method') or 'bank'
@@ -1813,33 +1799,9 @@ class WizardStep4Form(forms.Form):
         self.employee.save()
 
         # Auto-create or sync EmployeeProfile legacy bridge
-        from apps.employees.models import EmployeeProfile
-        from django.utils import timezone
-        profile = getattr(self.employee, 'legacy_profile', None)
-        if not profile:
-            profile = getattr(user, 'employee_profile', None)
+        from apps.employees.reconciliation import ensure_legacy_profile_for_employee
         is_pm_role = bool(cleaned_data.get('is_project_manager')) or _has_project_manager_role(roles)
-        if not profile:
-            EmployeeProfile.objects.create(
-                user=user,
-                master_employee=self.employee,
-                employee_id=self.employee.employee_number,
-                full_name=self.employee.get_full_name(),
-                phone=self.employee.phone or user.phone or f"+8801000000{self.employee.pk}",
-                joined_date=self.employee.joined_date or timezone.localdate(),
-                branch=self.employee.branch,
-                is_project_manager=is_pm_role,
-            )
-        else:
-            update_fields = []
-            if user.phone and profile.phone != user.phone:
-                profile.phone = user.phone
-                update_fields.append('phone')
-            if profile.is_project_manager != is_pm_role:
-                profile.is_project_manager = is_pm_role
-                update_fields.append('is_project_manager')
-            if update_fields:
-                profile.save(update_fields=update_fields)
+        ensure_legacy_profile_for_employee(self.employee, is_project_manager=is_pm_role)
 
         # Atomic role diff assignment preserving protected roles
         RoleAssignmentService.sync_user_roles(

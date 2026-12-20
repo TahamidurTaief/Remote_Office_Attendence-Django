@@ -33,14 +33,20 @@ class EmployeeProfile(models.Model):
         (120, 'Every 2 hours'),
     )
 
-    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='employee_profile')
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='employee_profile',
+    )
     master_employee = models.OneToOneField('Employee', on_delete=models.SET_NULL, null=True, blank=True, related_name='legacy_profile')
     branch = models.ForeignKey(Branch, on_delete=models.SET_NULL, null=True, blank=True, related_name='employees')
     employee_id = models.CharField(max_length=50, unique=True)
     full_name = models.CharField(max_length=255)
     department = models.CharField(max_length=100, null=True, blank=True)
     designation = models.CharField(max_length=100, null=True, blank=True)
-    phone = models.CharField(max_length=20, unique=True)
+    phone = models.CharField(max_length=20, blank=True, default='')
     emergency_contact = models.CharField(max_length=20, null=True, blank=True)
     profile_photo = ProcessedImageField(
         upload_to='employees/photos/',
@@ -75,6 +81,13 @@ class EmployeeProfile(models.Model):
     class Meta:
         permissions = [
             ('view_reports', 'Can view analytical reports'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['phone'],
+                condition=~models.Q(phone=''),
+                name='uniq_employee_profile_non_blank_phone',
+            ),
         ]
 
     @property

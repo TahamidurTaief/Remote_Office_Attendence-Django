@@ -123,6 +123,15 @@
             ></c-stepper>
         </c-card>
 
+        <!-- Missing Attendance Profile Alert -->
+        {% if missing_profile_employees %}
+        <c-alert variant="warning" title="These employees have a salary assignment but no attendance profile">
+            <p class="text-[11px]">
+                {% for emp in missing_profile_employees %}{{ emp.get_full_name }} ({{ emp.employee_number }}){% if not forloop.last %}, {% endif %}{% endfor %}
+            </p>
+        </c-alert>
+        {% endif %}
+
         <!-- Skipped Employees Alert & Table -->
         {% if skipped_employees %}
         <c-alert variant="warning" title="{{ totals.count }} synced, {{ skipped_employees|length }} skipped">

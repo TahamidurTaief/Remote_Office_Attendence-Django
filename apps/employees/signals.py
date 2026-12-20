@@ -37,6 +37,11 @@ def sync_employee_master_to_legacy_profile(sender, instance, **kwargs):
         profile.master_employee = instance
         update_fields.append('master_employee')
 
+    if (check_all or 'user' in passed_set or 'user_id' in passed_set) and instance.user_id:
+        if profile.user_id != instance.user_id and not EmployeeProfile.objects.filter(user_id=instance.user_id).exclude(pk=profile.pk).exists():
+            profile.user = instance.user
+            update_fields.append('user')
+
     if check_all or 'first_name' in passed_set or 'last_name' in passed_set:
         full_name = instance.get_full_name()
         if profile.full_name != full_name:

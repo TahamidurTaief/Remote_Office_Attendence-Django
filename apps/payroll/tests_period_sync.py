@@ -2299,3 +2299,210 @@ class CarryForwardNextMonthTests(TestCase):
         text_multi = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(pdf_multi)).pages)
         self.assertIn("Salary Segments: 1–15 Nov @ 30,000 · 16–30 Nov @ 36,000", text_multi)
         print(f"\n[PDF SEGMENTS EXAMPLE] {calc.salary_segments_display}")
+
+
+class NoLoginEmployeePayrollTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.branch = Branch.objects.create(name="HQ-NoLogin", latitude=23.8103, longitude=90.4125)
+        cls.dept = Department.objects.create(name="Operations", is_global=True)
+        cls.desig = Designation.objects.create(name="Cleaner", is_active=True)
+        cls.admin = User.objects.create_superuser(email="admin_nologin@example.com", password="pass")
+        cls.struct = SalaryStructure.objects.create(name="CashStruct")
+        comp = SalaryComponent.objects.create(code="BASIC_NL", name="Basic", type=SalaryComponentType.EARNING)
+        SalaryStructureComponent.objects.create(
+            salary_structure=cls.struct,
+            salary_component=comp,
+            value_type=SalaryComponentValueType.PERCENTAGE,
+            value=Decimal("100.00"),
+        )
+
+    def _attest_present(self, profile, start_date, end_date):
+        curr = start_date
+        while curr <= end_date:
+            AttendanceCoverageRecord.objects.update_or_create(
+                employee=profile,
+                date=curr,
+                defaults={"coverage_state": "complete", "attestation_source": "test"},
+            )
+            if curr.weekday() != 4:
+                ci = timezone.make_aware(datetime.combine(curr, datetime.strptime("09:00", "%H:%M").time()))
+                Attendance.objects.create(
+                    employee=profile,
+                    date=curr,
+                    attendance_type="check_in",
+                    type="office",
+                    status="on_time",
+                    check_in_time=ci,
+                    check_out_time=ci + timedelta(hours=8),
+                    total_hours=8.0,
+                )
+            curr += timedelta(days=1)
+
+    def test_cleaner_without_login_included_in_nov_payroll_and_two_blank_phones_ok(self):
+        from apps.employees.forms import EmployeeMasterForm
+
+        form1 = EmployeeMasterForm(data={
+            "employee_number": "CLN-001",
+            "first_name": "Karim",
+            "last_name": "Cleaner",
+            "phone": "",
+            "branch": self.branch.pk,
+            "department": self.dept.pk,
+            "designation": self.desig.pk,
+            "joined_date": "2026-11-01",
+            "status": EmployeeStatus.ACTIVE,
+            "payment_method": "cash",
+        })
+        self.assertTrue(form1.is_valid(), form1.errors)
+        cleaner1 = form1.save()
+
+        form2 = EmployeeMasterForm(data={
+            "employee_number": "CLN-002",
+            "first_name": "Rahim",
+            "last_name": "Guard",
+            "phone": "",
+            "branch": self.branch.pk,
+            "department": self.dept.pk,
+            "designation": self.desig.pk,
+            "joined_date": "2026-11-01",
+            "status": EmployeeStatus.ACTIVE,
+            "payment_method": "cash",
+        })
+        self.assertTrue(form2.is_valid(), form2.errors)
+        cleaner2 = form2.save()
+
+        p1 = EmployeeProfile.objects.get(master_employee=cleaner1)
+        p2 = EmployeeProfile.objects.get(master_employee=cleaner2)
+        self.assertIsNone(p1.user)
+        self.assertIsNone(p2.user)
+        self.assertEqual(p1.phone, "")
+        self.assertEqual(p2.phone, "")
+
+        EmployeeSalaryAssignment.objects.create(
+            employee=cleaner1,
+            salary_structure=self.struct,
+            gross_salary=Decimal("12000.00"),
+            payment_mode=PaymentMode.CASH,
+            effective_from=date(2026, 11, 1),
+        )
+        self._attest_present(p1, date(2026, 11, 1), date(2026, 11, 30))
+
+        # Normal staff member with login
+        staff_user = User.objects.create_user(email="staff_nl@example.com", password="pass", role="staff")
+        staff_emp = Employee.objects.create(
+            user=staff_user,
+            employee_number="STF-001",
+            first_name="Normal",
+            last_name="Staff",
+            phone="01799000001",
+            branch=self.branch,
+            department=self.dept,
+            designation=self.desig,
+            joined_date=date(2026, 11, 1),
+            status=EmployeeStatus.ACTIVE,
+            weekly_holiday_policy="",
+        )
+        from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+        staff_prof, _ = ensure_legacy_profile_for_employee(staff_emp)
+        EmployeeSalaryAssignment.objects.create(
+            employee=staff_emp,
+            salary_structure=self.struct,
+            gross_salary=Decimal("25000.00"),
+            payment_mode=PaymentMode.BANK,
+            effective_from=date(2026, 11, 1),
+        )
+        self._attest_present(staff_prof, date(2026, 11, 1), date(2026, 11, 30))
+
+        run_nov = PayrollRun.objects.create(
+            name="Nov NoLogin Run",
+            period_start=date(2026, 11, 1),
+            period_end=date(2026, 11, 30),
+            status=PayrollRunStatus.DRAFT,
+        )
+        calcs = PayrollService.sync_payroll_inputs(run_nov, user=self.admin)
+        calc_cleaner = next(c for c in calcs if c.employee_id == cleaner1.id)
+        calc_staff = next(c for c in calcs if c.employee_id == staff_emp.id)
+
+        self.assertEqual(calc_cleaner.net_payable, Decimal("12000"))
+        self.assertEqual(calc_cleaner.cash_payable, Decimal("12000.00"))
+        self.assertEqual(calc_staff.net_payable, Decimal("25000"))
+        print(
+            f"\n[NO-LOGIN PAYROLL EXAMPLE] {cleaner1.get_full_name()} (user={p1.user}, phone={p1.phone!r}): "
+            f"net={calc_cleaner.net_payable}, cash={calc_cleaner.cash_payable}"
+        )
+
+    def test_employee_gets_login_later_reuses_same_profile_no_duplicate(self):
+        from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+
+        emp = Employee.objects.create(
+            employee_number="LATE-LOGIN-1",
+            first_name="Late",
+            last_name="Login",
+            phone="",
+            branch=self.branch,
+            joined_date=date(2026, 11, 1),
+            status=EmployeeStatus.ACTIVE,
+        )
+        prof_before, created = ensure_legacy_profile_for_employee(emp)
+        self.assertTrue(created)
+        self.assertIsNone(prof_before.user)
+
+        new_user = User.objects.create_user(email="latelogin@example.com", password="pass", role="staff")
+        emp.user = new_user
+        emp.save()
+        prof_after, created2 = ensure_legacy_profile_for_employee(emp)
+
+        self.assertFalse(created2)
+        self.assertEqual(prof_after.pk, prof_before.pk)
+        self.assertEqual(prof_after.user_id, new_user.id)
+        self.assertEqual(EmployeeProfile.objects.filter(master_employee=emp).count(), 1)
+
+    def test_backfill_migration_idempotent_and_clears_payroll_run_alert(self):
+        import importlib
+        from django.apps import apps as django_apps
+        from django.db import connection
+        from django.urls import reverse
+
+        mig = importlib.import_module("apps.employees.migrations.0040_backfill_missing_employee_profiles")
+
+        emp = Employee.objects.create(
+            employee_number="MIG-001",
+            first_name="Missing",
+            last_name="Profile",
+            phone="",
+            branch=self.branch,
+            joined_date=date(2026, 11, 1),
+            status=EmployeeStatus.ACTIVE,
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=emp,
+            salary_structure=self.struct,
+            gross_salary=Decimal("12000.00"),
+            payment_mode=PaymentMode.CASH,
+            effective_from=date(2026, 11, 1),
+        )
+        run = PayrollRun.objects.create(
+            name="Nov Alert Run",
+            period_start=date(2026, 11, 1),
+            period_end=date(2026, 11, 30),
+            status=PayrollRunStatus.DRAFT,
+        )
+
+        # Before migration: Cotton alert is shown with employee name
+        self.client.force_login(self.admin)
+        resp_before = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
+        self.assertEqual(resp_before.status_code, 200)
+        self.assertContains(resp_before, "These employees have a salary assignment but no attendance profile")
+        self.assertContains(resp_before, "Missing Profile")
+
+        # Run data migration twice (must be idempotent)
+        mig.backfill_missing_profiles(django_apps, None)
+        mig.backfill_missing_profiles(django_apps, None)
+
+        self.assertEqual(EmployeeProfile.objects.filter(master_employee=emp).count(), 1)
+
+        # After migration: alert is empty / not rendered
+        resp_after = self.client.get(reverse("payroll:payroll_run_detail", kwargs={"pk": run.pk}))
+        self.assertEqual(resp_after.status_code, 200)
+        self.assertNotContains(resp_after, "These employees have a salary assignment but no attendance profile")

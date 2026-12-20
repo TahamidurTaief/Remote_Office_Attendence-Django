@@ -143,3 +143,90 @@ def reconcile_all_employee_profiles():
 
     return reconciled_count
 
+
+def ensure_legacy_profile_for_employee(employee, is_project_manager=None):
+    """
+    Create or link an EmployeeProfile for a master Employee, even when the
+    employee has no login user or phone number.
+    """
+    from django.utils import timezone
+
+    if not employee or not employee.pk:
+        return None, False
+
+    profile = EmployeeProfile.objects.filter(master_employee_id=employee.pk).first()
+    if not profile and employee.user_id:
+        profile = EmployeeProfile.objects.filter(user_id=employee.user_id).first()
+    if not profile and employee.employee_number:
+        candidate = EmployeeProfile.objects.filter(employee_id=employee.employee_number).first()
+        if candidate and (candidate.master_employee_id is None or candidate.master_employee_id == employee.pk):
+            profile = candidate
+
+    user_phone = ''
+    if employee.user_id and employee.user:
+        user_phone = (employee.user.phone or '').strip()
+    phone = (employee.phone or user_phone or '').strip()
+
+    if profile:
+        update_fields = []
+        if profile.master_employee_id != employee.pk:
+            profile.master_employee = employee
+            update_fields.append('master_employee')
+        if employee.user_id and profile.user_id != employee.user_id:
+            if not EmployeeProfile.objects.filter(user_id=employee.user_id).exclude(pk=profile.pk).exists():
+                profile.user = employee.user
+                update_fields.append('user')
+        full_name = employee.get_full_name()
+        if full_name and profile.full_name != full_name:
+            profile.full_name = full_name
+            update_fields.append('full_name')
+        if profile.branch_id != employee.branch_id:
+            profile.branch = employee.branch
+            update_fields.append('branch')
+        if phone and profile.phone != phone:
+            if not EmployeeProfile.objects.filter(phone=phone).exclude(pk=profile.pk).exists():
+                profile.phone = phone
+                update_fields.append('phone')
+        is_active_val = employee.is_login_allowed()
+        if profile.is_active != is_active_val:
+            profile.is_active = is_active_val
+            update_fields.append('is_active')
+        if is_project_manager is not None and profile.is_project_manager != bool(is_project_manager):
+            profile.is_project_manager = bool(is_project_manager)
+            update_fields.append('is_project_manager')
+
+        if update_fields:
+            profile._syncing_from_master = True
+            try:
+                profile.save(update_fields=update_fields)
+            finally:
+                profile._syncing_from_master = False
+        return profile, False
+
+    if phone and EmployeeProfile.objects.filter(phone=phone).exists():
+        phone = ''
+
+    user_obj = None
+    if employee.user_id and not EmployeeProfile.objects.filter(user_id=employee.user_id).exists():
+        user_obj = employee.user
+
+    profile = EmployeeProfile(
+        user=user_obj,
+        master_employee=employee,
+        employee_id=employee.employee_number,
+        full_name=employee.get_full_name(),
+        department=employee.department.name if employee.department_id else '',
+        designation=employee.designation.name if employee.designation_id else '',
+        phone=phone,
+        joined_date=employee.joined_date or timezone.localdate(),
+        branch=employee.branch,
+        is_active=employee.is_login_allowed(),
+        is_project_manager=bool(is_project_manager) if is_project_manager is not None else False,
+    )
+    profile._syncing_from_master = True
+    try:
+        profile.save()
+    finally:
+        profile._syncing_from_master = False
+    return profile, True
+
