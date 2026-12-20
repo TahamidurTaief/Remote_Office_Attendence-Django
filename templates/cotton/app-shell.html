@@ -64,7 +64,7 @@
     const SoundFX = {
       ctx: null,
       get isMuted() {
-        return localStorage.getItem('sound_muted') === 'true';
+        return localStorage.getItem('sound_muted') !== 'false';
       },
       set isMuted(val) {
         localStorage.setItem('sound_muted', val ? 'true' : 'false');
@@ -204,7 +204,7 @@
       });
 
       Alpine.store('sound', {
-        muted: localStorage.getItem('sound_muted') === 'true',
+        muted: localStorage.getItem('sound_muted') !== 'false',
         toggle() {
           this.muted = !this.muted;
           localStorage.setItem('sound_muted', this.muted ? 'true' : 'false');
@@ -329,20 +329,18 @@
         SoundFX.playClick();
       }
 
-      // For standard link navigation, delay 80ms to let audio chime play before unload
+      // Clear staff page cache before logout navigation; normal links navigate immediately
       if (t.tagName === 'A' && t.href && !t.href.startsWith('#') &&
           !t.href.includes('javascript:') && !t.getAttribute('target') &&
           !t.hasAttribute('hx-get') && !t.hasAttribute('hx-post') &&
           !t.getAttribute('download') && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
         const href = t.href;
-        e.preventDefault();
         if (href.includes('/logout/') && typeof window.clearStaffPageCache === 'function') {
+          e.preventDefault();
           Promise.race([window.clearStaffPageCache(), new Promise(r => setTimeout(r, 250))]).finally(() => {
             window.location.href = href;
           });
-          return;
         }
-        setTimeout(() => { window.location.href = href; }, 80);
       }
     }, true);
 
@@ -474,7 +472,7 @@
 <body class="ft-page-bg antialiased"
       data-shell-type="{{ shell_type|default:'admin' }}"
       x-data="{
-        muted: localStorage.getItem('sound_muted') === 'true',
+        muted: localStorage.getItem('sound_muted') !== 'false',
       }"
       @keydown.escape.window="$dispatch('close-modal'); $dispatch('close-drawer')">
 
