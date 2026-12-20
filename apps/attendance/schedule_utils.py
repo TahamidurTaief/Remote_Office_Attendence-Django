@@ -28,25 +28,53 @@ _WEEKDAY_ALIASES = {
 }
 
 
-def parse_weekly_holiday_policy(raw_policy):
+_WEEK_ORDER = [
+    'sunday',
+    'monday',
+    'tuesday',
+    'wednesday',
+    'thursday',
+    'friday',
+    'saturday',
+]
+
+
+def parse_weekly_holiday_policy_with_errors(raw_policy):
     """
-    Parse comma-separated weekday names or abbreviations into canonical lowercase
-    weekday names (e.g. 'fri', 'Fri', 'friday' -> ['friday']).
-    Unknown tokens are ignored with a logged warning.
+    Parse weekday names/abbreviations separated by comma, semicolon, or slash into
+    (days, errors) where `days` is deduplicated in canonical week order and
+    `errors` preserves unknown tokens. Empty/whitespace input returns ([], []).
     """
-    if not raw_policy:
-        return []
-    days = []
-    for token in str(raw_policy).split(','):
-        cleaned = token.strip().lower()
+    if raw_policy is None:
+        return [], []
+    text = str(raw_policy).strip()
+    if not text:
+        return [], []
+
+    seen = set()
+    errors = []
+    for token in re.split(r'[,;/]+', text):
+        cleaned = token.strip()
         if not cleaned:
             continue
-        canonical = _WEEKDAY_ALIASES.get(cleaned)
+        canonical = _WEEKDAY_ALIASES.get(cleaned.lower())
         if canonical:
-            if canonical not in days:
-                days.append(canonical)
+            seen.add(canonical)
         else:
-            logger.warning("Ignoring unknown weekday in weekly_holiday_policy: %r", token.strip())
+            errors.append(cleaned)
+            logger.warning("Ignoring unknown weekday in weekly_holiday_policy: %r", cleaned)
+
+    days = [d for d in _WEEK_ORDER if d in seen]
+    return days, errors
+
+
+def parse_weekly_holiday_policy(raw_policy):
+    """
+    Parse weekday names or abbreviations (comma, semicolon, or slash separated)
+    into canonical lowercase weekday names in week order.
+    Unknown tokens are ignored with a logged warning.
+    """
+    days, _ = parse_weekly_holiday_policy_with_errors(raw_policy)
     return days
 
 def _local_time(value):

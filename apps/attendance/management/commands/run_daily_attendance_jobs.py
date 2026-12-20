@@ -23,6 +23,11 @@ class Command(BaseCommand):
             action="store_true",
             help="Simulate both jobs without persisting coverage, absences, or job run logs.",
         )
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="Force re-running even if the target date already succeeded.",
+        )
 
     def _resolve_target_date(self, date_str):
         today = timezone.localdate()
@@ -42,6 +47,19 @@ class Command(BaseCommand):
         target_date = self._resolve_target_date(options.get("date"))
         date_str = target_date.strftime("%Y-%m-%d")
         dry_run = bool(options.get("dry_run"))
+        force = bool(options.get("force"))
+
+        if (
+            not dry_run
+            and not force
+            and DailyAttendanceJobRun.objects.filter(target_date=target_date, status="success").exists()
+        ):
+            self.stdout.write(
+                self.style.SUCCESS(
+                    f"Daily attendance jobs already completed for {date_str}; skipping duplicate run."
+                )
+            )
+            return
 
         run_log = None
         if not dry_run:
