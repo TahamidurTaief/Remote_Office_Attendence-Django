@@ -90,6 +90,12 @@
                                     is_pf: {% if comp.is_pf %}true{% else %}false{% endif %},
                                     is_active: {% if comp.is_active %}true{% else %}false{% endif %}
                                 })"></c-button>
+                                {% if comp.is_active %}
+                                <form method="post" action="{% url 'payroll:salary_component_deactivate' comp.pk %}" class="inline">
+                                    {% csrf_token %}
+                                    <c-button type="submit" variant="ghost" size="sm" extra_class="text-amber-600 hover:text-amber-800" label="Deactivate"></c-button>
+                                </form>
+                                {% endif %}
                                 <form method="post" action="{% url 'payroll:salary_component_delete' comp.pk %}" onsubmit="return confirm('Are you sure you want to delete this component?');" class="inline">
                                     {% csrf_token %}
                                     <c-button type="submit" variant="ghost" size="sm" extra_class="text-red-600 hover:text-red-800" label="Delete"></c-button>

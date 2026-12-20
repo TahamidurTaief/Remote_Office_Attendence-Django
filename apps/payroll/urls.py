@@ -23,6 +23,7 @@ urlpatterns = [
     path('components/', views.SalaryComponentListView.as_view(), name='salary_components'),
     path('components/create/', views.SalaryComponentCreateView.as_view(), name='salary_component_create'),
     path('components/<int:pk>/edit/', views.SalaryComponentUpdateView.as_view(), name='salary_component_edit'),
+    path('components/<int:pk>/deactivate/', views.SalaryComponentDeactivateView.as_view(), name='salary_component_deactivate'),
     path('components/<int:pk>/delete/', views.SalaryComponentDeleteView.as_view(), name='salary_component_delete'),
 
     # Salary Structures CRUD
@@ -35,6 +36,7 @@ urlpatterns = [
     path('setup/', views.EmployeeSalarySetupView.as_view(), name='employee_salary_setup'),
     path('setup/assign/', views.EmployeeSalaryAssignmentCreateView.as_view(), name='employee_salary_assign'),
     path('setup/assign/<int:pk>/edit/', views.EmployeeSalaryAssignmentUpdateView.as_view(), name='employee_salary_assign_edit'),
+    path('setup/assign/<int:pk>/increment/', views.EmployeeSalaryIncrementView.as_view(), name='employee_salary_increment'),
 
     # Reports Hub
     path('reports-hub/', views.PayrollReportsHubView.as_view(), name='reports_hub'),

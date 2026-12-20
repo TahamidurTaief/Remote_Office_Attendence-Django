@@ -10,6 +10,25 @@
             Current status: <strong class="text-slate-800 dark:text-slate-200">{{ employee.get_status_display }}</strong>
         </p>
 
+        {# Exit salary stop notice & locked payroll warning #}
+        {% if is_exit_transition %}
+        <div class="p-3 rounded-xl border border-rose-500/20 bg-rose-500/5 text-xs text-rose-600 dark:text-rose-400 flex items-center gap-2">
+            <svg class="w-4 h-4 text-rose-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+            </svg>
+            <span>Salary will stop on <strong id="salary-stop-date">{{ exit_date_str }}</strong>.</span>
+        </div>
+        {% endif %}
+
+        {% if locked_payroll_warning %}
+        <div class="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2">
+            <svg class="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z"/>
+            </svg>
+            <span>{{ locked_payroll_warning }}</span>
+        </div>
+        {% endif %}
+
         {# Approval banner #}
         {% if is_high_risk %}
         <div class="p-3 rounded-xl border border-amber-500/20 bg-amber-500/5 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2">
@@ -70,4 +89,19 @@
             </div>
         </form>
     </div>
+    {% if is_exit_transition %}
+    <script>
+    (function() {
+        var dateInput = document.querySelector('#lifecycle-action-modal input[name="effective_date"]');
+        var stopDateEl = document.getElementById('salary-stop-date');
+        if (dateInput && stopDateEl) {
+            dateInput.addEventListener('change', function() {
+                if (this.value) {
+                    stopDateEl.textContent = this.value;
+                }
+            });
+        }
+    })();
+    </script>
+    {% endif %}
 </c-modal>

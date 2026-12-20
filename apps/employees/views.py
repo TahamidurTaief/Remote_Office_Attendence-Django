@@ -2,7 +2,7 @@ from datetime import datetime, time
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.views.generic import ListView, CreateView, DetailView, UpdateView, View
-from django.http import HttpResponse, HttpResponseForbidden
+from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
@@ -20,6 +20,7 @@ import calendar
 
 from apps.accounts.rbac_models import UserRoleAssignment, Role
 from .scoping import (
+    get_missing_scope_message,
     get_scoped_employee_by_uuid_or_404,
     get_scoped_employee_or_404,
     get_scoped_employee_profile_or_404,
@@ -43,7 +44,7 @@ def _enforce_document_scope(user, doc, codename, action):
     else:
         in_scope = False
     if not in_scope:
-        raise PermissionDenied("You do not have permission to access this employee's document.")
+        raise Http404("Document not found.")
 
 
 def _enforce_employee_id_scope(user, employee_id, codename, action):
@@ -52,7 +53,7 @@ def _enforce_employee_id_scope(user, employee_id, codename, action):
     if not employee_id or not get_scoped_employee_queryset(
         user, codename=codename, action=action
     ).filter(pk=employee_id).exists():
-        raise PermissionDenied("You do not have permission to access this employee.")
+        raise Http404("Employee not found.")
 
 def get_client_ip(request):
     if not request or not hasattr(request, 'META'):
@@ -100,9 +101,17 @@ class EmployeeListView(AdminRequiredMixin, ListView):
             queryset = queryset.filter(branch_id=branch_filter)
 
         if status_filter == 'active':
-            queryset = queryset.filter(is_active=True)
+            from apps.employees.models import WORKING_STATUSES
+            queryset = queryset.filter(
+                Q(master_employee__status__in=WORKING_STATUSES, master_employee__is_suspended=False)
+                | Q(master_employee__isnull=True, is_active=True)
+            )
         elif status_filter == 'inactive':
-            queryset = queryset.filter(is_active=False)
+            from apps.employees.models import WORKING_STATUSES
+            queryset = queryset.filter(
+                (Q(master_employee__isnull=False) & (~Q(master_employee__status__in=WORKING_STATUSES) | Q(master_employee__is_suspended=True)))
+                | Q(master_employee__isnull=True, is_active=False)
+            )
 
         return queryset.order_by('full_name', 'employee_id')
 
@@ -116,6 +125,11 @@ class EmployeeListView(AdminRequiredMixin, ListView):
         context['departments'] = EmployeeProfile.objects.values_list('department', flat=True).distinct().exclude(department='')
         from apps.branches.utils import get_cached_branches
         context['branches'] = get_cached_branches()
+        empty_title, empty_desc = get_missing_scope_message(
+            self.request.user, codename='employees.view', action='view'
+        )
+        context['empty_state_title'] = empty_title
+        context['empty_state_description'] = empty_desc
         return context
 
 class EmployeeCreateView(AdminRequiredMixin, CreateView):
@@ -554,7 +568,13 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
                 Q(phone__icontains=search)
             )
 
-        if status_filter:
+        if status_filter == 'active':
+            from apps.employees.models import WORKING_STATUSES
+            queryset = queryset.filter(status__in=WORKING_STATUSES, is_suspended=False)
+        elif status_filter == 'inactive':
+            from apps.employees.models import WORKING_STATUSES
+            queryset = queryset.filter(~Q(status__in=WORKING_STATUSES) | Q(is_suspended=True))
+        elif status_filter:
             queryset = queryset.filter(status=status_filter)
         else:
             queryset = queryset.exclude(status=EmployeeStatus.ARCHIVED)
@@ -582,6 +602,11 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
         context['branches'] = get_cached_branches()
         context['statuses'] = EmployeeStatus.choices
         context['import_result'] = self.request.session.pop('employee_import_result', None)
+        empty_title, empty_desc = get_missing_scope_message(
+            self.request.user, codename='employees.view', action='view'
+        )
+        context['empty_state_title'] = empty_title
+        context['empty_state_description'] = empty_desc
 
         # Batch-resolve completion and status indicators to eliminate per-row N+1 queries
         employees = list(context.get('employees', []))
@@ -687,6 +712,28 @@ class EmployeeMasterDetailView(AdminRequiredMixin, DetailView):
         can_view_payroll = user.is_superuser or PermissionEngine.evaluate(user, 'payroll.view').allowed or PermissionEngine.evaluate(user, 'employees.view_payroll').allowed
         context['can_view_payroll'] = can_view_payroll
 
+        if can_view_payroll:
+            from apps.payroll.models import EmployeeSalaryAssignment
+            today = timezone.localdate()
+            active_assignment = (
+                EmployeeSalaryAssignment.objects.filter(
+                    employee=self.object,
+                    effective_from__lte=today,
+                )
+                .filter(Q(effective_to__isnull=True) | Q(effective_to__gte=today))
+                .select_related('salary_structure')
+                .order_by('-effective_from')
+                .first()
+            )
+            if not active_assignment:
+                active_assignment = (
+                    EmployeeSalaryAssignment.objects.filter(employee=self.object)
+                    .select_related('salary_structure')
+                    .order_by('-effective_from')
+                    .first()
+                )
+            context['active_salary_assignment'] = active_assignment
+
         return context
 
 
@@ -697,6 +744,11 @@ class EmployeeMasterCreateView(AdminRequiredMixin, CreateView):
     form_class = EmployeeMasterForm
     template_name = 'employees/master_form_modal.html'
     success_url = reverse_lazy('employees:master_list')
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
 
     def form_valid(self, form):
         validate_target_employee_scope(
@@ -747,6 +799,11 @@ class EmployeeMasterEditView(AdminRequiredMixin, UpdateView):
     model = Employee
     form_class = EmployeeMasterForm
     template_name = 'employees/master_edit_page.html'
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
 
     def get_queryset(self):
         base_qs = Employee.objects.select_related('branch', 'department', 'designation', 'reporting_manager', 'user')
@@ -1452,6 +1509,8 @@ def _apply_transition(employee, req_obj, actor):
 
     employee.status = new_status
     employee._bypass_lifecycle_validation = True
+    if old_status == EmployeeStatus.ARCHIVED:
+        employee._allow_archived_write = True
     employee.save()
 
 
@@ -1464,6 +1523,16 @@ def _apply_transition(employee, req_obj, actor):
         approved_by=actor,
         effective_date=effective,
     )
+    if new_status in (EmployeeStatus.RESIGNED, EmployeeStatus.TERMINATED):
+        from apps.payroll.models import EmployeeSalaryAssignment
+        open_assignments = EmployeeSalaryAssignment.objects.filter(
+            employee=employee,
+            effective_to__isnull=True,
+            effective_from__lte=effective,
+        )
+        for assignment in open_assignments:
+            assignment.effective_to = effective
+            assignment.save(update_fields=['effective_to', 'updated_at'])
     if changes_desc:
         EmploymentHistory.objects.create(
             employee=employee,
@@ -1495,6 +1564,21 @@ def _apply_transition(employee, req_obj, actor):
 
 
 
+def _get_locked_payroll_warning(exit_date):
+    if not exit_date:
+        return None
+    from apps.payroll.models import PayrollRun, PayrollRunStatus
+    locked_run = PayrollRun.objects.filter(
+        status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
+        period_start__lte=exit_date,
+        period_end__gte=exit_date,
+    ).order_by('-period_start').first()
+    if locked_run:
+        month_label = locked_run.period_start.strftime('%B %Y')
+        return f"Exit date {exit_date.strftime('%Y-%m-%d')} is already in locked payroll {month_label}."
+    return None
+
+
 class LifecycleActionView(AdminRequiredMixin, View):
     required_permission = 'employees.edit'
     action_type = 'edit'
@@ -1510,16 +1594,22 @@ class LifecycleActionView(AdminRequiredMixin, View):
         to_status = request.GET.get('to_status', '')
         if not to_status or not is_valid_transition(employee.status, to_status):
             return HttpResponse("Invalid transition.", status=400)
+        initial_date = tz.now().date()
         form = LifecycleActionForm(to_status=to_status, initial={
             'to_status': to_status,
-            'effective_date': tz.now().date(),
+            'effective_date': initial_date,
         })
+        is_exit_transition = to_status in (EmployeeStatus.RESIGNED, EmployeeStatus.TERMINATED)
+        locked_payroll_warning = _get_locked_payroll_warning(initial_date) if is_exit_transition else None
         return render(request, 'employees/partials/lifecycle_action_modal.html', {
             'employee': employee,
             'to_status': to_status,
             'to_status_display': dict(EmployeeStatus.choices).get(to_status, to_status),
             'form': form,
             'is_high_risk': not is_low_risk(employee.status, to_status),
+            'is_exit_transition': is_exit_transition,
+            'exit_date_str': initial_date.strftime('%Y-%m-%d'),
+            'locked_payroll_warning': locked_payroll_warning,
         })
 
     def post(self, request, pk):
@@ -1540,16 +1630,22 @@ class LifecycleActionView(AdminRequiredMixin, View):
 
         form = LifecycleActionForm(request.POST, to_status=to_status)
         if not form.is_valid():
+            is_exit_transition = to_status in (EmployeeStatus.RESIGNED, EmployeeStatus.TERMINATED)
             return render(request, 'employees/partials/lifecycle_action_modal.html', {
                 'employee': employee,
                 'to_status': to_status,
                 'to_status_display': dict(EmployeeStatus.choices).get(to_status, to_status),
                 'form': form,
                 'is_high_risk': not is_low_risk(employee.status, to_status),
+                'is_exit_transition': is_exit_transition,
+                'exit_date_str': request.POST.get('effective_date') or tz.now().date().strftime('%Y-%m-%d'),
+                'locked_payroll_warning': None,
             })
 
         cd = form.cleaned_data
         from_status = employee.status
+        is_exit_transition = to_status in (EmployeeStatus.RESIGNED, EmployeeStatus.TERMINATED)
+        locked_warning = _get_locked_payroll_warning(cd['effective_date']) if is_exit_transition else None
 
         if is_low_risk(from_status, to_status):
             # Build a fake req_obj-like namespace for _apply_transition
@@ -1571,6 +1667,8 @@ class LifecycleActionView(AdminRequiredMixin, View):
                 target=employee,
                 summary=f"LOW_RISK: {from_status} → {to_status}"
             )
+            if locked_warning:
+                messages.warning(request, locked_warning)
             messages.success(request, f"Status changed: {from_status} → {to_status}")
         else:
             # HIGH_RISK: queue for admin approval
@@ -1592,6 +1690,8 @@ class LifecycleActionView(AdminRequiredMixin, View):
                 target=employee,
                 summary=f"HIGH_RISK pending: {from_status} → {to_status}"
             )
+            if locked_warning:
+                messages.warning(request, locked_warning)
             messages.success(request, f"Transition request submitted for admin approval: {from_status} → {to_status}")
 
         if request.headers.get('HX-Request'):
@@ -1684,6 +1784,10 @@ class LifecycleReviewView(AdminRequiredMixin, View):
                 summary=f"Approved: {ltr.from_status} → {ltr.to_status}"
             )
             _notify_requester(ltr)
+            if ltr.to_status in (EmployeeStatus.RESIGNED, EmployeeStatus.TERMINATED):
+                locked_warning = _get_locked_payroll_warning(ltr.effective_date)
+                if locked_warning:
+                    messages.warning(request, locked_warning)
             messages.success(request, f"Approved: {ltr.employee.get_full_name()} {ltr.from_status} → {ltr.to_status}")
 
         elif action == 'reject':
@@ -3175,19 +3279,43 @@ class EmployeeImportCSVView(AdminRequiredMixin, View):
                     dept = depts_by_name.get(dept_name.lower()) if dept_name else None
                     desig = desigs_by_name.get(desig_name.lower()) if desig_name else None
 
-                    validate_target_employee_scope(
-                        request.user,
-                        'employees.add',
-                        branch=branch,
-                        department=dept,
-                        action='add',
-                    )
+                    try:
+                        validate_target_employee_scope(
+                            request.user,
+                            'employees.add',
+                            branch=branch,
+                            department=dept,
+                            action='add',
+                        )
+                    except PermissionDenied:
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'outside your scope',
+                        })
+                        continue
 
                     existing_emp = (
                         Employee.objects.filter(employee_number=emp_number)
                         .select_related('user', 'branch', 'department', 'designation')
                         .first()
                     )
+
+                    if existing_emp and not get_scoped_employee_queryset(
+                        request.user, codename='employees.add', action='add'
+                    ).filter(pk=existing_emp.pk).exists():
+                        skipped_count += 1
+                        result_rows.append({
+                            'row': row_idx,
+                            'employee_number': emp_number,
+                            'name': full_name,
+                            'outcome': 'skipped',
+                            'reason': 'outside your scope',
+                        })
+                        continue
 
                     if (
                         existing_emp

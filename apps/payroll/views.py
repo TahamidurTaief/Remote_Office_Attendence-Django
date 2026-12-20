@@ -68,6 +68,9 @@ class PayrollManagerMixin(RBACPermissionRequiredMixin):
         return super().handle_no_permission()
 
 
+from apps.employees.scoping import get_scoped_master_employee_queryset
+
+
 def _get_payroll_scope_eval(user, permission_code='payroll.view', action_type='view'):
     from apps.accounts.engine import PermissionEngine
     from apps.accounts.models import DataScope
@@ -77,59 +80,6 @@ def _get_payroll_scope_eval(user, permission_code='payroll.view', action_type='v
         return True, DataScope.GLOBAL
     res = PermissionEngine.evaluate(user, permission_code, action_type=action_type)
     return res.allowed, res.data_scope
-
-
-def get_scoped_master_employee_queryset(user, permission_code='payroll.view', action_type='view'):
-    from apps.accounts.models import DataScope
-    from apps.employees.models import Employee
-
-    allowed, scope = _get_payroll_scope_eval(user, permission_code, action_type)
-    if not allowed:
-        return Employee.objects.none()
-
-    if scope in (DataScope.GLOBAL, DataScope.COMPANY):
-        return Employee.objects.all()
-
-    emp_master = getattr(user, 'employee_master', None)
-    emp_profile = getattr(user, 'employee_profile', None)
-
-    if scope == DataScope.BRANCH:
-        branch = None
-        if emp_profile and getattr(emp_profile, 'canonical_branch', None):
-            branch = emp_profile.canonical_branch
-        elif emp_master and getattr(emp_master, 'branch', None):
-            branch = emp_master.branch
-        elif emp_profile and getattr(emp_profile, 'branch', None):
-            branch = emp_profile.branch
-        if not branch:
-            return Employee.objects.none()
-        return Employee.objects.filter(branch_id=getattr(branch, 'id', branch))
-
-    if scope == DataScope.DEPARTMENT:
-        from apps.attendance.scoping import _extract_user_department_identity
-        dept_ids, dept_names = _extract_user_department_identity(user)
-        if not dept_ids and not dept_names:
-            return Employee.objects.none()
-        dept_q = Q()
-        if dept_ids:
-            dept_q |= Q(department_id__in=dept_ids)
-        for name in dept_names:
-            dept_q |= Q(department__name__iexact=name)
-        return Employee.objects.filter(dept_q).distinct()
-
-    if scope == DataScope.TEAM:
-        actor_master = emp_master or getattr(emp_profile, 'master_employee', None)
-        if not actor_master:
-            return Employee.objects.none()
-        from apps.employees.hierarchy_services import OrgHierarchyService
-        sub_ids = list(OrgHierarchyService.get_all_subordinates(actor_master).values_list('id', flat=True))
-        sub_ids.append(actor_master.id)
-        return Employee.objects.filter(id__in=sub_ids)
-
-    # OWN
-    if emp_master:
-        return Employee.objects.filter(pk=emp_master.pk)
-    return Employee.objects.filter(user_id=user.id)
 
 
 def has_full_run_authority(user, permission_code, action_type='edit'):
@@ -541,30 +491,38 @@ class PayrollAdjustmentAddView(PayrollManagerMixin, View):
     action_type = 'edit'
 
     def post(self, request, pk):
+        from apps.payroll.forms import PayrollAdjustmentForm
         run = get_object_or_404(PayrollRun, pk=pk)
-        if run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]:
-            return HttpResponseBadRequest("Cannot add adjustments to locked or disbursed payroll runs.")
 
-        employee_id = request.POST.get('employee_id')
-        component_id = request.POST.get('component_id')
-        amount_str = request.POST.get('amount')
-        adj_type = request.POST.get('type')
-        reason = request.POST.get('reason', '').strip()
-
-        if not employee_id or not component_id or not amount_str or not adj_type:
-            return HttpResponseBadRequest("Missing required fields.")
-
-        employee = get_object_or_404(Employee, pk=employee_id)
-        if not get_scoped_master_employee_queryset(request.user, 'payroll.edit', 'edit').filter(pk=employee.pk).exists():
+        raw_emp_id = request.POST.get('employee_id')
+        employee = Employee.objects.filter(pk=raw_emp_id).first() if raw_emp_id else None
+        if employee and not get_scoped_master_employee_queryset(request.user, 'payroll.edit', 'edit').filter(pk=employee.pk).exists():
             return HttpResponseForbidden("Permission Denied: Employee is outside your authorized scope.")
-        component = get_object_or_404(SalaryComponent, pk=component_id)
 
-        try:
-            amount = Decimal(amount_str)
-            if amount <= Decimal('0.00'):
-                return HttpResponseBadRequest("Amount must be positive.")
-        except Exception:
-            return HttpResponseBadRequest("Invalid amount.")
+        form = PayrollAdjustmentForm(request.POST, payroll_run=run)
+        if not form.is_valid():
+            if request.headers.get('HX-Request') and employee:
+                adjustments = PayrollAdjustment.objects.filter(payroll_run=run, employee=employee).select_related('component')
+                components = SalaryComponent.objects.filter(is_active=True).order_by('type', 'name')
+                is_locked = run.status in [PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
+                return render(request, 'payroll/adjustments_modal_partial.html', {
+                    'run': run,
+                    'employee': employee,
+                    'adjustments': adjustments,
+                    'components': components,
+                    'is_locked': is_locked,
+                    'form': form,
+                })
+            flat_errors = '; '.join(
+                f"{e}" for errs in form.errors.values() for e in errs
+            )
+            return HttpResponseBadRequest(flat_errors or "Invalid adjustment data.")
+
+        employee = form.cleaned_data['employee_id']
+        component = form.cleaned_data['component_id']
+        amount = form.cleaned_data['amount']
+        adj_type = form.cleaned_data['type']
+        reason = (form.cleaned_data.get('reason') or '').strip()
 
         try:
             with transaction.atomic():
@@ -1089,25 +1047,47 @@ class SalaryComponentDeleteView(PayrollManagerMixin, View):
 
     def post(self, request, pk):
         comp = get_object_or_404(SalaryComponent, pk=pk)
-        
+
+        used_structures = list(
+            SalaryStructure.objects.filter(
+                structure_components__salary_component=comp
+            ).distinct().order_by('name').values_list('name', flat=True)
+        )
+        if used_structures:
+            structure_names = ", ".join(used_structures)
+            messages.error(
+                request,
+                f"Cannot delete '{comp.code}': Used in: {structure_names}. Deactivate it instead.",
+            )
+            return redirect('payroll:salary_components')
+
         # Check if used in locked payroll runs
         locked_exists = PayrollAdjustment.objects.filter(
-            component=comp, 
+            component=comp,
             payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED]
         ).exists()
-        
-        if not locked_exists:
-            locked_exists = EmployeePayrollCalculation.objects.filter(
-                payroll_run__status__in=[PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED],
-                employee__salary_assignments__salary_structure__structure_components__salary_component=comp
-            ).exists()
 
         if locked_exists:
             messages.error(request, f"Cannot delete '{comp.code}': It is referenced in locked payroll history.")
         else:
             comp.delete()
             messages.success(request, f"Component '{comp.code}' deleted successfully.")
-        
+
+        return redirect('payroll:salary_components')
+
+
+class SalaryComponentDeactivateView(PayrollManagerMixin, View):
+    required_permission = 'payroll.edit'
+    action_type = 'edit'
+
+    def post(self, request, pk):
+        comp = get_object_or_404(SalaryComponent, pk=pk)
+        if comp.is_active:
+            comp.is_active = False
+            comp.save(update_fields=['is_active', 'updated_at'])
+            messages.success(request, f"Component '{comp.code}' deactivated.")
+        else:
+            messages.info(request, f"Component '{comp.code}' is already inactive.")
         return redirect('payroll:salary_components')
 
 
@@ -1152,48 +1132,44 @@ class SalaryStructureCreateView(PayrollManagerMixin, View):
         return render(request, 'payroll/salary_structure_form.html', context)
 
     def post(self, request):
-        name = request.POST.get('name', '').strip()
-        is_active = request.POST.get('is_active', 'on') == 'on'
-        
-        if not name:
-            messages.error(request, "Structure name is required.")
-            return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
-        component_ids = request.POST.getlist('component_ids')
-        values = request.POST.getlist('component_values')
-        val_types = request.POST.getlist('component_value_types')
-
-        pct_earnings_total = Decimal('0.00')
-        has_pct_earnings = False
-        components_to_create = []
-
-        for cid, val_str, vt in zip(component_ids, values, val_types):
-            if not cid:
-                continue
-            comp = get_object_or_404(SalaryComponent, pk=cid)
-            try:
-                val = Decimal(val_str)
-            except Exception:
-                messages.error(request, f"Invalid value for component '{comp.code}'.")
-                return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
-            if comp.type == SalaryComponentType.EARNING and vt == SalaryComponentValueType.PERCENTAGE:
-                pct_earnings_total += val
-                has_pct_earnings = True
-
-            components_to_create.append({
-                'component': comp,
-                'value': val,
-                'value_type': vt
+        from apps.payroll.forms import SalaryStructureForm
+        form = SalaryStructureForm(
+            request.POST,
+            component_ids=request.POST.getlist('component_ids'),
+            component_values=request.POST.getlist('component_values'),
+            component_value_types=request.POST.getlist('component_value_types'),
+        )
+        if not form.is_valid():
+            components = SalaryComponent.objects.filter(is_active=True).order_by('type', 'name')
+            components_data = [
+                {
+                    'id': str(c.id),
+                    'code': c.code,
+                    'name': c.name,
+                    'type': c.type,
+                    'default_value_type': c.value_type,
+                    'default_value': str(c.value.normalize() if c.value % 1 == 0 else c.value),
+                    'label': f"{c.name} ({c.code})",
+                }
+                for c in components
+            ]
+            for errs in form.errors.values():
+                for err in errs:
+                    messages.error(request, err)
+            return render(request, 'payroll/salary_structure_form.html', {
+                'structure': None,
+                'components': components,
+                'components_json': json.dumps(components_data),
+                'existing_components_json': json.dumps([]),
+                'is_edit': False,
+                'form': form,
             })
 
-        if has_pct_earnings and pct_earnings_total != Decimal('100.00'):
-            messages.error(request, f"Validation failed: Earning percentage components must sum to exactly 100%. Current sum: {pct_earnings_total}%.")
-            return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
+        name = form.cleaned_data['name']
+        is_active = bool(request.POST.get('is_active', 'on') == 'on')
         with transaction.atomic():
             struct = SalaryStructure.objects.create(name=name, is_active=is_active)
-            for item in components_to_create:
+            for item in form.parsed_components:
                 SalaryStructureComponent.objects.create(
                     salary_structure=struct,
                     salary_component=item['component'],
@@ -1201,6 +1177,8 @@ class SalaryStructureCreateView(PayrollManagerMixin, View):
                     value_type=item['value_type']
                 )
 
+        for warn in form.warnings:
+            messages.warning(request, warn)
         messages.success(request, f"Salary structure '{name}' created successfully.")
         return redirect('payroll:salary_structures')
 
@@ -1248,52 +1226,62 @@ class SalaryStructureUpdateView(PayrollManagerMixin, View):
         return render(request, 'payroll/salary_structure_form.html', context)
 
     def post(self, request, pk):
-        struct = get_object_or_404(SalaryStructure, pk=pk)
-        name = request.POST.get('name', '').strip()
-        is_active = request.POST.get('is_active') == 'on'
-
-        if not name:
-            messages.error(request, "Structure name is required.")
-            return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
-        component_ids = request.POST.getlist('component_ids')
-        values = request.POST.getlist('component_values')
-        val_types = request.POST.getlist('component_value_types')
-
-        pct_earnings_total = Decimal('0.00')
-        has_pct_earnings = False
-        components_to_save = []
-
-        for cid, val_str, vt in zip(component_ids, values, val_types):
-            if not cid:
-                continue
-            comp = get_object_or_404(SalaryComponent, pk=cid)
-            try:
-                val = Decimal(val_str)
-            except Exception:
-                messages.error(request, f"Invalid value for component '{comp.code}'.")
-                return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
-            if comp.type == SalaryComponentType.EARNING and vt == SalaryComponentValueType.PERCENTAGE:
-                pct_earnings_total += val
-                has_pct_earnings = True
-
-            components_to_save.append({
-                'component': comp,
-                'value': val,
-                'value_type': vt
+        from apps.payroll.forms import SalaryStructureForm
+        struct = get_object_or_404(
+            SalaryStructure.objects.prefetch_related('structure_components__salary_component'),
+            pk=pk
+        )
+        form = SalaryStructureForm(
+            request.POST,
+            component_ids=request.POST.getlist('component_ids'),
+            component_values=request.POST.getlist('component_values'),
+            component_value_types=request.POST.getlist('component_value_types'),
+        )
+        if not form.is_valid():
+            components = SalaryComponent.objects.filter(is_active=True).order_by('type', 'name')
+            components_data = [
+                {
+                    'id': str(c.id),
+                    'code': c.code,
+                    'name': c.name,
+                    'type': c.type,
+                    'default_value_type': c.value_type,
+                    'default_value': str(c.value.normalize() if c.value % 1 == 0 else c.value),
+                    'label': f"{c.name} ({c.code})",
+                }
+                for c in components
+            ]
+            existing_components = [
+                {
+                    'component_id': str(sc.salary_component.id),
+                    'code': sc.salary_component.code,
+                    'name': sc.salary_component.name,
+                    'type': sc.salary_component.type,
+                    'value_type': sc.value_type,
+                    'value': str(sc.value.normalize() if sc.value % 1 == 0 else sc.value),
+                }
+                for sc in struct.structure_components.all()
+            ]
+            for errs in form.errors.values():
+                for err in errs:
+                    messages.error(request, err)
+            return render(request, 'payroll/salary_structure_form.html', {
+                'structure': struct,
+                'components': components,
+                'components_json': json.dumps(components_data),
+                'existing_components_json': json.dumps(existing_components),
+                'is_edit': True,
+                'form': form,
             })
 
-        if has_pct_earnings and pct_earnings_total != Decimal('100.00'):
-            messages.error(request, f"Validation failed: Earning percentage components must sum to exactly 100%. Current sum: {pct_earnings_total}%.")
-            return redirect(request.META.get('HTTP_REFERER') or 'payroll:salary_structures')
-
+        name = form.cleaned_data['name']
+        is_active = request.POST.get('is_active') == 'on'
         with transaction.atomic():
             struct.name = name
             struct.is_active = is_active
             struct.save()
             struct.structure_components.all().delete()
-            for item in components_to_save:
+            for item in form.parsed_components:
                 SalaryStructureComponent.objects.create(
                     salary_structure=struct,
                     salary_component=item['component'],
@@ -1301,6 +1289,8 @@ class SalaryStructureUpdateView(PayrollManagerMixin, View):
                     value_type=item['value_type']
                 )
 
+        for warn in form.warnings:
+            messages.warning(request, warn)
         messages.success(request, f"Salary structure '{name}' updated successfully.")
         return redirect('payroll:salary_structures')
 
@@ -1348,9 +1338,11 @@ class EmployeeSalarySetupView(PayrollManagerMixin, ListView):
         if branch_id:
             qs = qs.filter(branch_id=branch_id)
         if status == 'active':
-            qs = qs.filter(status='active')
+            from apps.employees.models import WORKING_STATUSES
+            qs = qs.filter(status__in=WORKING_STATUSES, is_suspended=False, is_trashed=False)
         elif status == 'inactive':
-            qs = qs.exclude(status='active')
+            from apps.employees.models import WORKING_STATUSES
+            qs = qs.filter(~Q(status__in=WORKING_STATUSES) | Q(is_suspended=True) | Q(is_trashed=True))
 
         return qs.order_by('employee_number')
 
@@ -1382,37 +1374,28 @@ class EmployeeSalaryAssignmentCreateView(PayrollManagerMixin, View):
     action_type = 'add'
 
     def post(self, request):
+        from apps.payroll.forms import EmployeeSalaryAssignmentForm
         employee_id = request.POST.get('employee_id')
-        structure_id = request.POST.get('salary_structure_id')
-        gross_salary_str = request.POST.get('gross_salary', '0')
-        effective_from_str = request.POST.get('effective_from')
-        effective_to_str = request.POST.get('effective_to') or None
-        payment_mode = request.POST.get('payment_mode')
-        bank_limit_str = request.POST.get('bank_limit', '0')
-
         employee = get_object_or_404(Employee, pk=employee_id)
         if not get_scoped_master_employee_queryset(request.user, 'payroll.add', 'add').filter(pk=employee.pk).exists():
             return HttpResponseForbidden("Permission Denied: Employee is outside your authorized scope.")
-        structure = get_object_or_404(SalaryStructure, pk=structure_id)
 
-        try:
-            gross_salary = Decimal(gross_salary_str)
-            bank_limit = Decimal(bank_limit_str)
-            effective_from = datetime.strptime(effective_from_str, '%Y-%m-%d').date()
-            effective_to = datetime.strptime(effective_to_str, '%Y-%m-%d').date() if effective_to_str else None
-        except Exception:
-            messages.error(request, "Invalid numeric or date formats.")
+        form = EmployeeSalaryAssignmentForm(request.POST, employee=employee)
+        if not form.is_valid():
+            for errs in form.errors.values():
+                for err in errs:
+                    messages.error(request, err)
             return redirect('payroll:employee_salary_setup')
 
         try:
             PayrollService.save_salary_assignment(
                 employee=employee,
-                salary_structure=structure,
-                gross_salary=gross_salary,
-                effective_from=effective_from,
-                effective_to=effective_to,
-                payment_mode=payment_mode,
-                bank_limit=bank_limit,
+                salary_structure=form.cleaned_data['salary_structure_id'],
+                gross_salary=form.cleaned_data['gross_salary'],
+                effective_from=form.cleaned_data['effective_from'],
+                effective_to=form.cleaned_data['effective_to'],
+                payment_mode=form.cleaned_data['payment_mode'],
+                bank_limit=form.cleaned_data['bank_limit'],
             )
         except ValidationError as exc:
             err_msg = '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
@@ -1428,36 +1411,27 @@ class EmployeeSalaryAssignmentUpdateView(PayrollManagerMixin, View):
     action_type = 'edit'
 
     def post(self, request, pk):
+        from apps.payroll.forms import EmployeeSalaryAssignmentForm
         assign = get_object_or_404(EmployeeSalaryAssignment, pk=pk)
         if not get_scoped_master_employee_queryset(request.user, 'payroll.edit', 'edit').filter(pk=assign.employee_id).exists():
             return HttpResponseForbidden("Permission Denied: Employee is outside your authorized scope.")
-        structure_id = request.POST.get('salary_structure_id')
-        gross_salary_str = request.POST.get('gross_salary')
-        effective_from_str = request.POST.get('effective_from')
-        effective_to_str = request.POST.get('effective_to') or None
-        payment_mode = request.POST.get('payment_mode')
-        bank_limit_str = request.POST.get('bank_limit', '0')
 
-        structure = get_object_or_404(SalaryStructure, pk=structure_id)
-
-        try:
-            gross_salary = Decimal(gross_salary_str)
-            bank_limit = Decimal(bank_limit_str)
-            effective_from = datetime.strptime(effective_from_str, '%Y-%m-%d').date()
-            effective_to = datetime.strptime(effective_to_str, '%Y-%m-%d').date() if effective_to_str else None
-        except Exception:
-            messages.error(request, "Invalid numeric or date formats.")
+        form = EmployeeSalaryAssignmentForm(request.POST, employee=assign.employee, instance=assign)
+        if not form.is_valid():
+            for errs in form.errors.values():
+                for err in errs:
+                    messages.error(request, err)
             return redirect('payroll:employee_salary_setup')
 
         try:
             PayrollService.save_salary_assignment(
                 employee=assign.employee,
-                salary_structure=structure,
-                gross_salary=gross_salary,
-                effective_from=effective_from,
-                effective_to=effective_to,
-                payment_mode=payment_mode,
-                bank_limit=bank_limit,
+                salary_structure=form.cleaned_data['salary_structure_id'],
+                gross_salary=form.cleaned_data['gross_salary'],
+                effective_from=form.cleaned_data['effective_from'],
+                effective_to=form.cleaned_data['effective_to'],
+                payment_mode=form.cleaned_data['payment_mode'],
+                bank_limit=form.cleaned_data['bank_limit'],
                 instance=assign,
             )
         except ValidationError as exc:
@@ -1466,6 +1440,37 @@ class EmployeeSalaryAssignmentUpdateView(PayrollManagerMixin, View):
             return redirect('payroll:employee_salary_setup')
 
         messages.success(request, f"Salary setup updated successfully for {assign.employee.get_full_name()}.")
+        return redirect('payroll:employee_salary_setup')
+
+
+class EmployeeSalaryIncrementView(PayrollManagerMixin, View):
+    required_permission = 'payroll.edit'
+    action_type = 'edit'
+
+    def post(self, request, pk):
+        from apps.payroll.forms import EmployeeSalaryIncrementForm
+        assign = get_object_or_404(EmployeeSalaryAssignment, pk=pk)
+        if not get_scoped_master_employee_queryset(request.user, 'payroll.edit', 'edit').filter(pk=assign.employee_id).exists():
+            return HttpResponseForbidden("Permission Denied: Employee is outside your authorized scope.")
+
+        form = EmployeeSalaryIncrementForm(request.POST, assignment=assign)
+        if not form.is_valid():
+            for errs in form.errors.values():
+                for err in errs:
+                    messages.error(request, err)
+            return redirect('payroll:employee_salary_setup')
+
+        try:
+            new_assign = form.save()
+        except ValidationError as exc:
+            err_msg = '; '.join(exc.messages) if hasattr(exc, 'messages') else str(exc)
+            messages.error(request, err_msg)
+            return redirect('payroll:employee_salary_setup')
+
+        messages.success(
+            request,
+            f"Salary incremented to BDT {new_assign.gross_salary} effective {new_assign.effective_from} for {assign.employee.get_full_name()}."
+        )
         return redirect('payroll:employee_salary_setup')
 
 
@@ -1644,13 +1649,15 @@ class PayrollPaymentDestinationListView(PayrollManagerMixin, View):
     Masks sensitive account numbers and wallet numbers.
     """
     def get(self, request, *args, **kwargs):
-        from apps.employees.models import Employee
+        from apps.employees.models import WORKING_STATUSES
         from apps.payroll.payment_destination_service import PayrollPaymentDestinationService
 
         employees = get_scoped_master_employee_queryset(request.user, 'payroll.view', 'view').select_related(
             'branch', 'department', 'designation', 'payment_destination'
         ).filter(
-            status='active'
+            status__in=WORKING_STATUSES,
+            is_suspended=False,
+            is_trashed=False,
         ).order_by('employee_number')
 
         query = request.GET.get('q', '').strip()
