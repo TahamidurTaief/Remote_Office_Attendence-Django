@@ -60,26 +60,28 @@ class LocationGuardAndTrackingHardeningTests(TestCase):
 
     def test_1_location_scripts_loaded_only_on_staff_home_checkin_and_field_visit(self):
         self.client.force_login(self.staff_user)
+        guard_pattern = r"location_guard(?:\.[0-9a-f]+)?\.js"
+        tracker_pattern = r"location_tracker(?:\.[0-9a-f]+)?\.js"
 
         for url_name in ("staff:home", "staff:check_in", "staff:field_visit"):
             html = self.client.get(reverse(url_name)).content.decode("utf-8")
-            self.assertIn("location_guard.js", html, f"{url_name} must load location_guard.js")
-            self.assertIn("location_tracker.js", html, f"{url_name} must load location_tracker.js")
+            self.assertRegex(html, guard_pattern, f"{url_name} must load location_guard.js")
+            self.assertRegex(html, tracker_pattern, f"{url_name} must load location_tracker.js")
 
         # Attendance history & employee dashboard & app-shell must NOT load them
         att_html = self.client.get(reverse("staff:attendance")).content.decode("utf-8")
-        self.assertNotIn("location_guard.js", att_html)
-        self.assertNotIn("location_tracker.js", att_html)
+        self.assertNotRegex(att_html, guard_pattern)
+        self.assertNotRegex(att_html, tracker_pattern)
 
         with open(os.path.join(settings.BASE_DIR, "templates", "cotton", "app-shell.html"), encoding="utf-8") as fh:
             shell_src = fh.read()
-        self.assertNotIn("location_guard.js", shell_src)
-        self.assertNotIn("location_tracker.js", shell_src)
+        self.assertNotRegex(shell_src, guard_pattern)
+        self.assertNotRegex(shell_src, tracker_pattern)
 
         with open(os.path.join(settings.BASE_DIR, "templates", "dashboard", "employee_dashboard.html"), encoding="utf-8") as fh:
             dash_src = fh.read()
-        self.assertNotIn("location_guard.js", dash_src)
-        self.assertNotIn("location_tracker.js", dash_src)
+        self.assertNotRegex(dash_src, guard_pattern)
+        self.assertNotRegex(dash_src, tracker_pattern)
 
     def test_2_location_guard_js_watch_lifecycle_and_mandatory_throttle(self):
         js_path = os.path.join(settings.BASE_DIR, "static", "js", "location_guard.js")
