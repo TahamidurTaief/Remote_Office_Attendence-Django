@@ -208,8 +208,9 @@ class PayrollPolicyEffectivenessTests(TestCase):
         self.assertEqual(calc_neg.net_payable, Decimal("-2000"))
 
         PayrollService.transition_payroll_status(run_prevent, PayrollRunStatus.REVIEW, self.admin)
-        with self.assertRaises(ValidationError):
+        with self.assertRaises(ValidationError) as cm_prev:
             PayrollService.transition_payroll_status(run_prevent, PayrollRunStatus.APPROVED_LOCKED, self.admin)
+        self.assertIn("POL-003", str(cm_prev.exception))
         run_prevent.refresh_from_db()
         self.assertEqual(run_prevent.status, PayrollRunStatus.REVIEW)
 
@@ -229,7 +230,7 @@ class PayrollPolicyEffectivenessTests(TestCase):
         PayrollService.transition_payroll_status(run_allow, PayrollRunStatus.APPROVED_LOCKED, self.admin)
         self.assertEqual(run_allow.status, PayrollRunStatus.APPROVED_LOCKED)
 
-        # ZERO_OUT: fails clearly when net_payable < 0 (no carry-forward storage), succeeds when >= 0
+        # ZERO_OUT: sets net_payable=0 and stores negative remainder in carry_forward_amount
         run_zero = PayrollRun.objects.create(
             name="Zero Out Run",
             period_start=date(2025, 12, 1),
@@ -237,10 +238,15 @@ class PayrollPolicyEffectivenessTests(TestCase):
             status=PayrollRunStatus.DRAFT,
             configuration_snapshot={"negative_net_pay_policy": NegativeNetPayPolicy.ZERO_OUT},
         )
-        with self.assertRaises(ValidationError):
-            PayrollService.run_payroll_for_employee(run_zero, emp, other_deduction=Decimal("12000.00"))
+        calc_zero = PayrollService.run_payroll_for_employee(run_zero, emp, other_deduction=Decimal("12000.00"))
+        self.assertEqual(calc_zero.net_payable, Decimal("0.00"))
+        self.assertEqual(calc_zero.carry_forward_amount, Decimal("2000.00"))
+        self.assertEqual(calc_zero.bank_payable, Decimal("0.00"))
+        self.assertEqual(calc_zero.cash_payable, Decimal("0.00"))
+
         calc_pos = PayrollService.run_payroll_for_employee(run_zero, emp, other_deduction=Decimal("0.00"))
         self.assertEqual(calc_pos.net_payable, Decimal("10000"))
+        self.assertEqual(calc_pos.carry_forward_amount, Decimal("0.00"))
 
     def test_4_unsupported_policy_values_fail_clearly(self):
         emp = self._make_emp("POL-004", gross=Decimal("20000.00"))

@@ -388,15 +388,43 @@ class RetentionHistoryTests(TestCase):
             pdf_text = " ".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(ExportReportPDFView.as_view()(req_pdf).content)).pages)
             self.assertIn("History Unavailable", " ".join(pdf_text.split()))
 
+            from apps.payroll.models import (
+                EmployeeSalaryAssignment,
+                PaymentMode,
+                SalaryComponent,
+                SalaryComponentType,
+                SalaryComponentValueType,
+                SalaryStructure,
+                SalaryStructureComponent,
+            )
+            comp = SalaryComponent.objects.create(
+                name="Basic RET", code="RET_BASIC", type=SalaryComponentType.EARNING,
+                value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+            )
+            struct = SalaryStructure.objects.create(name="RetStd")
+            SalaryStructureComponent.objects.create(
+                salary_structure=struct, salary_component=comp,
+                value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+            )
+            EmployeeSalaryAssignment.objects.create(
+                employee=self.emp_master, salary_structure=struct,
+                gross_salary=decimal.Decimal("30000.00"), effective_from=date(2025, 1, 1),
+                payment_mode=PaymentMode.BANK,
+            )
             pr = PayrollRun.objects.create(
                 name="Jun 2026 Coverage Check",
                 period_start=d,
                 period_end=d,
                 status=PayrollRunStatus.DRAFT,
             )
-            with self.assertRaises(ValidationError) as ctx:
-                PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
-            self.assertIn("unavailable or expired attendance history", str(ctx.exception).lower())
+            calcs = PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
+            pr.refresh_from_db()
+            skipped_by_num = {s["employee_number"]: s for s in pr.sync_summary["skipped_employees"]}
+            self.assertIn("EMP-RET-02", skipped_by_num)
+            self.assertEqual(skipped_by_num["EMP-RET-02"]["reason"], "history unavailable")
+            self.assertFalse(pr.calculations.filter(employee=self.other_master).exists())
+            self.assertTrue(pr.calculations.filter(employee=self.emp_master).exists())
+            self.assertEqual(len(calcs), 1)
 
             att_active.refresh_from_db()
             att_exp.refresh_from_db()

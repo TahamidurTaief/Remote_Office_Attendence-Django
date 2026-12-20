@@ -1387,6 +1387,100 @@ class PayrollSyncSummaryTests(TestCase):
         run.refresh_from_db()
         self.assertEqual(run.status, PayrollRunStatus.APPROVED_LOCKED)
 
+    def _make_emp_without_assignment(self, code):
+        u = User.objects.create_user(email=f"{code.lower()}@example.com", password="pass", role="staff")
+        m = Employee.objects.create(
+            user=u, employee_number=code, first_name="Unassigned", last_name=code,
+            department=self.dept, designation=self.desig, branch=self.branch,
+            status=EmployeeStatus.ACTIVE, joined_date=date(2026, 1, 1),
+        )
+        p = EmployeeProfile.objects.create(
+            user=u, master_employee=m, employee_id=code, full_name=f"Unassigned {code}",
+            phone=f"0178{code[-4:].zfill(7)}", branch=self.branch, is_active=True,
+            joined_date=date(2026, 1, 1),
+        )
+        return m, p
+
+    def test_3_no_salary_assignment_skips_employee_and_deletes_old_draft_row(self):
+        m1, p1 = self._make_emp("SS-A1")
+        m2, p2 = self._make_emp("SS-A2")
+        m_no, p_no = self._make_emp_without_assignment("SS-NO1")
+        d = date(2026, 10, 6)
+        for prof in (p1, p2, p_no):
+            AttendanceCoverageRecord.objects.create(
+                employee=prof, date=d, coverage_state="complete", attestation_source="ingestion_reconciler"
+            )
+
+        run = PayrollRun.objects.create(
+            name="No Assignment Skip Run", period_start=d, period_end=d, status=PayrollRunStatus.DRAFT
+        )
+        # Seed an old DRAFT row for m_no to verify it gets deleted on sync
+        EmployeePayrollCalculation.objects.create(
+            payroll_run=run,
+            employee=m_no,
+            gross_salary=Decimal("10000.00"),
+            payment_mode=PaymentMode.BANK,
+            total_earnings=Decimal("10000.00"),
+            total_deductions=Decimal("0.00"),
+            net_payable=Decimal("10000.00"),
+            bank_payable=Decimal("10000.00"),
+            cash_payable=Decimal("0.00"),
+            structure_snapshot={},
+        )
+
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+
+        self.assertEqual(len(calcs), 2)
+        self.assertEqual({c.employee_id for c in calcs}, {m1.id, m2.id})
+        self.assertFalse(EmployeePayrollCalculation.objects.filter(payroll_run=run, employee=m_no).exists())
+        self.assertEqual(len(run.sync_summary["skipped_employees"]), 1)
+        self.assertEqual(run.sync_summary["skipped_employees"][0]["employee_number"], "SS-NO1")
+        self.assertEqual(run.sync_summary["skipped_employees"][0]["reason"], "no salary assignment")
+
+        print(f"\n[NO ASSIGNMENT SKIP SYNC_SUMMARY EXAMPLE] {run.sync_summary}")
+
+    def test_4_all_employees_without_assignment_returns_empty_without_crash(self):
+        m1, p1 = self._make_emp_without_assignment("SS-ALL1")
+        m2, p2 = self._make_emp_without_assignment("SS-ALL2")
+        d = date(2026, 10, 7)
+        for prof in (p1, p2):
+            AttendanceCoverageRecord.objects.create(
+                employee=prof, date=d, coverage_state="complete", attestation_source="ingestion_reconciler"
+            )
+
+        run = PayrollRun.objects.create(
+            name="All Unassigned Run", period_start=d, period_end=d, status=PayrollRunStatus.DRAFT
+        )
+        calcs = PayrollService.sync_payroll_inputs(run, user=self.admin)
+        run.refresh_from_db()
+
+        self.assertEqual(len(calcs), 0)
+        self.assertEqual(EmployeePayrollCalculation.objects.filter(payroll_run=run).count(), 0)
+        skipped_nums = {s["employee_number"]: s["reason"] for s in run.sync_summary["skipped_employees"]}
+        self.assertEqual(skipped_nums, {"SS-ALL1": "no salary assignment", "SS-ALL2": "no salary assignment"})
+
+    def test_5_payslip_displays_carried_forward_amount_for_zero_out(self):
+        from django.urls import reverse
+        from apps.payroll.models import NegativeNetPayPolicy
+
+        m, _p = self._make_emp("SS-CF1")
+        run = PayrollRun.objects.create(
+            name="Carry Forward Payslip Run",
+            period_start=date(2026, 10, 8),
+            period_end=date(2026, 10, 8),
+            status=PayrollRunStatus.DRAFT,
+            configuration_snapshot={"negative_net_pay_policy": NegativeNetPayPolicy.ZERO_OUT},
+        )
+        calc = PayrollService.run_payroll_for_employee(run, m, other_deduction=Decimal("32000.00"))
+        self.assertEqual(calc.net_payable, Decimal("0.00"))
+        self.assertEqual(calc.carry_forward_amount, Decimal("2000.00"))
+
+        self.client.force_login(self.admin)
+        resp = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": calc.pk}))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, "Carried forward: BDT 2000.00")
+
 
 class PayrollSyncSummaryMigrationTests(TransactionTestCase):
     migrate_from = [("payroll", "0008_payrollrun_unique_payroll_run_period")]

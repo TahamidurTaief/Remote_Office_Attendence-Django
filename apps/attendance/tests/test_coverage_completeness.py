@@ -240,13 +240,19 @@ class CoverageCompletenessIntegrationTests(TestCase):
             period_start=YESTERDAY,
             period_end=YESTERDAY,
         )
-        # Unknown coverage -> blocked
+        # Unknown coverage -> skipped in sync_summary with no calculation rows
         with patch("django.utils.timezone.now", return_value=FROZEN_NOW), patch(
             "django.utils.timezone.localdate", return_value=FROZEN_NOW.date()
         ):
-            with self.assertRaises(ValidationError) as cm:
-                PayrollService.sync_payroll_inputs(run, user=self.u1)
-            self.assertIn("unavailable or expired attendance history", str(cm.exception).lower())
+            calcs = PayrollService.sync_payroll_inputs(run, user=self.u1)
+            run.refresh_from_db()
+            self.assertEqual(len(calcs), 0)
+            self.assertEqual(run.calculations.count(), 0)
+            skipped_by_num = {s["employee_number"]: s for s in run.sync_summary["skipped_employees"]}
+            self.assertIn("EMP-COV-01", skipped_by_num)
+            self.assertEqual(skipped_by_num["EMP-COV-01"]["reason"], "history unavailable")
+            self.assertIn("EMP-COV-02", skipped_by_num)
+            self.assertEqual(skipped_by_num["EMP-COV-02"]["reason"], "history unavailable")
 
         # Reconciled late offline + absent log -> blocked as discrepancy (attest e2 complete)
         AttendanceCoverageRecord.objects.create(

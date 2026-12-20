@@ -244,16 +244,44 @@ class AutoCloseProvenanceTests(TestCase):
         self.assertEqual(amb_row["total_hours"], 0.0)
         self.assertEqual(daily["review_needed"], 1)
 
-        # Payroll sync flags ambiguous checkout for review instead of guessing
+        # Payroll sync skips ambiguous checkout into sync_summary while calculating clean employees
+        from apps.payroll.models import (
+            EmployeeSalaryAssignment,
+            PaymentMode,
+            SalaryComponent,
+            SalaryComponentType,
+            SalaryComponentValueType,
+            SalaryStructure,
+            SalaryStructureComponent,
+        )
+        comp = SalaryComponent.objects.create(
+            name="Basic", code="PROV_BASIC", type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+        )
+        struct = SalaryStructure.objects.create(name="ProvStd")
+        SalaryStructureComponent.objects.create(
+            salary_structure=struct, salary_component=comp,
+            value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=self.genuine_master, salary_structure=struct,
+            gross_salary=decimal.Decimal("30000.00"), effective_from=date(2025, 1, 1),
+            payment_mode=PaymentMode.BANK,
+        )
         pr = PayrollRun.objects.create(
             name="Oct 2026 Review Check",
             period_start=d,
             period_end=d,
             status=PayrollRunStatus.DRAFT,
         )
-        with self.assertRaises(ValidationError) as ctx:
-            PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
-        self.assertIn("ambiguous checkout", str(ctx.exception).lower())
+        calcs = PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
+        pr.refresh_from_db()
+        skipped_by_num = {s["employee_number"]: s for s in pr.sync_summary["skipped_employees"]}
+        self.assertIn("EMP-PROV-01", skipped_by_num)
+        self.assertEqual(skipped_by_num["EMP-PROV-01"]["reason"], "checkout needs review")
+        self.assertFalse(pr.calculations.filter(employee=self.emp_master).exists())
+        self.assertTrue(pr.calculations.filter(employee=self.genuine_master).exists())
+        self.assertEqual(len(calcs), 1)
 
     def test_3_later_authorized_correction_overrides_older_auto_close(self):
         """Old Auto-closed note followed by approved correction overrides auto-close evidence."""
@@ -849,16 +877,44 @@ class FailClosedProvenanceRegressionTests(TestCase):
         pdf_text = " ".join((p.extract_text() or "") for p in PdfReader(io.BytesIO(ExportReportPDFView.as_view()(req_pdf).content)).pages)
         self.assertNotIn("18:00:00", pdf_text)
 
-        # Payroll preflight blocks ambiguous employee
+        # Payroll sync skips ambiguous employee while calculating clean employee
+        from apps.payroll.models import (
+            EmployeeSalaryAssignment,
+            PaymentMode,
+            SalaryComponent,
+            SalaryComponentType,
+            SalaryComponentValueType,
+            SalaryStructure,
+            SalaryStructureComponent,
+        )
+        comp = SalaryComponent.objects.create(
+            name="Basic FC", code="FC_BASIC", type=SalaryComponentType.EARNING,
+            value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+        )
+        struct = SalaryStructure.objects.create(name="FCStd")
+        SalaryStructureComponent.objects.create(
+            salary_structure=struct, salary_component=comp,
+            value_type=SalaryComponentValueType.FIXED, value=decimal.Decimal("30000.00"),
+        )
+        EmployeeSalaryAssignment.objects.create(
+            employee=self.genuine_master, salary_structure=struct,
+            gross_salary=decimal.Decimal("30000.00"), effective_from=date(2025, 1, 1),
+            payment_mode=PaymentMode.BANK,
+        )
         pr = PayrollRun.objects.create(
             name="Oct 2026 FailClosed",
             period_start=d,
             period_end=d,
             status=PayrollRunStatus.DRAFT,
         )
-        with self.assertRaises(ValidationError) as ctx:
-            PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
-        self.assertIn("ambiguous checkout", str(ctx.exception).lower())
+        calcs = PayrollService.sync_payroll_inputs(pr, user=self.admin_user)
+        pr.refresh_from_db()
+        skipped_by_num = {s["employee_number"]: s for s in pr.sync_summary["skipped_employees"]}
+        self.assertIn("EMP-FC-01", skipped_by_num)
+        self.assertEqual(skipped_by_num["EMP-FC-01"]["reason"], "checkout needs review")
+        self.assertFalse(pr.calculations.filter(employee=self.emp_master).exists())
+        self.assertTrue(pr.calculations.filter(employee=self.genuine_master).exists())
+        self.assertEqual(len(calcs), 1)
 
         # Zero historical DB writes
         att_amb.refresh_from_db()

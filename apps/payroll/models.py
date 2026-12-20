@@ -201,6 +201,7 @@ class EmployeePayrollCalculation(models.Model):
     total_earnings = models.DecimalField(max_digits=12, decimal_places=2)
     total_deductions = models.DecimalField(max_digits=12, decimal_places=2)
     net_payable = models.DecimalField(max_digits=12, decimal_places=2)
+    carry_forward_amount = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
     bank_payable = models.DecimalField(max_digits=12, decimal_places=2)
     cash_payable = models.DecimalField(max_digits=12, decimal_places=2)
     

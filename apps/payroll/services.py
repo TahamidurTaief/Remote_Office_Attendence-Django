@@ -184,11 +184,10 @@ class PayrollCalculationEngine:
         else:
             net_payable = net_payable_raw.quantize(Decimal('1'), rounding=ROUND_HALF_UP)
 
+        carry_forward_amount = Decimal('0.00')
         if net_payable < Decimal('0.00') and negative_net_pay_policy == NegativeNetPayPolicy.ZERO_OUT:
-            raise ValidationError(
-                "Cannot apply 'zero_out' (Zero Out and Carry Forward) negative net pay policy: "
-                "carry-forward balance storage is not available in the current schema."
-            )
+            carry_forward_amount = abs(net_payable)
+            net_payable = Decimal('0.00')
 
         # 5. Disbursement payment mode split
         bank_payable = Decimal('0.00')
@@ -220,6 +219,7 @@ class PayrollCalculationEngine:
             'total_earnings': total_earnings.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'total_deductions': total_deductions.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'net_payable': net_payable,
+            'carry_forward_amount': carry_forward_amount.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
             'bank_payable': bank_payable,
             'cash_payable': cash_payable,
             'components': components_breakdown
@@ -794,6 +794,7 @@ class PayrollService:
                 'total_earnings': calc_result['total_earnings'],
                 'total_deductions': calc_result['total_deductions'],
                 'net_payable': calc_result['net_payable'],
+                'carry_forward_amount': calc_result['carry_forward_amount'],
                 'bank_payable': calc_result['bank_payable'],
                 'cash_payable': calc_result['cash_payable'],
                 'structure_snapshot': serialized_snapshot,
@@ -850,7 +851,6 @@ class PayrollService:
             'missing_profile',
             'missing_joining_date',
             'unresolved_exit_date',
-            'missing_salary_assignment',
         }
         blocking_incomplete = [
             r for r in readiness_summary['incomplete_employees']
@@ -1134,26 +1134,45 @@ class PayrollService:
                         return (gross / (Decimal(str(div)) * Decimal('8.00'))) * mult * hours
                     ot_policy_callback = default_ot_callback
 
-            calc = cls.run_payroll_for_employee(
-                payroll_run=payroll_run,
-                employee=master_employee,
-                unpaid_absent_days=deduction_days,
-                other_deduction=Decimal('0.00'),
-                ot_hours=approved_ot_hours,
-                ot_policy_callback=ot_policy_callback,
-                absence_divisor=absence_divisor,
-                ot_multiplier=ot_multiplier,
-                synced_at=synced_at_now,
-                source_total_present_days=present_days,
-                source_total_approved_leave_days=approved_leave_days,
-                source_total_approved_ot_hours=approved_ot_hours,
-                proration_factor=proration_factor,
-                proration_method=proration_method,
-                rounding_rule=run_policies['rounding_rule'],
-                negative_net_pay_policy=run_policies['negative_net_pay_policy'],
-                employed_days=eligible_days,
-                total_period_days=len(period_dates),
-            )
+            try:
+                calc = cls.run_payroll_for_employee(
+                    payroll_run=payroll_run,
+                    employee=master_employee,
+                    unpaid_absent_days=deduction_days,
+                    other_deduction=Decimal('0.00'),
+                    ot_hours=approved_ot_hours,
+                    ot_policy_callback=ot_policy_callback,
+                    absence_divisor=absence_divisor,
+                    ot_multiplier=ot_multiplier,
+                    synced_at=synced_at_now,
+                    source_total_present_days=present_days,
+                    source_total_approved_leave_days=approved_leave_days,
+                    source_total_approved_ot_hours=approved_ot_hours,
+                    proration_factor=proration_factor,
+                    proration_method=proration_method,
+                    rounding_rule=run_policies['rounding_rule'],
+                    negative_net_pay_policy=run_policies['negative_net_pay_policy'],
+                    employed_days=eligible_days,
+                    total_period_days=len(period_dates),
+                )
+            except ValidationError as exc:
+                msg = str(exc.message if hasattr(exc, 'message') else exc)
+                if "No active salary assignment" in msg:
+                    skipped.append({
+                        'employee_id': master_employee.id,
+                        'employee_number': master_employee.employee_number,
+                        'name': profile.full_name,
+                        'reason': "no salary assignment",
+                        'first_bad_date': None,
+                        'first_bad_date_display': "",
+                        'summary': "no salary assignment",
+                    })
+                    EmployeePayrollCalculation.objects.filter(
+                        payroll_run=payroll_run,
+                        employee_id=master_employee.id,
+                    ).delete()
+                    continue
+                raise
             calculations.append(calc)
 
         # Remove stale calculations for employees no longer eligible/calculated (DRAFT/REVIEW only)
@@ -1277,10 +1296,14 @@ class PayrollService:
         if target_status in (PayrollRunStatus.APPROVED_LOCKED, PayrollRunStatus.DISBURSED):
             run_policies = cls.resolve_run_policies(locked_run)
             if run_policies['negative_net_pay_policy'] == NegativeNetPayPolicy.PREVENT_FINALIZE:
-                if any(c.net_payable < Decimal('0.00') for c in calcs):
+                negative_calcs = [c for c in calcs if c.net_payable < Decimal('0.00')]
+                if negative_calcs:
+                    names = ", ".join(
+                        f"{c.employee.get_full_name()} ({c.employee.employee_number})"
+                        for c in negative_calcs
+                    )
                     raise ValidationError(
-                        "Cannot finalize payroll run: one or more employees have negative net pay "
-                        "under the 'prevent_finalize' policy."
+                        f"Cannot finalize payroll run: employee(s) have negative net pay under the 'prevent_finalize' policy: {names}."
                     )
 
         locked_run.status = target_status
