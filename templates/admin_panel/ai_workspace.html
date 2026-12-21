@@ -21,8 +21,8 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <c-button variant="secondary" size="sm" icon="message-square" label="Launch Chatbot" attrs="@click=&quot;$dispatch('open-ai-chatbot')&quot;"></c-button>
-        <c-button variant="primary" size="sm" icon="refresh-cw" label="Sync Intelligence" attrs="@click=&quot;window.showToast('AI Intelligence models synced locally.', 'success')&quot;"></c-button>
+        <c-button variant="secondary" size="sm" icon="message-square" label="Launch Chatbot" @click="$dispatch('open-ai-chatbot')"></c-button>
+        <c-button variant="primary" size="sm" icon="refresh-cw" label="Sync Intelligence" @click="window.showToast('AI Intelligence models synced locally.', 'success')"></c-button>
       </div>
     </div>
 

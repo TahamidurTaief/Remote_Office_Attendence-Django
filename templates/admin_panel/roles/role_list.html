@@ -128,7 +128,7 @@
                     icon="pause-circle"
                     label=""
                     extra_class="text-amber-600 dark:text-amber-400"
-                    attrs="@click=&quot;confirmDeactivate('{{ role.id }}', '{{ role.name|escapejs }}', 'deactivate')&quot;"
+                    @click="confirmDeactivate('{{ role.id }}', '{{ role.name|escapejs }}', 'deactivate')"
                   ></c-button>
                 {% else %}
                   <form action="{% url 'admin_panel:role_delete' role.id %}" method="post" class="inline">
@@ -183,7 +183,7 @@
           variant="secondary"
           size="sm"
           label="Cancel"
-          attrs="@click=&quot;$dispatch('close-modal')&quot;"
+          @click="$dispatch('close-modal')"
         ></c-button>
         <c-button
           type="submit"

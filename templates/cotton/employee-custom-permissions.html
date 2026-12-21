@@ -143,7 +143,7 @@
         size="sm"
         icon="plus"
         label="Add Custom Permission"
-        attrs=":disabled='!newPerm' @click='addCustomPermission()'"
+        :disabled="!newPerm" @click="addCustomPermission()"
       ></c-button>
     </div>
   </div>
@@ -185,7 +185,7 @@
               size="sm"
               icon="trash-2"
               extra_class="text-rose-500 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/50 !p-1.5"
-              attrs="@click='removeCustomPermission(idx)' title='Remove override'"
+              @click="removeCustomPermission(idx)" title="Remove override"
             ></c-button>
           </td>
         </tr>

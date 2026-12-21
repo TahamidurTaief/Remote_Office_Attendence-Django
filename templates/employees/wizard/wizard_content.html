@@ -15,7 +15,7 @@
   <div x-show="hxError" x-cloak class="transition-all duration-300">
     <c-alert variant="danger" title="Communication Error" message="A connection issue occurred while saving or navigating. Your entered data has been preserved locally.">
       <div class="pt-2 flex items-center gap-2">
-        <c-button variant="secondary" size="sm" icon="refresh-cw" label="Retry" attrs="@click='window.location.reload()'"></c-button>
+        <c-button variant="secondary" size="sm" icon="refresh-cw" label="Retry" @click="window.location.reload()"></c-button>
       </div>
     </c-alert>
   </div>

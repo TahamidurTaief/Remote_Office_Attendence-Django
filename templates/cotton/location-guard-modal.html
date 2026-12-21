@@ -67,7 +67,7 @@ Mandatory modal when GPS/location is disabled or permission needed.
         icon="map-pin"
         label="Verify Location"
         extra_class="w-full justify-center !py-2.5 font-semibold shadow-xs"
-        attrs="onclick='if(window.LocationGuard) window.LocationGuard.requestLocation(true);'"
+        onclick="if(window.LocationGuard) window.LocationGuard.requestLocation(true);"
       ></c-button>
 
       <div class="flex items-center justify-center pt-1">

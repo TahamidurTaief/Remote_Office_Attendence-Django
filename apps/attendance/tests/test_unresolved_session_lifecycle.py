@@ -605,6 +605,56 @@ class UnresolvedSessionAndNightShiftTests(TestCase):
             self.assertNotEqual(res["session_id"], a1.id)
         Attendance.objects.filter(pk__in=[a1.id, res["session_id"]]).delete()
 
+    def test_staff_home_unresolved_session_renders_direct_onclick_not_attrs(self):
+        """Staff home page renders onclick=\"openForgotCheckoutModal('...\" directly on the button, not inside attrs=\"onclick."""
+        yesterday_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        today_now = datetime(2026, 12, 19, 9, 15, 0, tzinfo=BD_TZ)
+        session = Attendance.objects.create(
+            employee=self.emp,
+            date=yesterday_in.date(),
+            check_in_time=yesterday_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        self.client.force_login(self.user)
+        with patch("django.utils.timezone.now", return_value=today_now):
+            resp = self.client.get(reverse("staff:home"))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode("utf-8")
+        self.assertIn("onclick=\"openForgotCheckoutModal('", html)
+        self.assertIn(f"onclick=\"openForgotCheckoutModal('{session.id}')\"", html)
+        self.assertNotIn('attrs="onclick', html)
+
+    def test_submit_forgot_checkout_post_returns_success_json(self):
+        """POSTing to attendance:submit_forgot_checkout creates ForgotCheckoutRequest and returns success JSON."""
+        yesterday_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        today_now = datetime(2026, 12, 19, 9, 15, 0, tzinfo=BD_TZ)
+        session = Attendance.objects.create(
+            employee=self.emp,
+            date=yesterday_in.date(),
+            check_in_time=yesterday_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        self.client.force_login(self.user)
+        with patch("django.utils.timezone.now", return_value=today_now):
+            resp = self.client.post(
+                reverse("attendance:submit_forgot_checkout"),
+                data={
+                    "attendance_id": str(session.id),
+                    "check_out_time": "2026-12-18T18:00",
+                    "reason": "Left office without checking out",
+                },
+            )
+        self.assertEqual(resp.status_code, 200)
+        payload = resp.json()
+        self.assertTrue(payload.get("success"))
+        self.assertTrue(
+            ForgotCheckoutRequest.objects.filter(attendance=session).exists()
+        )
+
 
 class MigrationDuplicateGuardTests(TransactionTestCase):
     def test_migration_logs_duplicates_prints_warning_and_skips_constraint(self):

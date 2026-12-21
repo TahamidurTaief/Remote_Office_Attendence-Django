@@ -21,7 +21,7 @@
                 size="sm"
                 icon="user-plus"
                 label="Add Member"
-                attrs="@click=&quot;$dispatch('open-modal', {id: 'add-member-modal'})&quot;"
+                @click="$dispatch('open-modal', {id: 'add-member-modal'})"
             ></c-button>
             <c-button
                 href="{% url 'admin_panel:role_list' %}"
@@ -173,7 +173,7 @@
                         variant="secondary"
                         size="sm"
                         label="Cancel"
-                        attrs="@click=&quot;$dispatch('close-modal')&quot;"
+                        @click="$dispatch('close-modal')"
                     ></c-button>
                     <c-button
                         type="submit"

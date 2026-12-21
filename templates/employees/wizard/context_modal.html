@@ -326,7 +326,7 @@
       variant="secondary"
       size="sm"
       label="Close"
-      attrs="@click='$dispatch(\'close-modal\', { id: \'wizard-shortcuts-modal\' })'"
+      @click="$dispatch('close-modal', { id: 'wizard-shortcuts-modal' })"
     ></c-button>
   </c-slot>
 </c-modal>
