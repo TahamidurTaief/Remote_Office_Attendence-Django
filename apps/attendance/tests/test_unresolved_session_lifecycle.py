@@ -712,3 +712,96 @@ class MigrationDuplicateGuardTests(TransactionTestCase):
             with connection.schema_editor() as editor:
                 mig.remove_constraint_if_exists(django_apps, editor)
             a1.delete()
+
+
+class CottonButtonAndAlertTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.branch = Branch.objects.create(
+            name="Cotton Test HQ",
+            latitude=decimal.Decimal("23.810300"),
+            longitude=decimal.Decimal("90.412500"),
+            radius_meters=200,
+        )
+        cls.user = User.objects.create_user(
+            email="cotton_staff@example.com",
+            password="password123",
+            role="staff",
+        )
+        cls.emp = EmployeeProfile.objects.create(
+            user=cls.user,
+            employee_id="EMP-COTTON-01",
+            full_name="Cotton Staff",
+            phone="01710000088",
+            branch=cls.branch,
+            is_active=True,
+            joined_date=date(2026, 10, 1),
+        )
+
+    def test_unresolved_session_alert_component_renders_direct_onclick_without_attrs(self):
+        """Rendering unresolved-session-alert with a session emits direct onclick and no attrs=."""
+        from django.template import engines
+        from django_cotton.compiler_regex import CottonCompiler
+
+        yesterday_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        session = Attendance.objects.create(
+            employee=self.emp,
+            date=yesterday_in.date(),
+            check_in_time=yesterday_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        compiled = CottonCompiler().process(
+            '<c-unresolved-session-alert :session="session" />'
+        )
+        html = engines["django"].from_string("{% load cotton %}" + compiled).render(
+            {"session": session}
+        )
+        self.assertIn(f"onclick=\"openForgotCheckoutModal('{session.id}')\"", html)
+        self.assertNotIn("attrs=", html)
+
+    def test_staff_home_and_checkin_render_forgot_checkout_button_and_sheet(self):
+        """Both staff home and check-in pages render the direct onclick button and forgot-checkout sheet."""
+        yesterday_in = datetime(2026, 12, 18, 9, 5, 0, tzinfo=BD_TZ)
+        today_now = datetime(2026, 12, 19, 9, 15, 0, tzinfo=BD_TZ)
+        session = Attendance.objects.create(
+            employee=self.emp,
+            date=yesterday_in.date(),
+            check_in_time=yesterday_in,
+            attendance_type="check_in",
+            type="office",
+            status="on_time",
+        )
+        self.client.force_login(self.user)
+        for url_name in ("staff:home", "staff:check_in"):
+            with self.subTest(url_name=url_name):
+                with patch("django.utils.timezone.now", return_value=today_now):
+                    resp = self.client.get(reverse(url_name))
+                self.assertEqual(resp.status_code, 200)
+                html = resp.content.decode("utf-8")
+                self.assertIn(f"onclick=\"openForgotCheckoutModal('{session.id}')\"", html)
+                self.assertNotIn("attrs=", html)
+                self.assertIn('id="forgot-checkout-att-id"', html)
+                self.assertIn("open-forgot-modal", html)
+                self.assertIn("window.openForgotCheckoutModal", html)
+
+    def test_no_c_button_uses_attrs_in_any_template(self):
+        """Fail if any <c-button ...> tag in templates/ still passes attrs=."""
+        import re
+        from django.conf import settings
+
+        templates_dir = settings.BASE_DIR / "templates"
+        c_button_re = re.compile(r"<c-button\b(?:[^\"'>]|\"[^\"]*\"|'[^']*')*>", re.DOTALL)
+        offenders = []
+        for path in sorted(templates_dir.rglob("*.html")):
+            content = path.read_text(encoding="utf-8")
+            for match in c_button_re.finditer(content):
+                if re.search(r"\battrs\s*=", match.group(0)):
+                    rel = path.relative_to(settings.BASE_DIR)
+                    offenders.append(f"{rel}: {match.group(0)}")
+        self.assertEqual(
+            offenders,
+            [],
+            "Found c-button using reserved attrs= attribute:\n" + "\n".join(offenders),
+        )
