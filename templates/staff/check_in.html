@@ -449,8 +449,10 @@
 <c-forgot-checkout-sheet />
 
 <c-slot name="scripts">
+<script src="{% static 'js/punch_draft.js' %}"></script>
 {{ office_config|json_script:"office-config-data" }}
 <script>
+  const CURRENT_USER_ID = {{ request.user.id|default:"null" }};
   let isGpsReady = false;
   let isPhotoReady = false;
   const photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
@@ -483,7 +485,27 @@
     }
   }
 
-  // 2. Attendance Type Switching
+  // 2. Attendance Type Switching & Draft Persistence
+  function persistPunchDraft() {
+    if (!window.PunchDraft || CURRENT_USER_ID === null) return;
+    const typeEl = document.getElementById('id_attendance_type');
+    const noteEl = document.getElementById('id_note');
+    const projectEl = document.getElementById('id_project_id');
+    window.PunchDraft.save({
+      userId: CURRENT_USER_ID,
+      type: typeEl ? typeEl.value : 'office',
+      note: noteEl ? noteEl.value : '',
+      projectId: projectEl ? (projectEl.value || null) : null,
+      sync_uuid: activePunchUuid
+    });
+  }
+
+  function clearPunchDraft() {
+    if (window.PunchDraft) {
+      window.PunchDraft.clear();
+    }
+  }
+
   function switchAttendanceType(type) {
     const officeBtn = document.getElementById('tab-btn-office');
     const fieldBtn = document.getElementById('tab-btn-field');
@@ -497,6 +519,7 @@
       fieldBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs';
       officeBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all';
     }
+    persistPunchDraft();
   }
 
   // 3. Haversine distance calculator in meters (returns null if invalid/unconfigured)
@@ -732,6 +755,7 @@
       const captureTime = new Date().toISOString();
       if (!activePunchUuid) {
         activePunchUuid = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : ('ft-' + Date.now() + '-' + Math.random().toString(36).substring(2, 9));
+        persistPunchDraft();
       }
       activeCaptureTimestamp = captureTime;
 
@@ -989,6 +1013,7 @@
           location_captured_at: capturedAt,
           photo: photoBase64 || null
         }).then(() => {
+          clearPunchDraft();
           if (window.showToast) showToast(toastMessage || 'Offline check-in saved locally. Will sync when back online.', 'info');
           setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
         }).catch(err => {
@@ -1090,6 +1115,7 @@
     })
     .then(data => {
       if (data.success) {
+        clearPunchDraft();
         if (window.showToast) showToast('Check-in completed successfully!', 'success');
         setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
       } else {
@@ -1334,6 +1360,7 @@
     })
     .then(data => {
       if (data.success) {
+        clearPunchDraft();
         if (window.showToast) showToast('Checked out successfully!', 'success');
         setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
       } else {
@@ -1360,6 +1387,22 @@
 
   // 8. Lifecycle Initialization
   document.addEventListener('DOMContentLoaded', async () => {
+    if (!ACTIVE_SESSION_ID && window.PunchDraft && CURRENT_USER_ID !== null) {
+      const draft = window.PunchDraft.load(Date.now(), CURRENT_USER_ID);
+      if (draft) {
+        if (draft.type) switchAttendanceType(draft.type);
+        const noteEl = document.getElementById('id_note');
+        if (noteEl && typeof draft.note === 'string') noteEl.value = draft.note;
+        const projectEl = document.getElementById('id_project_id');
+        if (projectEl && draft.projectId !== null && draft.projectId !== undefined) projectEl.value = draft.projectId;
+        if (draft.sync_uuid && !activePunchUuid) activePunchUuid = draft.sync_uuid;
+      }
+    }
+    const draftNoteEl = document.getElementById('id_note');
+    if (draftNoteEl) draftNoteEl.addEventListener('input', persistPunchDraft);
+    const draftProjectEl = document.getElementById('id_project_id');
+    if (draftProjectEl) draftProjectEl.addEventListener('change', persistPunchDraft);
+
     updateCheckinClock();
     setInterval(updateCheckinClock, 1000);
     startGPS();
