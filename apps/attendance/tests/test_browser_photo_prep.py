@@ -201,7 +201,11 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
         - Verifies single-pass prepared photo reaches server.
         - Verifies database record has exact sync_uuid and ImageKit WEBP photo.
         """
-        context = self.browser.new_context(base_url=self.live_server_url)
+        context = self.browser.new_context(
+            base_url=self.live_server_url,
+            permissions=["geolocation"],
+            geolocation={"latitude": 23.8103, "longitude": 90.4125, "accuracy": 12},
+        )
         self._login_browser_context(context)
         page = context.new_page()
 
@@ -282,7 +286,11 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
         4. Reconnects and triggers SyncEngine bulk-sync.
         5. Verifies server creates Attendance record with exact punch UUID.
         """
-        context = self.browser.new_context(base_url=self.live_server_url)
+        context = self.browser.new_context(
+            base_url=self.live_server_url,
+            permissions=["geolocation"],
+            geolocation={"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15},
+        )
         self._login_browser_context(context)
         page = context.new_page()
 
@@ -489,7 +497,11 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
         - Reconnect triggers CSRFProvider.refreshToken() & bulk-sync.
         - Exact prepared photo and UUID reach the server once.
         """
-        context = self.browser.new_context(base_url=self.live_server_url)
+        context = self.browser.new_context(
+            base_url=self.live_server_url,
+            permissions=["geolocation"],
+            geolocation={"latitude": 23.8103, "longitude": 90.4125, "accuracy": 8},
+        )
         self._login_browser_context(context)
         page = context.new_page()
 

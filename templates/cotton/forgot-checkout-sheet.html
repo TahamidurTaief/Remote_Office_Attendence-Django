@@ -1,3 +1,5 @@
+{% load static %}
+<script defer src="{% static 'js/dhaka_time.js' %}"></script>
 <div x-data="{
        open: false,
        submitting: false,
@@ -74,9 +76,10 @@
                         <i data-lucide="clock" class="w-4 h-4 stroke-[2]"></i>
                     </span>
                     <input type="datetime-local"
-                           name="check_out_time"
+                           id="forgot-checkout-time-input"
                            required
                            class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-800 dark:text-slate-100 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none transition-all">
+                    <input type="hidden" name="check_out_time" id="forgot-checkout-time-iso">
                 </div>
             </div>
 
@@ -112,6 +115,11 @@ if (typeof window.submitForgotCheckoutForm !== 'function') {
     window.submitForgotCheckoutForm = function(e) {
         e.preventDefault();
         const form = e.target;
+        const rawOut = form.querySelector('#forgot-checkout-time-input')?.value || '';
+        const hiddenOut = form.querySelector('#forgot-checkout-time-iso');
+        if (hiddenOut) {
+            hiddenOut.value = rawOut ? (window.DhakaTime ? (window.DhakaTime.dhakaInputToIso(rawOut) || rawOut) : rawOut) : '';
+        }
         const formData = new FormData(form);
         const csrfInput = form.querySelector('[name=csrfmiddlewaretoken]');
         const csrfToken = (window.CSRFProvider && typeof window.CSRFProvider.getToken === 'function')

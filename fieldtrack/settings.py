@@ -145,6 +145,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'apps.accounts.middleware.ThrottledSessionExpiryMiddleware',
     'apps.tenants.middleware.TenantMiddleware',
     'apps.audit.middleware.AuditRequestContextMiddleware',
     'apps.accounts.middleware.SuspendedEmployeeMiddleware',
@@ -340,6 +341,7 @@ LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
 SESSION_COOKIE_AGE = 30 * 24 * 60 * 60  # 30 days
 SESSION_SAVE_EVERY_REQUEST = False
+SESSION_EXPIRY_REFRESH_INTERVAL = 3600  # Refresh sliding expiry at most once per hour
 
 AUTH_USER_MODEL = 'accounts.CustomUser'
 

@@ -481,15 +481,43 @@
                 message = 'GPS signal acquisition timed out. Please tap retry to detect your location.';
             }
 
+            const envMessage = this.getGeoErrorMessage(err.code);
+            if (envMessage) {
+                message = envMessage;
+            }
+
             this.updateUI(this.state, message);
-            this.showModal(reason);
+            this.showModal(reason, envMessage);
 
             window.dispatchEvent(new CustomEvent('location:blocked', {
                 detail: { code: err.code, message: message }
             }));
         },
 
-        showModal(reason = 'denied') {
+        getEnvKind() {
+            if (!window.WebViewEnv || typeof window.WebViewEnv.detect !== 'function') {
+                return 'browser';
+            }
+            const isStandalone = Boolean(
+                (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+                window.navigator.standalone
+            );
+            return window.WebViewEnv.detect({
+                userAgent: navigator.userAgent || '',
+                hasGeolocation: Boolean(navigator.geolocation),
+                hasPermissionsApi: Boolean(navigator.permissions),
+                isStandalone: isStandalone
+            }).kind;
+        },
+
+        getGeoErrorMessage(code) {
+            if (!window.WebViewEnv || typeof window.WebViewEnv.explainGeoError !== 'function') {
+                return '';
+            }
+            return window.WebViewEnv.explainGeoError(code, this.getEnvKind());
+        },
+
+        showModal(reason = 'denied', envMessage = '') {
             const modal = document.getElementById('location-guard-modal');
             if (!modal) return;
 
@@ -497,6 +525,19 @@
             const descEl = document.getElementById('loc-modal-desc');
             const badgeEl = document.getElementById('loc-modal-badge');
             const guideStepsEl = document.getElementById('loc-modal-steps');
+            const envAlertWrap = document.getElementById('loc-env-alert-wrap');
+            const envAlertText = document.getElementById('loc-env-alert-text');
+
+            const fallbackCode = reason === 'denied' ? 1 : (reason === 'timeout' ? 3 : 2);
+            const resolvedEnvMessage = envMessage || this.getGeoErrorMessage(fallbackCode);
+            if (envAlertWrap && envAlertText) {
+                if (resolvedEnvMessage) {
+                    envAlertText.textContent = resolvedEnvMessage;
+                    envAlertWrap.classList.remove('hidden');
+                } else {
+                    envAlertWrap.classList.add('hidden');
+                }
+            }
 
             if (reason === 'denied') {
                 if (titleEl) titleEl.textContent = 'Location Access Required';

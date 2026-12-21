@@ -24,8 +24,10 @@ import tempfile
 from datetime import date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 import threading
+import unittest
 from PIL import Image
 
+from django.db import connection
 from django.test import TestCase, Client, override_settings, TransactionTestCase
 from django.contrib.auth import get_user_model
 from django.urls import reverse
@@ -572,6 +574,7 @@ class AttendanceConcurrencyIntegrityTests(TransactionTestCase):
             is_active=True
         )
 
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL for concurrent writes')
     def test_simultaneous_checkin_same_uuid_idempotency(self):
         """Simultaneous retry with same sync_uuid must create exactly 1 punch and both threads succeed."""
         test_uuid = str(uuid.uuid4())
@@ -606,6 +609,7 @@ class AttendanceConcurrencyIntegrityTests(TransactionTestCase):
         locs = AttendanceLocation.objects.filter(attendance=records.first(), event='check_in')
         self.assertEqual(locs.count(), 1, "Must have exactly 1 check_in location")
 
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL for concurrent writes')
     def test_simultaneous_checkin_distinct_uuid_rejection(self):
         """Simultaneous check-ins with distinct sync_uuids must create 1 punch and reject the second."""
         barrier = threading.Barrier(2)
@@ -636,6 +640,7 @@ class AttendanceConcurrencyIntegrityTests(TransactionTestCase):
         records = Attendance.objects.filter(employee=self.employee, date=timezone.localdate())
         self.assertEqual(records.count(), 1, "Exactly one attendance record must be created")
 
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL for concurrent writes')
     def test_simultaneous_checkout_same_and_distinct_uuids(self):
         """Simultaneous checkout with same uuid succeeds idempotently; distinct uuid on closed session fails."""
         # 1. Initial check-in
@@ -702,6 +707,7 @@ class AttendanceConcurrencyIntegrityTests(TransactionTestCase):
         self.assertEqual(len(errors2), 2, "Both calls on closed session must fail")
         self.assertIn("no active check-in session found", str(errors2[0]).lower())
 
+    @unittest.skipUnless(connection.vendor == 'postgresql', 'Requires PostgreSQL for concurrent writes')
     def test_simultaneous_distinct_uuid_checkout_against_open_session(self):
         """
         Simultaneous distinct-UUID checkout requests against an ACTIVE OPEN session.

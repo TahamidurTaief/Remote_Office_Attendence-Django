@@ -1,4 +1,8 @@
+{% load static %}
 <c-app-shell page_title="Attendance History | FieldTrack" shell_type="staff" active_href="{{ request.path }}">
+<c-slot name="head">
+    <script defer src="{% static 'js/dhaka_time.js' %}"></script>
+</c-slot>
 <div class="max-w-md mx-auto pt-1 pb-24 px-4 select-none">
 
     {# Offline Sync Status Banner #}
@@ -91,9 +95,10 @@
                         <i data-lucide="clock" class="w-4 h-4 stroke-[2]"></i>
                     </span>
                     <input type="datetime-local"
-                           name="check_out_time"
+                           id="forgot-checkout-time-input"
                            required
                            class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none transition-all">
+                    <input type="hidden" name="check_out_time" id="forgot-checkout-time-iso">
                 </div>
             </div>
 
@@ -155,13 +160,15 @@
             <div class="grid grid-cols-2 gap-3">
                 <div>
                     <label class="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">Check-in</label>
-                    <input type="datetime-local" name="check_in_time" id="correction-check-in"
+                    <input type="datetime-local" id="correction-check-in"
                            class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs bg-white dark:bg-slate-800">
+                    <input type="hidden" name="check_in_time" id="correction-check-in-iso">
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-800 dark:text-slate-200 mb-1">Check-out</label>
-                    <input type="datetime-local" name="check_out_time" id="correction-check-out"
+                    <input type="datetime-local" id="correction-check-out"
                            class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs bg-white dark:bg-slate-800">
+                    <input type="hidden" name="check_out_time" id="correction-check-out-iso">
                 </div>
             </div>
             <div>
@@ -191,26 +198,12 @@ function openForgotCheckoutModal(attId) {
 function openCorrectionModal(attId, checkInVal, checkOutVal) {
     document.getElementById('correction-att-id').value = attId;
     if (checkInVal) {
-        try {
-            const dateObj = new Date(checkInVal);
-            const iso = dateObj.getFullYear() + '-' +
-                        String(dateObj.getMonth() + 1).padStart(2, '0') + '-' +
-                        String(dateObj.getDate()).padStart(2, '0') + 'T' +
-                        String(dateObj.getHours()).padStart(2, '0') + ':' +
-                        String(dateObj.getMinutes()).padStart(2, '0');
-            document.getElementById('correction-check-in').value = iso;
-        } catch(e) {}
+        const val = window.DhakaTime ? window.DhakaTime.toDhakaInputValue(checkInVal) : '';
+        if (val) document.getElementById('correction-check-in').value = val;
     }
     if (checkOutVal) {
-        try {
-            const dateObj = new Date(checkOutVal);
-            const iso = dateObj.getFullYear() + '-' +
-                        String(dateObj.getMonth() + 1).padStart(2, '0') + '-' +
-                        String(dateObj.getDate()).padStart(2, '0') + 'T' +
-                        String(dateObj.getHours()).padStart(2, '0') + ':' +
-                        String(dateObj.getMinutes()).padStart(2, '0');
-            document.getElementById('correction-check-out').value = iso;
-        } catch(e) {}
+        const val = window.DhakaTime ? window.DhakaTime.toDhakaInputValue(checkOutVal) : '';
+        if (val) document.getElementById('correction-check-out').value = val;
     }
     window.dispatchEvent(new CustomEvent('open-correction-modal'));
 }
@@ -247,6 +240,11 @@ function submitAttendanceRequest(url, formData, successMessage) {
 
 function submitForgotCheckoutForm(e) {
     e.preventDefault();
+    const rawOut = document.getElementById('forgot-checkout-time-input')?.value || '';
+    const isoOut = window.DhakaTime ? (window.DhakaTime.dhakaInputToIso(rawOut) || rawOut) : rawOut;
+    const hiddenOut = document.getElementById('forgot-checkout-time-iso');
+    if (hiddenOut) hiddenOut.value = isoOut;
+
     const formData = new FormData(e.target);
     submitAttendanceRequest(
         "{% url 'attendance:submit_forgot_checkout' %}",
@@ -257,6 +255,13 @@ function submitForgotCheckoutForm(e) {
 
 function submitCorrectionForm(e) {
     e.preventDefault();
+    const rawIn = document.getElementById('correction-check-in')?.value || '';
+    const rawOut = document.getElementById('correction-check-out')?.value || '';
+    const hiddenIn = document.getElementById('correction-check-in-iso');
+    const hiddenOut = document.getElementById('correction-check-out-iso');
+    if (hiddenIn) hiddenIn.value = rawIn ? (window.DhakaTime ? (window.DhakaTime.dhakaInputToIso(rawIn) || rawIn) : rawIn) : '';
+    if (hiddenOut) hiddenOut.value = rawOut ? (window.DhakaTime ? (window.DhakaTime.dhakaInputToIso(rawOut) || rawOut) : rawOut) : '';
+
     const formData = new FormData(e.target);
     submitAttendanceRequest(
         "{% url 'attendance:submit_attendance_correction' %}",

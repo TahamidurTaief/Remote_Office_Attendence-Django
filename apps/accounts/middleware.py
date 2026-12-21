@@ -1,5 +1,6 @@
 import hashlib
-from datetime import timedelta
+from datetime import timedelta, timezone as dt_timezone
+from django.conf import settings
 from django.utils import timezone
 from django.contrib.auth import logout
 from django.shortcuts import redirect
@@ -191,3 +192,36 @@ class SuspendedEmployeeMiddleware:
 
         response = self.get_response(request)
         return response
+
+
+class ThrottledSessionExpiryMiddleware:
+    """
+    Refreshes sliding session expiry at most once per SESSION_EXPIRY_REFRESH_INTERVAL
+    (default 3600s / 1 hour) by comparing the stored session expiry date against
+    SESSION_COOKIE_AGE, so frequent polling does not write to the DB on every request.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        session = getattr(request, 'session', None)
+        user = getattr(request, 'user', None)
+        if (
+            session is not None
+            and session.session_key
+            and user is not None
+            and user.is_authenticated
+            and not session.get_expire_at_browser_close()
+        ):
+            full_age = getattr(settings, 'SESSION_COOKIE_AGE', 30 * 24 * 60 * 60)
+            refresh_interval = getattr(settings, 'SESSION_EXPIRY_REFRESH_INTERVAL', 3600)
+            now = timezone.now()
+            expiry_date = session.get_expiry_date()
+            if timezone.is_naive(expiry_date):
+                expiry_date = timezone.make_aware(expiry_date, dt_timezone.utc)
+            threshold = now + timedelta(seconds=max(0, full_age - refresh_interval))
+            if expiry_date <= threshold:
+                session.set_expiry(now + timedelta(seconds=full_age))
+
+        return self.get_response(request)

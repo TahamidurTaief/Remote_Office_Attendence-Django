@@ -36,6 +36,13 @@ Mandatory modal when GPS/location is disabled or permission needed.
       </p>
     </div>
 
+    {# Environment-specific Geo Error Alert (Cotton component, textContent only) #}
+    <div id="loc-env-alert-wrap" class="hidden mb-4">
+      <c-alert variant="warning" icon="alert-circle">
+        <p id="loc-env-alert-text" class="text-[11px] leading-relaxed font-medium"></p>
+      </c-alert>
+    </div>
+
     {# Quick Step Guide #}
     <div class="bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3.5 mb-5">
       <p class="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-wider mb-2">
