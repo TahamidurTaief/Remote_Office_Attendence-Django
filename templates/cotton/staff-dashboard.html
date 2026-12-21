@@ -16,11 +16,11 @@ Props:
 - total_expenses: integer or float
 - extra_class: string
 {% endcomment %}
-<c-vars employee="" active_session="" unresolved_session="" pending_forgot_checkout_session="" rejected_forgot_checkout_reason="" is_checked_in="" total_leave_left="12" pending_leave_count="0" pending_tasks="" field_visits="" my_expenses="" unread_notifications="2" month_days_count="22" total_expenses="3450" extra_class="" />
+<c-vars employee="" active_session="" unresolved_session="" pending_forgot_checkout_session="" rejected_forgot_checkout_reason="" is_checked_in="" total_leave_left="" pending_leave_count="" pending_tasks="" pending_tasks_count="" completed_tasks_count="" total_tasks_count="" progress_percent="" field_visits="" my_expenses="" unread_notifications="" month_days_count="" total_expenses="" today="" now="" extra_class="" />
 
 <div class="space-y-3.5 max-w-md mx-auto pb-16 select-none {{ extra_class }}">
   {# ── 1. Mobile App Header (< 768px) ────────────────────────────────── #}
-  <c-mobile-app-header :employee="employee" :active_session="active_session" :unread_notifications="unread_notifications"></c-mobile-app-header>
+  <c-mobile-app-header :employee="employee" :active_session="active_session" :unread_notifications="unread_notifications" :now="now"></c-mobile-app-header>
 
   <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" />
   <c-forgot-checkout-sheet />
@@ -44,19 +44,19 @@ Props:
       {# Left column: Date, Clock, Location #}
       <div class="flex-1 min-w-0">
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400">
-          Today, {{ today|date:"d M Y"|default:"04 Sep 2026" }}
+          Today, {{ today|date:"d M Y" }}
         </p>
         <div class="flex items-baseline gap-1 my-0.5">
           <span id="live-time-hour" class="text-3xl font-black text-slate-900 dark:text-white tabular-nums tracking-tight">
-            {{ now|time:"h:i"|default:"09:12" }}
+            {{ now|time:"h:i" }}
           </span>
           <span id="live-time-ampm" class="text-xs font-bold text-slate-600 dark:text-slate-400 uppercase">
-            {{ now|time:"A"|default:"AM" }}
+            {{ now|time:"A" }}
           </span>
         </div>
         <p class="text-xs text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate mt-0.5">
           <i data-lucide="map-pin" class="w-3.5 h-3.5 text-[#1877F2] shrink-0"></i>
-          <span class="truncate">{% if employee and employee.branch %}{{ employee.branch.name }}{% else %}Dhaka Head Office{% endif %}</span>
+          <span class="truncate">{% if employee and employee.branch %}{{ employee.branch.name }}{% else %}No branch assigned{% endif %}</span>
         </p>
       </div>
 
@@ -100,7 +100,7 @@ Props:
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Pending Tasks</p>
-        <p class="text-xl font-bold text-[#1877F2] leading-tight">{{ pending_tasks|length|default:4 }}</p>
+        <p class="text-xl font-bold text-[#1877F2] leading-tight">{{ pending_tasks_count }}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -113,7 +113,7 @@ Props:
           <i data-lucide="calendar" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Leave Balance</p>
-        <p class="text-xl font-bold text-[#10B981] leading-tight">{{ total_leave_left|default:12 }}d</p>
+        <p class="text-xl font-bold text-[#10B981] leading-tight">{{ total_leave_left }}d</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -126,7 +126,7 @@ Props:
           <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">This Month</p>
-        <p class="text-xl font-bold text-[#F97316] leading-tight">{{ month_days_count|default:22 }}d</p>
+        <p class="text-xl font-bold text-[#F97316] leading-tight">{{ month_days_count }}d</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -139,7 +139,7 @@ Props:
           <i data-lucide="wallet" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Expenses</p>
-        <p class="text-xl font-bold text-[#9333EA] leading-tight">৳{{ total_expenses|default:"3,450" }}</p>
+        <p class="text-xl font-bold text-[#9333EA] leading-tight">৳{{ total_expenses }}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -176,18 +176,18 @@ Props:
         <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 leading-tight">Claim Expense</span>
       </a>
 
-      {# Action 4: Excel Report #}
-      <a href="/admin-panel/attendance/export/?format=excel"
+      {# Action 4: My Attendance #}
+      <a href="{% url 'staff:attendance' %}"
          class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-xs hover:border-emerald-500 transition-all active:scale-95">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mb-1.5">
-          <i data-lucide="file-spreadsheet" class="w-5 h-5"></i>
+          <i data-lucide="calendar-check" class="w-5 h-5"></i>
         </div>
-        <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 leading-tight">Excel Report</span>
+        <span class="text-xs font-semibold text-slate-800 dark:text-slate-200 leading-tight">My Attendance</span>
       </a>
     </div>
   </div>
 
-  {# ── 5. Today's Tasks (Image 2) ────────────────────────────────────── #}
+  {# ── 5. Today's Tasks ──────────────────────────────────────────────── #}
   <div>
     <div class="flex items-center justify-between mb-2.5">
       <h3 class="text-xs font-bold text-slate-900 dark:text-white">Today's Tasks</h3>
@@ -195,91 +195,66 @@ Props:
     </div>
 
     <div class="space-y-2.5">
-      {# Task Card 1 (High Priority / Client Meeting) #}
-      <a href="{% url 'staff:my_tasks' %}"
-         class="block bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 relative overflow-hidden shadow-xs hover:border-slate-300 transition-all active:scale-[0.99]">
-        {# Left thick border strip #}
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#F97316]"></div>
-        <div class="flex items-center justify-between gap-2.5 pl-1.5">
-          <div class="flex items-start gap-2.5 min-w-0">
-            <div class="w-9 h-9 rounded-full bg-orange-50 dark:bg-orange-950/40 text-[#F97316] flex items-center justify-center shrink-0 mt-0.5">
-              <i data-lucide="flag" class="w-4 h-4 fill-[#F97316]"></i>
+      {% for task in pending_tasks %}
+        <a href="{% url 'staff:my_tasks' %}"
+           class="block bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 relative overflow-hidden shadow-xs hover:border-slate-300 transition-all active:scale-[0.99]">
+          <div class="absolute left-0 top-0 bottom-0 w-1.5 {% if task.is_delayed %}bg-[#F97316]{% else %}bg-[#1877F2]{% endif %}"></div>
+          <div class="flex items-center justify-between gap-2.5 pl-1.5">
+            <div class="flex items-start gap-2.5 min-w-0">
+              <div class="w-9 h-9 rounded-full {% if task.is_delayed %}bg-orange-50 dark:bg-orange-950/40 text-[#F97316]{% else %}bg-blue-50 dark:bg-blue-950/40 text-[#1877F2]{% endif %} flex items-center justify-center shrink-0 mt-0.5">
+                <i data-lucide="flag" class="w-4 h-4"></i>
+              </div>
+              <div class="min-w-0">
+                <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">
+                  {{ task.activity }}
+                </h4>
+                {% if task.project %}
+                  <p class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 truncate">
+                    <i data-lucide="folder" class="w-3 h-3 text-slate-400 shrink-0"></i>
+                    <span>{{ task.project.name }}</span>
+                  </p>
+                {% endif %}
+                {% if task.planned_finish %}
+                  <p class="text-xs text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5">
+                    <i data-lucide="calendar" class="w-3 h-3 text-slate-400 shrink-0"></i>
+                    <span>Due {{ task.planned_finish|date:"d M Y" }}</span>
+                  </p>
+                {% endif %}
+              </div>
             </div>
-            <div class="min-w-0">
-              <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">
-                Client Meeting at ABC Ltd.
-              </h4>
-              <p class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 truncate">
-                <i data-lucide="map-pin" class="w-3 h-3 text-slate-400 shrink-0"></i>
-                <span>Uttara, Dhaka</span>
-              </p>
-              <p class="text-xs text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5">
-                <i data-lucide="calendar" class="w-3 h-3 text-slate-400 shrink-0"></i>
-                <span>Due today, 02:00 PM</span>
-              </p>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <c-badge variant="{% if task.is_delayed %}warning{% else %}info{% endif %}" size="sm" label="{{ task.status }}"></c-badge>
+              <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>
             </div>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-orange-50 text-[#F97316] border border-orange-200 dark:bg-orange-950/40 dark:border-orange-900">
-              High
-            </span>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>
-          </div>
+        </a>
+      {% empty %}
+        <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-xs">
+          <c-empty-state icon="check-circle" title="No tasks due today" description="You have no pending tasks due today or overdue."></c-empty-state>
         </div>
-      </a>
+      {% endfor %}
 
-      {# Task Card 2 (Medium Priority / Site Inspection) #}
-      <a href="{% url 'staff:my_tasks' %}"
-         class="block bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 relative overflow-hidden shadow-xs hover:border-slate-300 transition-all active:scale-[0.99]">
-        {# Left thick border strip #}
-        <div class="absolute left-0 top-0 bottom-0 w-1.5 bg-[#10B981]"></div>
-        <div class="flex items-center justify-between gap-2.5 pl-1.5">
-          <div class="flex items-start gap-2.5 min-w-0">
-            <div class="w-9 h-9 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-[#10B981] flex items-center justify-center shrink-0 mt-0.5">
-              <i data-lucide="flag" class="w-4 h-4 fill-[#10B981]"></i>
-            </div>
-            <div class="min-w-0">
-              <h4 class="text-xs font-bold text-slate-900 dark:text-white truncate">
-                Site Inspection Report
-              </h4>
-              <p class="text-xs text-slate-500 dark:text-slate-400 flex items-center gap-1 mt-0.5 truncate">
-                <i data-lucide="map-pin" class="w-3 h-3 text-slate-400 shrink-0"></i>
-                <span>Mirpur DOHS</span>
-              </p>
-              <p class="text-xs text-slate-400 dark:text-slate-500 flex items-center gap-1 mt-0.5">
-                <i data-lucide="calendar" class="w-3 h-3 text-slate-400 shrink-0"></i>
-                <span>Due today, 05:00 PM</span>
-              </p>
-            </div>
+      {% if total_tasks_count > 0 %}
+        {# Tasks completion progress bar #}
+        <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 shadow-xs">
+          <div class="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+            <span>{{ completed_tasks_count }} of {{ total_tasks_count }} tasks completed</span>
+            <span class="font-bold text-[#10B981]">{{ progress_percent }}%</span>
           </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-[#10B981] border border-emerald-200 dark:bg-emerald-950/40 dark:border-emerald-900">
-              Medium
-            </span>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>
+          <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+            <div class="h-full bg-[#10B981] rounded-full transition-all duration-500" style="width: {{ progress_percent }}%"></div>
           </div>
         </div>
-      </a>
-
-      {# Tasks completion progress bar #}
-      <div class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-xl p-3 shadow-xs">
-        <div class="flex items-center justify-between text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
-          <span>1 of 2 tasks completed</span>
-          <span class="font-bold text-[#10B981]">50%</span>
-        </div>
-        <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-          <div class="h-full bg-[#10B981] rounded-full transition-all duration-500" style="width: 50%"></div>
-        </div>
-      </div>
+      {% endif %}
     </div>
   </div>
 
-  {# ── 6. Sync Status Bar (Image 2) ──────────────────────────────────── #}
+  {# ── 6. Sync Status Bar ────────────────────────────────────────────── #}
   <div class="flex items-center justify-between gap-2 pt-1 pb-2 text-xs">
     <div class="flex items-center gap-2">
-      <div class="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-medium">
+      <div id="sync-status-indicator" class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400 font-medium">
         <i data-lucide="check-circle" class="w-4 h-4 stroke-[2.2]"></i>
-        <span>Synced just now</span>
+        <span id="sync-status-text">All synced</span>
       </div>
       <c-pending-sync-badge></c-pending-sync-badge>
     </div>
@@ -292,10 +267,26 @@ Props:
   </div>
 
   {# ── 7. Fixed Safe-Area Mobile Bottom Navigation (Android Native) ────── #}
-  <c-bottom-nav active_tab="home" :unread_notifications="unread_notifications" :pending_tasks_count="pending_tasks|length"></c-bottom-nav>
+  <c-bottom-nav active_tab="home" :unread_notifications="unread_notifications" :pending_tasks_count="pending_tasks_count"></c-bottom-nav>
 </div>
 
 <script>
+  async function updateSyncStatusLabel() {
+    const statusText = document.getElementById('sync-status-text');
+    const statusWrap = document.getElementById('sync-status-indicator');
+    if (!statusText || !statusWrap) return;
+    if (!navigator.onLine) {
+      statusText.textContent = 'Offline';
+      return;
+    }
+    if (window.FieldTrackDB && typeof window.FieldTrackDB.getPendingSyncItems === 'function') {
+      try {
+        const items = await window.FieldTrackDB.getPendingSyncItems();
+        const pendingCount = (items || []).filter((i) => i.status !== 'synced').length;
+        statusText.textContent = pendingCount > 0 ? `${pendingCount} pending sync` : 'All synced';
+      } catch (e) {}
+    }
+  }
   function updateStaffDashboardClock() {
     const now = new Date();
     const hourEl = document.getElementById('live-time-hour');
@@ -314,5 +305,9 @@ Props:
   document.addEventListener('DOMContentLoaded', () => {
     updateStaffDashboardClock();
     setInterval(updateStaffDashboardClock, 1000);
+    updateSyncStatusLabel();
+    window.addEventListener('sync-queue-updated', updateSyncStatusLabel);
+    window.addEventListener('online', updateSyncStatusLabel);
+    window.addEventListener('offline', updateSyncStatusLabel);
   });
 </script>

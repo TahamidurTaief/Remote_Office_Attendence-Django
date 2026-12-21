@@ -44,38 +44,74 @@ def home(request):
     rejected_forgot_checkout_reason = session_info['rejected_forgot_checkout_reason']
     active_session = bool(active_session_obj)
 
-    total_leave_left = None
+    total_leave_left = '0'
     pending_leave_count = 0
     pending_tasks = []
+    pending_tasks_count = 0
+    completed_tasks_count = 0
+    total_tasks_count = 0
+    progress_percent = 0
     my_expenses = []
-    if employee:
-        try:
-            total_leave_left = employee.total_leave_left_by_year[today.year]
-        except Exception:
-            total_leave_left = 0
-        from apps.leave.models import LeaveRequest
-        pending_leave_count = LeaveRequest.objects.filter(employee=employee, status='pending').count()
-        from apps.projects.models import ProjectTask
-        pending_tasks = (
-            ProjectTask.objects
-            .filter(responsible_person=employee)
-            .exclude(status='Completed')
-            .select_related('project')
-            .order_by('planned_finish')[:10]
-        )
-        from apps.expense.models import Expense
-        my_expenses = (
-            Expense.objects
-            .filter(employee=employee)
-            .order_by('-requested_at')[:5]
-        )
-
-    from apps.notifications.models import Notification
-    unread_notifications = Notification.objects.filter(recipient=request.user, is_read=False).count()
-
     month_days_count = 0
     total_expenses = 0
+
     if employee:
+        from decimal import Decimal
+        from django.db.models import Sum
+        from apps.leave.models import LeaveBalance, LeaveRequest, get_cached_leave_types
+        from apps.employees.models import EmployeeLeaveRule
+
+        paid_positive_total = Decimal('0.00')
+        for lt in get_cached_leave_types():
+            if not lt.is_active or lt.deduction_percent >= Decimal('100.00'):
+                continue
+            balance = LeaveBalance.objects.filter(
+                employee=employee, leave_type=lt, year=today.year
+            ).first()
+            if balance:
+                rem = Decimal(str(balance.remaining_days))
+            else:
+                rule = EmployeeLeaveRule.objects.filter(
+                    employee=employee, leave_type=lt
+                ).first()
+                rem = Decimal(str(rule.days_per_year if rule else lt.default_days_per_year))
+            if rem > 0:
+                paid_positive_total += rem
+
+        # Format as whole or .5 days (e.g. 12, 4.5)
+        rounded_half = round(float(paid_positive_total) * 2) / 2
+        if rounded_half == int(rounded_half):
+            total_leave_left = str(int(rounded_half))
+        else:
+            total_leave_left = f"{rounded_half:.1f}"
+
+        pending_leave_count = LeaveRequest.objects.filter(employee=employee, status='pending').count()
+
+        from apps.projects.models import ProjectTask
+        emp_tasks = ProjectTask.objects.filter(responsible_person=employee)
+        total_tasks_count = emp_tasks.count()
+        completed_tasks_count = emp_tasks.filter(status='Completed').count()
+        pending_tasks_qs = emp_tasks.exclude(status='Completed')
+        pending_tasks_count = pending_tasks_qs.count()
+        progress_percent = int((completed_tasks_count / total_tasks_count) * 100) if total_tasks_count else 0
+
+        pending_tasks = list(
+            pending_tasks_qs
+            .filter(planned_finish__lte=today)
+            .select_related('project')
+            .order_by('planned_finish')[:3]
+        )
+
+        from apps.expense.models import Expense
+        month_expenses_qs = Expense.objects.filter(
+            employee=employee,
+            requested_at__year=today.year,
+            requested_at__month=today.month,
+        )
+        my_expenses = list(month_expenses_qs.order_by('-requested_at')[:5])
+        exp_sum = month_expenses_qs.aggregate(total=Sum('amount'))['total'] or Decimal('0')
+        total_expenses = int(exp_sum) if exp_sum == int(exp_sum) else float(exp_sum)
+
         month_days_count = Attendance.objects.filter(
             employee=employee,
             date__year=today.year,
@@ -83,17 +119,9 @@ def home(request):
             attendance_type='check_in',
             is_expired=False
         ).values('date').distinct().count()
-        if month_days_count == 0:
-            month_days_count = 22
 
-        try:
-            total_expenses = sum(float(e.amount) for e in my_expenses)
-        except Exception:
-            total_expenses = 3450
-
-    completed_tasks_count = 1
-    total_tasks_count = max(len(pending_tasks), 2)
-    progress_percent = int((completed_tasks_count / total_tasks_count) * 100) if total_tasks_count else 50
+    from apps.notifications.models import Notification
+    unread_notifications = Notification.objects.filter(recipient=request.user, is_read=False).count()
 
     response = render(request, 'staff/home.html', {
         'employee': employee,
@@ -104,14 +132,15 @@ def home(request):
         'unresolved_session': unresolved_session,
         'pending_forgot_checkout_session': pending_forgot_checkout_session,
         'rejected_forgot_checkout_reason': rejected_forgot_checkout_reason,
-        'total_leave_left': total_leave_left if total_leave_left is not None else 12,
+        'total_leave_left': total_leave_left,
         'pending_leave_count': pending_leave_count,
         'pending_tasks': pending_tasks,
+        'pending_tasks_count': pending_tasks_count,
         'completed_tasks_count': completed_tasks_count,
         'total_tasks_count': total_tasks_count,
         'progress_percent': progress_percent,
         'my_expenses': my_expenses,
-        'total_expenses': total_expenses if total_expenses else 3450,
+        'total_expenses': total_expenses,
         'month_days_count': month_days_count,
         'unread_notifications': unread_notifications,
         'today': today,

@@ -64,11 +64,17 @@ window.addEventListener('appinstalled', () => {
   :total_leave_left="total_leave_left"
   :pending_leave_count="pending_leave_count"
   :pending_tasks="pending_tasks"
+  :pending_tasks_count="pending_tasks_count"
+  :completed_tasks_count="completed_tasks_count"
+  :total_tasks_count="total_tasks_count"
+  :progress_percent="progress_percent"
   :field_visits="field_visits"
   :my_expenses="my_expenses"
   :month_days_count="month_days_count"
   :total_expenses="total_expenses"
-  :unread_notifications="unread_notifications"></c-staff-dashboard>
+  :unread_notifications="unread_notifications"
+  :today="today"
+  :now="now"></c-staff-dashboard>
 
 <c-slot name="scripts">
 <script>

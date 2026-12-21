@@ -8,7 +8,7 @@ Props:
 - unread_notifications: integer count
 - extra_class: string
 {% endcomment %}
-<c-vars employee="" active_session="" unread_notifications="" extra_class="" />
+<c-vars employee="" active_session="" unread_notifications="" now="" extra_class="" />
 
 <header class="md:hidden flex items-center justify-between gap-3 pb-2 pt-1 select-none {{ extra_class }}">
   {# Left: Avatar & Greeting #}
@@ -20,17 +20,17 @@ Props:
         <img src="{{ request.user.profile_picture.url }}" alt="Profile" class="w-11 h-11 rounded-full object-cover border border-slate-200 shadow-xs">
       {% else %}
         <div class="w-11 h-11 rounded-full bg-slate-200 dark:bg-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 font-bold text-sm shadow-xs">
-          {% if employee and employee.full_name %}{{ employee.full_name|slice:":2"|upper }}{% else %}RT{% endif %}
+          {% if employee and employee.full_name %}{{ employee.full_name|slice:":2"|upper }}{% elif request.user.email %}{{ request.user.email|slice:":2"|upper }}{% else %}--{% endif %}
         </div>
       {% endif %}
     </div>
     <div class="min-w-0">
       <h2 class="text-[15px] font-bold text-slate-900 dark:text-white leading-snug truncate">
-        Good morning, {% if employee and employee.full_name %}{{ employee.full_name }}{% elif request.user.display_name %}{{ request.user.display_name }}{% else %}Rahim{% endif %}
+        {% if now and now.hour < 12 %}Good morning{% elif now and now.hour < 17 %}Good afternoon{% else %}Good evening{% endif %}, {% if employee and employee.full_name %}{{ employee.full_name }}{% elif request.user.display_name %}{{ request.user.display_name }}{% else %}{{ request.user.email }}{% endif %}
       </h2>
       <p class="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1 leading-none mt-0.5 truncate">
         <i data-lucide="map-pin" class="w-3.5 h-3.5 text-slate-400 shrink-0"></i>
-        <span>{% if employee and employee.branch %}{{ employee.branch.name }}{% else %}Dhaka Head Office{% endif %}</span>
+        <span>{% if employee and employee.branch %}{{ employee.branch.name }}{% else %}No branch assigned{% endif %}</span>
       </p>
     </div>
   </div>
@@ -46,10 +46,6 @@ Props:
       {% if unread_notifications and unread_notifications > 0 %}
         <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
           {{ unread_notifications }}
-        </span>
-      {% else %}
-        <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
-          2
         </span>
       {% endif %}
     </button>
