@@ -1,5 +1,5 @@
 {% load static %}
-<c-app-shell page_title="Home | FieldTrack" shell_type="staff" active_href="{{ request.path }}">
+<c-app-shell page_title="Home | FieldTrack" shell_type="staff" active_href="{{ request.path }}" unread_notifications="{{ unread_notifications }}">
   <c-slot name="head">
     <script defer src="{% static 'js/photo_prep.js' %}"></script>
     <script defer src="{% static 'js/location_guard.js' %}"></script>

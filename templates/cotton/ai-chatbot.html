@@ -51,8 +51,10 @@
        },
        clampY(y) {
          const btnH = 48, pad = 12;
+         const winW = window.innerWidth || 1024;
          const winH = window.innerHeight || 768;
-         return Math.max(pad, Math.min(y, winH - btnH - pad));
+         const bottomReserve = winW < 768 ? 72 : pad;
+         return Math.max(pad, Math.min(y, winH - btnH - bottomReserve));
        },
        initPosition() {
          const saved = localStorage.getItem('ft_ai_btn_pos');
@@ -69,14 +71,14 @@
          const winW = window.innerWidth || 1024;
          const winH = window.innerHeight || 768;
          this.posX = Math.max(12, winW - 64);
-         this.posY = Math.max(12, winH - 64);
+         this.posY = winW < 768 ? Math.max(12, winH - 120) : Math.max(12, winH - 64);
        },
        resetPosition() {
          try { localStorage.removeItem('ft_ai_btn_pos'); } catch(e) {}
          const winW = window.innerWidth || 1024;
          const winH = window.innerHeight || 768;
          this.posX = Math.max(12, winW - 64);
-         this.posY = Math.max(12, winH - 64);
+         this.posY = winW < 768 ? Math.max(12, winH - 120) : Math.max(12, winH - 64);
        },
        onPointerDown(e) {
          if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -405,7 +407,7 @@
      @keydown.escape.window="if (open) { open = false; minimized = false; }"
      @contextmenu.prevent="resetPosition()"
      class="fixed z-[90] select-none touch-none"
-     :style="posX !== null && posY !== null ? ('left: ' + posX + 'px; top: ' + posY + 'px;') : 'bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); right: calc(1rem + env(safe-area-inset-right, 0px));'">
+     :style="posX !== null && posY !== null ? ('left: ' + posX + 'px; top: ' + posY + 'px;') : ((window.innerWidth || 1024) < 768 ? 'bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: calc(1rem + env(safe-area-inset-right, 0px));' : 'bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); right: calc(1rem + env(safe-area-inset-right, 0px));')">
 
   {# ── Full Screen Red & Orange AI Wave Hover Overlay (Active ONLY on Hover when modal is closed and not dragging) ── #}
   <template x-teleport="body">

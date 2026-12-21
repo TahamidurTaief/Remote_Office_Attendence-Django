@@ -1,12 +1,37 @@
-<div x-data="{ open: false }"
-     @open-forgot-modal.window="open = true"
+<div x-data="{
+       open: false,
+       submitting: false,
+       dragStartY: null,
+       dragY: 0,
+       onHandleTouchStart(e) {
+         if (e.touches && e.touches.length === 1) {
+           this.dragStartY = e.touches[0].clientY;
+           this.dragY = 0;
+         }
+       },
+       onHandleTouchMove(e) {
+         if (this.dragStartY === null || !e.touches || !e.touches.length) return;
+         const dy = e.touches[0].clientY - this.dragStartY;
+         if (dy > 0) this.dragY = dy;
+       },
+       onHandleTouchEnd() {
+         if (this.dragY > 80) {
+           this.open = false;
+         }
+         this.dragStartY = null;
+         this.dragY = 0;
+       }
+     }"
+     x-effect="document.body.style.overflow = open ? 'hidden' : ''"
+     @open-forgot-modal.window="open = true; submitting = false; dragY = 0"
+     @forgot-checkout-done.window="submitting = false"
      @keydown.escape.window="open = false"
      id="forgot-checkout-bottomsheet">
     <div x-show="open"
-         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter="transition ease-out duration-200"
          x-transition:enter-start="opacity-0"
          x-transition:enter-end="opacity-100"
-         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="opacity-100"
          x-transition:leave-end="opacity-0"
          class="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-xs"
@@ -15,24 +40,30 @@
     </div>
 
     <div x-show="open"
-         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter="transition ease-out duration-200"
          x-transition:enter-start="translate-y-full"
          x-transition:enter-end="translate-y-0"
-         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave="transition ease-in duration-150"
          x-transition:leave-start="translate-y-0"
          x-transition:leave-end="translate-y-full"
-         class="fixed bottom-0 left-0 right-0 z-50 max-w-md mx-auto bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl p-5 select-none"
+         :style="dragY > 0 ? 'transform: translateY(' + dragY + 'px); transition: none;' : ''"
+         class="fixed bottom-0 left-0 right-0 z-50 max-w-md mx-auto bg-white dark:bg-slate-900 rounded-t-3xl border-t border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] select-none"
          x-cloak>
-        <div class="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto mb-3"></div>
+        <div class="py-2 -mt-2 mb-1 cursor-grab active:cursor-grabbing touch-none"
+             @touchstart="onHandleTouchStart($event)"
+             @touchmove="onHandleTouchMove($event)"
+             @touchend="onHandleTouchEnd()">
+            <div class="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full mx-auto"></div>
+        </div>
 
         <div class="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
             <h3 class="text-base font-bold text-slate-900 dark:text-white">Forgot Check-out Request</h3>
-            <button type="button" @click="open = false" class="p-1 text-slate-400 hover:text-slate-600 transition-colors">
+            <button type="button" @click="open = false" class="p-2 -mr-2 text-slate-400 hover:text-slate-600 transition-colors rounded-full" aria-label="Close">
                 <i data-lucide="x" class="w-5 h-5 stroke-[2]"></i>
             </button>
         </div>
 
-        <form onsubmit="submitForgotCheckoutForm(event)" class="space-y-3.5 pt-3">
+        <form onsubmit="submitForgotCheckoutForm(event)" @submit="submitting = true" class="space-y-3.5 pt-3">
             {% csrf_token %}
             <input type="hidden" name="attendance_id" id="forgot-checkout-att-id">
 
@@ -45,7 +76,7 @@
                     <input type="datetime-local"
                            name="check_out_time"
                            required
-                           class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-slate-800 dark:text-slate-100 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none transition-all">
+                           class="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-base text-slate-800 dark:text-slate-100 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none transition-all">
                 </div>
             </div>
 
@@ -55,12 +86,14 @@
                           rows="3"
                           required
                           placeholder="Explain reason for missed checkout..."
-                          class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-xs text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none resize-none transition-all"></textarea>
+                          class="w-full rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 p-3 text-base text-slate-800 dark:text-slate-100 placeholder-slate-400 focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2] outline-none resize-none transition-all"></textarea>
             </div>
 
-            <div class="flex items-center justify-end gap-3 pt-2">
-                <c-button type="button" variant="secondary" size="sm" label="Cancel" @click="open = false"></c-button>
-                <c-button type="submit" variant="primary" size="sm" label="Submit"></c-button>
+            <div class="pt-2 space-y-2">
+                <c-button type="submit" variant="primary" size="lg" label="Submit" extra_class="w-full justify-center" x-bind:disabled="submitting">
+                    <span x-show="submitting" class="inline-flex items-center gap-1.5" x-cloak>Submitting...</span>
+                </c-button>
+                <c-button type="button" variant="secondary" size="sm" label="Cancel" extra_class="w-full justify-center" @click="open = false"></c-button>
             </div>
         </form>
     </div>
@@ -101,15 +134,20 @@ if (typeof window.submitForgotCheckoutForm !== 'function') {
             return r.json();
         })
         .then(data => {
-            if (!data) return;
+            if (!data) {
+                window.dispatchEvent(new CustomEvent('forgot-checkout-done'));
+                return;
+            }
             if (data.success) {
                 if (window.showToast) window.showToast('Request submitted successfully!', 'success');
                 setTimeout(() => window.location.reload(), 1000);
             } else {
+                window.dispatchEvent(new CustomEvent('forgot-checkout-done'));
                 if (window.showToast) window.showToast('Error: ' + (data.error || 'Failed to submit'), 'error');
             }
         })
         .catch(() => {
+            window.dispatchEvent(new CustomEvent('forgot-checkout-done'));
             if (window.showToast) window.showToast('Network error. Please try again.', 'error');
         });
     };

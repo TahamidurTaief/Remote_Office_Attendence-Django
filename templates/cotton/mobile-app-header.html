@@ -34,30 +34,4 @@ Props:
       </p>
     </div>
   </div>
-
-  {# Right: Notification Bell & AI Robot Button #}
-  <div class="flex items-center gap-2 shrink-0">
-    {# Bell with notification badge #}
-    <button type="button"
-            @click="$dispatch('open-drawer-notifications')"
-            class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative"
-            aria-label="Notifications">
-      <i data-lucide="bell" class="w-5 h-5"></i>
-      {% if unread_notifications and unread_notifications > 0 %}
-        <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
-          {{ unread_notifications }}
-        </span>
-      {% endif %}
-    </button>
-
-    {# AI Assistant Bot icon #}
-    <button type="button"
-            @click="$dispatch('open-ai-chatbot')"
-            class="w-10 h-10 rounded-2xl bg-[#EFF6FF] border border-[#BFDBFE] dark:bg-slate-800 dark:border-slate-700 flex flex-col items-center justify-center text-[#1877F2] hover:scale-105 active:scale-95 transition-all shadow-xs relative"
-            aria-label="Open AI Assistant"
-            title="Ask AI Assistant">
-      <i data-lucide="bot" class="w-4 h-4 text-[#1877F2]"></i>
-      <span class="text-[8px] font-extrabold tracking-tight text-[#1877F2] -mt-0.5">AI</span>
-    </button>
-  </div>
 </header>

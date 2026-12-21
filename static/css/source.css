@@ -1607,4 +1607,83 @@ html.dark {
     .text-accent-600 {
         color: #2B8E42;
     }
+
+    /* ── Native Android TWA Mobile UX Rules ───────────────────────────────── */
+    * {
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    body {
+        overscroll-behavior-y: none;
+    }
+
+    button,
+    a,
+    [role="button"],
+    .ft-btn {
+        touch-action: manipulation;
+    }
+
+    nav,
+    nav *,
+    button,
+    .ft-btn {
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    input,
+    textarea,
+    select,
+    [contenteditable="true"] {
+        -webkit-user-select: text;
+        user-select: text;
+    }
+
+    @media (max-width: 767px) {
+        .ft-btn,
+        .ft-btn-sm,
+        .ft-btn-lg {
+            min-height: 48px;
+        }
+    }
+
+    .ft-ripple {
+        position: relative;
+        overflow: hidden;
+        transition: transform 180ms ease-out, background-color 180ms ease-out, box-shadow 180ms ease-out;
+    }
+
+    .ft-ripple:active {
+        transform: scale(0.97);
+    }
+
+    .ft-ripple::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: radial-gradient(circle, rgba(24, 119, 242, 0.16) 10%, transparent 10.01%) no-repeat 50%;
+        transform: scale(10);
+        opacity: 0;
+        transition: transform 350ms ease-out, opacity 500ms ease-out;
+        pointer-events: none;
+    }
+
+    .ft-ripple:active::after {
+        transform: scale(0);
+        opacity: 1;
+        transition: 0s;
+    }
+
+    .ft-btn-primary.ft-ripple::after {
+        background: radial-gradient(circle, rgba(255, 255, 255, 0.28) 10%, transparent 10.01%) no-repeat 50%;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .ft-ripple,
+        .ft-ripple::after {
+            transition: none !important;
+            transform: none !important;
+        }
+    }
 }

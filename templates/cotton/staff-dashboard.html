@@ -18,7 +18,7 @@ Props:
 {% endcomment %}
 <c-vars employee="" active_session="" unresolved_session="" pending_forgot_checkout_session="" rejected_forgot_checkout_reason="" is_checked_in="" total_leave_left="" pending_leave_count="" pending_tasks="" pending_tasks_count="" completed_tasks_count="" total_tasks_count="" progress_percent="" field_visits="" my_expenses="" unread_notifications="" month_days_count="" total_expenses="" today="" now="" extra_class="" />
 
-<div class="space-y-3.5 max-w-md mx-auto pb-16 select-none {{ extra_class }}">
+<div class="space-y-3 max-w-md mx-auto pb-16 select-none {{ extra_class }}">
   {# ── 1. Mobile App Header (< 768px) ────────────────────────────────── #}
   <c-mobile-app-header :employee="employee" :active_session="active_session" :unread_notifications="unread_notifications" :now="now"></c-mobile-app-header>
 
@@ -26,7 +26,7 @@ Props:
   <c-forgot-checkout-sheet />
 
   {# ── 2. Primary Attendance Card (Image 2) ───────────────────────────── #}
-  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-blue-200/90 dark:border-slate-800 p-4 shadow-xs relative overflow-hidden">
+  <div class="bg-white dark:bg-slate-900 rounded-2xl border border-blue-200/90 dark:border-slate-800 p-4 shadow-[0_1px_4px_rgba(15,23,42,0.05)] relative overflow-hidden">
     {# Status row #}
     <div class="flex items-center gap-1.5 mb-2.5">
       <span class="text-xs font-semibold text-slate-400 dark:text-slate-500 uppercase tracking-wider">Duty Status:</span>
@@ -91,55 +91,55 @@ Props:
   </div>
 
   {# ── 3. KPI Metric Tiles (2x2 Grid, Image 2) ────────────────────────── #}
-  <div class="grid grid-cols-2 gap-2.5">
+  <div class="grid grid-cols-2 gap-3">
     {# Tile 1: Pending Tasks #}
     <a href="{% url 'staff:my_tasks' %}"
-       class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs hover:border-blue-300 transition-all active:scale-[0.98]">
+       class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-blue-300 transition-all duration-150 ease-out active:scale-[0.97]">
       <div class="min-w-0">
         <div class="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-[#1877F2] flex items-center justify-center mb-1.5">
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Pending Tasks</p>
-        <p class="text-xl font-bold text-[#1877F2] leading-tight">{{ pending_tasks_count }}</p>
+        <p class="text-xl font-bold text-[#1877F2] leading-tight tabular-nums">{{ pending_tasks_count }}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
 
     {# Tile 2: Leave Balance #}
     <a href="{% url 'leave:staff_dashboard' %}"
-       class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs hover:border-emerald-300 transition-all active:scale-[0.98]">
+       class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-emerald-300 transition-all duration-150 ease-out active:scale-[0.97]">
       <div class="min-w-0">
         <div class="w-9 h-9 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#10B981] flex items-center justify-center mb-1.5">
           <i data-lucide="calendar" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Leave Balance</p>
-        <p class="text-xl font-bold text-[#10B981] leading-tight">{{ total_leave_left }}d</p>
+        <p class="text-xl font-bold text-[#10B981] leading-tight tabular-nums">{{ total_leave_left }}d</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
 
     {# Tile 3: This Month #}
     <a href="{% url 'staff:attendance' %}"
-       class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs hover:border-orange-300 transition-all active:scale-[0.98]">
+       class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-orange-300 transition-all duration-150 ease-out active:scale-[0.97]">
       <div class="min-w-0">
         <div class="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-[#F97316] flex items-center justify-center mb-1.5">
           <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">This Month</p>
-        <p class="text-xl font-bold text-[#F97316] leading-tight">{{ month_days_count }}d</p>
+        <p class="text-xl font-bold text-[#F97316] leading-tight tabular-nums">{{ month_days_count }}d</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
 
     {# Tile 4: Expenses #}
     <a href="{% url 'expense:staff_expense_list' %}"
-       class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs hover:border-purple-300 transition-all active:scale-[0.98]">
+       class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-purple-300 transition-all duration-150 ease-out active:scale-[0.97]">
       <div class="min-w-0">
         <div class="w-9 h-9 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-[#9333EA] flex items-center justify-center mb-1.5">
           <i data-lucide="wallet" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Expenses</p>
-        <p class="text-xl font-bold text-[#9333EA] leading-tight">৳{{ total_expenses }}</p>
+        <p class="text-xl font-bold text-[#9333EA] leading-tight tabular-nums">৳{{ total_expenses }}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -147,11 +147,11 @@ Props:
 
   {# ── 4. Quick Actions (Image 2) ────────────────────────────────────── #}
   <div>
-    <h3 class="text-xs font-bold text-slate-900 dark:text-white mb-2.5">Quick Actions</h3>
-    <div class="grid grid-cols-4 gap-2">
+    <h3 class="text-sm font-semibold text-slate-900 dark:text-white mb-2.5">Quick Actions</h3>
+    <div class="grid grid-cols-4 gap-3">
       {# Action 1: Field Visit #}
       <a href="{% url 'staff:field_visit' %}"
-         class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-xs hover:border-blue-300 transition-all active:scale-95">
+         class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-blue-300 transition-all duration-150 ease-out active:scale-[0.97]">
         <div class="w-10 h-10 rounded-xl bg-blue-50 dark:bg-blue-950/40 text-[#1877F2] flex items-center justify-center mb-1.5">
           <i data-lucide="building-2" class="w-5 h-5"></i>
         </div>
@@ -160,7 +160,7 @@ Props:
 
       {# Action 2: Apply Leave #}
       <a href="{% url 'leave:staff_request_create' %}"
-         class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-xs hover:border-emerald-300 transition-all active:scale-95">
+         class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-emerald-300 transition-all duration-150 ease-out active:scale-[0.97]">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-[#10B981] flex items-center justify-center mb-1.5">
           <i data-lucide="calendar-plus" class="w-5 h-5"></i>
         </div>
@@ -169,7 +169,7 @@ Props:
 
       {# Action 3: Claim Expense #}
       <a href="{% url 'expense:staff_expense_create' %}"
-         class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-xs hover:border-orange-300 transition-all active:scale-95">
+         class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-orange-300 transition-all duration-150 ease-out active:scale-[0.97]">
         <div class="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-950/40 text-[#F97316] flex items-center justify-center mb-1.5">
           <i data-lucide="receipt" class="w-5 h-5"></i>
         </div>
@@ -178,7 +178,7 @@ Props:
 
       {# Action 4: My Attendance #}
       <a href="{% url 'staff:attendance' %}"
-         class="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-xs hover:border-emerald-500 transition-all active:scale-95">
+         class="ft-ripple bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl py-3 px-1.5 flex flex-col items-center justify-center text-center shadow-[0_1px_4px_rgba(15,23,42,0.05)] hover:border-emerald-500 transition-all duration-150 ease-out active:scale-[0.97]">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 flex items-center justify-center mb-1.5">
           <i data-lucide="calendar-check" class="w-5 h-5"></i>
         </div>
@@ -190,11 +190,11 @@ Props:
   {# ── 5. Today's Tasks ──────────────────────────────────────────────── #}
   <div>
     <div class="flex items-center justify-between mb-2.5">
-      <h3 class="text-xs font-bold text-slate-900 dark:text-white">Today's Tasks</h3>
+      <h3 class="text-sm font-semibold text-slate-900 dark:text-white">Today's Tasks</h3>
       <a href="{% url 'staff:my_tasks' %}" class="text-xs font-semibold text-[#1877F2] hover:underline">View all</a>
     </div>
 
-    <div class="space-y-2.5">
+    <div class="space-y-3">
       {% for task in pending_tasks %}
         <a href="{% url 'staff:my_tasks' %}"
            class="block bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-2xl p-3 relative overflow-hidden shadow-xs hover:border-slate-300 transition-all active:scale-[0.99]">

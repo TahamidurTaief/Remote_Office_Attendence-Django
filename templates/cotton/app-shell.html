@@ -378,13 +378,25 @@
 
     {# ── Dedicated Native Mobile Header (< md) with Top-Left Back Button on All Subpages ── #}
     <div id="ft-mobile-app-header"
-         class="md:hidden sticky top-0 z-40 bg-white dark:bg-slate-900 border-b border-slate-100 dark:border-slate-800 px-4 py-3 flex items-center justify-between gap-3 shadow-2xs select-none"
+         class="md:hidden sticky top-0 z-40 bg-white dark:bg-slate-900 border-b px-4 py-3 flex items-center justify-between gap-3 transition-shadow duration-150 ease-out select-none"
+         :class="scrolled ? 'shadow-sm border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800'"
          x-data="{
+           scrolled: false,
            isSubpage: (function() {
              const p = window.location.pathname;
              const roots = ['/', '/dashboard/', '/dashboard', '/staff/home/', '/staff/home', '/login/', '/accounts/login/'];
              return !roots.includes(p);
            })(),
+           init() {
+             const checkScroll = () => {
+               const mainEl = document.querySelector('#ft-main-content main');
+               this.scrolled = (window.scrollY > 4) || (mainEl ? mainEl.scrollTop > 4 : false);
+             };
+             window.addEventListener('scroll', checkScroll, { passive: true });
+             const mainEl = document.querySelector('#ft-main-content main');
+             if (mainEl) mainEl.addEventListener('scroll', checkScroll, { passive: true });
+             checkScroll();
+           },
            goBack() {
              if (window.history.length > 1) {
                window.history.back();
@@ -427,12 +439,14 @@
         <button type="button"
                 data-notification-permission-trigger
                 @click="$dispatch('open-drawer-notifications')"
-                class="p-1 -mr-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-95 transition-all relative"
+                class="p-2 -mr-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-95 transition-all relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full"
                 title="Notifications"
                 aria-label="Notifications">
           <i data-lucide="bell" class="w-6 h-6 stroke-[1.8]"></i>
-          {% if unread_notifications and unread_notifications > 0 %}
-            <span class="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-red-500"></span>
+          {% if unread_notifications and unread_notifications|add:0 > 0 %}
+            <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
+              {{ unread_notifications }}
+            </span>
           {% endif %}
         </button>
       </div>
@@ -444,7 +458,38 @@
     </div>
 
     {# ── Page content ────────────────────────────────────────────────── #}
-    <main class="flex-1 flex flex-col {% if shell_type == 'staff' %}p-2.5 sm:p-4 pb-24 md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4{% endif %} overflow-y-auto relative z-10">
+    <main class="flex-1 flex flex-col {% if shell_type == 'staff' %}px-4 py-3 sm:p-4 pb-24 md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4{% endif %} overflow-y-auto relative z-10">
+      {% if shell_type == 'staff' %}
+      <div id="ft-nav-skeleton"
+           class="hidden fixed inset-0 z-30 bg-[var(--bg)] dark:bg-slate-950 px-4 pt-16 pb-24 max-w-md mx-auto space-y-3"
+           aria-hidden="true">
+        <c-skeleton type="card"></c-skeleton>
+        <div class="grid grid-cols-2 gap-3">
+          <c-skeleton type="kpi"></c-skeleton>
+          <c-skeleton type="kpi"></c-skeleton>
+        </div>
+        <c-skeleton type="card"></c-skeleton>
+      </div>
+      <script>
+        (function() {
+          function hideNavSkeleton() {
+            var skel = document.getElementById('ft-nav-skeleton');
+            if (skel) skel.classList.add('hidden');
+          }
+          window.addEventListener('pageshow', hideNavSkeleton);
+          document.addEventListener('DOMContentLoaded', hideNavSkeleton);
+          document.addEventListener('click', function(e) {
+            var link = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+            if (!link || e.defaultPrevented || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+            var href = link.getAttribute('href') || '';
+            if (!href || href.startsWith('#') || href.startsWith('javascript:') || link.hasAttribute('download') || link.target === '_blank') return;
+            if (link.origin && link.origin !== window.location.origin) return;
+            var skel = document.getElementById('ft-nav-skeleton');
+            if (skel) skel.classList.remove('hidden');
+          });
+        })();
+      </script>
+      {% endif %}
       {% if topbar_actions %}
       <div class="flex items-center justify-between gap-3 mb-4 pb-2 border-b" style="border-color:var(--border)">
         <h2 class="text-[16px] font-bold" style="color:var(--text)">{{ page_title }}</h2>
