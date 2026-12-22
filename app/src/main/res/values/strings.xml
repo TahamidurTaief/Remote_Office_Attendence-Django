@@ -39,4 +39,12 @@
     }]
     
   </string>  
+  <string name="shortcut_checkin_short">Check-in</string>
+  <string name="shortcut_checkin_long">GPS Check-in / Check-out</string>
+  <string name="shortcut_home_short">Home</string>
+  <string name="shortcut_home_long">Staff Home</string>
+  <string name="shortcut_leave_short">Leave</string>
+  <string name="shortcut_leave_long">Leave Requests</string>
+  <string name="shortcut_attendance_short">Attendance</string>
+  <string name="shortcut_attendance_long">Attendance History</string>
 </resources>

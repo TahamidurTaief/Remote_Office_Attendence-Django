@@ -21,9 +21,38 @@
     "path": "android.keystore",
     "alias": "android"
   },
-  "appVersionName": "1.1.0",
-  "appVersionCode": 2,
-  "shortcuts": [],
+  "appVersionName": "1.2.0",
+  "appVersionCode": 3,
+  "shortcuts": [
+    {
+      "name": "Check-in",
+      "shortName": "Check-in",
+      "url": "/staff/check-in/",
+      "icon": "ic_shortcut_checkin",
+      "chosenIconUrl": "https://trackme.signtechlimited.com/static/icons/icon-96.png"
+    },
+    {
+      "name": "Home",
+      "shortName": "Home",
+      "url": "/staff/home/",
+      "icon": "ic_shortcut_home",
+      "chosenIconUrl": "https://trackme.signtechlimited.com/static/icons/icon-96.png"
+    },
+    {
+      "name": "Leave",
+      "shortName": "Leave",
+      "url": "/leave/staff/",
+      "icon": "ic_shortcut_leave",
+      "chosenIconUrl": "https://trackme.signtechlimited.com/static/icons/icon-96.png"
+    },
+    {
+      "name": "Attendance history",
+      "shortName": "Attendance",
+      "url": "/staff/attendance/",
+      "icon": "ic_shortcut_attendance",
+      "chosenIconUrl": "https://trackme.signtechlimited.com/static/icons/icon-96.png"
+    }
+  ],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://trackme.signtechlimited.com/manifest.json",
   "fallbackType": "customtabs",
@@ -48,5 +77,5 @@
   "fileHandlers": [],
   "launchHandlerClientMode": "",
   "displayOverride": [],
-  "appVersion": "1.1.0"
+  "appVersion": "1.2.0"
 }

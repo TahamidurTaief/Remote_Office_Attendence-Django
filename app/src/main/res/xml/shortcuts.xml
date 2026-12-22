@@ -1,1 +1,51 @@
-<shortcuts xmlns:android='http://schemas.android.com/apk/res/android' />
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut
+      android:shortcutId="shortcut_checkin"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_checkin"
+      android:shortcutShortLabel="@string/shortcut_checkin_short"
+      android:shortcutLongLabel="@string/shortcut_checkin_long">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:targetPackage="bd.com.athome.attendence.twa"
+        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:data="https://trackme.signtechlimited.com/staff/check-in/" />
+  </shortcut>
+  <shortcut
+      android:shortcutId="shortcut_home"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_home"
+      android:shortcutShortLabel="@string/shortcut_home_short"
+      android:shortcutLongLabel="@string/shortcut_home_long">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:targetPackage="bd.com.athome.attendence.twa"
+        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:data="https://trackme.signtechlimited.com/staff/home/" />
+  </shortcut>
+  <shortcut
+      android:shortcutId="shortcut_leave"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_leave"
+      android:shortcutShortLabel="@string/shortcut_leave_short"
+      android:shortcutLongLabel="@string/shortcut_leave_long">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:targetPackage="bd.com.athome.attendence.twa"
+        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:data="https://trackme.signtechlimited.com/leave/staff/" />
+  </shortcut>
+  <shortcut
+      android:shortcutId="shortcut_attendance"
+      android:enabled="true"
+      android:icon="@drawable/ic_shortcut_attendance"
+      android:shortcutShortLabel="@string/shortcut_attendance_short"
+      android:shortcutLongLabel="@string/shortcut_attendance_long">
+    <intent
+        android:action="android.intent.action.VIEW"
+        android:targetPackage="bd.com.athome.attendence.twa"
+        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:data="https://trackme.signtechlimited.com/staff/attendance/" />
+  </shortcut>
+</shortcuts>
