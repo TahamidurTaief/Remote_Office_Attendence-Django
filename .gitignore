@@ -84,3 +84,8 @@ issues.md
 *.sqlite3-shm
 *.sqlite3-wal
 /db.sqlite3
+
+# Android / Gradle local config
+local.properties
+.gradle/
+app/build/

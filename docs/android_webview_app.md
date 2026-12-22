@@ -56,3 +56,40 @@ Secrets set na thakle CI automatically debug-signed release APK build korbe, jet
    - `versionName` update korun (e.g. `"2.0.0"` → `"2.1.0"`)
 3. `main` branch e push korle **Build Android APK** workflow notun APK build kore artifact e diye dibe.
 4. Phone e notun APK install korle **"Do you want to update this app?"** dekhabe — Update korlei kaj shesh.
+
+---
+
+## 5. Local build
+
+Local Linux machine e debug APK build korte:
+
+1. **JDK 17**: System e Java na thakle `openjdk-17-jdk` install korun, othoba user folder (`~/jdk17`) e Eclipse Temurin JDK 17 tar.gz extract korun:
+   ```bash
+   wget -O /tmp/jdk17.tar.gz "https://api.adoptium.net/v3/binary/latest/17/ga/linux/x64/jdk/hotspot/normal/eclipse"
+   mkdir -p ~/jdk17 && tar -xzf /tmp/jdk17.tar.gz -C ~/jdk17 --strip-components=1
+   export JAVA_HOME="$HOME/jdk17"
+   export PATH="$JAVA_HOME/bin:$PATH"
+   ```
+
+2. **Android SDK**: `~/Android/Sdk` e Android SDK (`platforms;android-35`, `build-tools;35.0.0`, `platform-tools`) thakte hobe. Repo root e `local.properties` create korun (eta `.gitignore` e ache, commit korben na):
+   ```properties
+   sdk.dir=/home/pixie/Android/Sdk
+   ```
+   Ar environment variable set korun:
+   ```bash
+   export ANDROID_HOME="$HOME/Android/Sdk"
+   ```
+
+3. **Build, Lint & Unit Tests**:
+   ```bash
+   ./gradlew assembleDebug --stacktrace
+   ./gradlew lint testDebugUnitTest
+   ```
+   Note: `app/build.gradle` e `platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')` add kora hoyeche jate `kotlin-stdlib` ar `kotlin-stdlib-jdk7`/`jdk8` er duplicate class error na hoy.
+
+4. **APK Output**:
+   - Build output: `app/build/outputs/apk/debug/app-debug.apk`
+   - Copy to Desktop:
+     ```bash
+     cp app/build/outputs/apk/debug/app-debug.apk ~/Desktop/signtech-track-debug.apk
+     ```
