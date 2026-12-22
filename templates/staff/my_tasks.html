@@ -154,7 +154,7 @@
     </div>
 
     <!-- MOBILE VIEW (< md): Native Android Task Cards -->
-    <div class="md:hidden space-y-3 pb-24">
+    <div class="md:hidden space-y-3 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)]">
         {% for task in assigned_tasks %}
         <div class="bg-white dark:bg-slate-900 rounded-2xl p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs cursor-pointer active:scale-[0.99] transition-all space-y-3"
              id="task-card-mobile-{{ task.pk }}"

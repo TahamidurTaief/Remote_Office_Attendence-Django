@@ -338,7 +338,9 @@
       @keydown.escape.window="$dispatch('close-modal'); $dispatch('close-drawer')">
 
   {# ── Global Google-Style Live Loading Progress Bar & Indicator ────────────── #}
-  <div id="ft-global-loader" class="fixed top-0 left-0 right-0 z-[99999] h-[5px] pointer-events-none opacity-0 transition-opacity duration-300">
+  <div id="ft-global-loader"
+       class="fixed top-0 left-0 right-0 z-[99999] h-[5px] pointer-events-none opacity-0 transition-opacity duration-300"
+       style="top: env(safe-area-inset-top, 0px)">
     <div id="ft-global-loader-bar" class="h-full w-0 bg-[#4285F4] transition-all duration-300 ease-out shadow-[0_0_12px_rgba(66,133,244,0.8)] relative overflow-hidden">
       <div id="ft-global-loader-shimmer" class="absolute inset-0 bg-white/40"></div>
     </div>
@@ -380,7 +382,7 @@
 
     {# ── Dedicated Native Mobile Header (< md) with Top-Left Back Button on All Subpages ── #}
     <div id="ft-mobile-app-header"
-         class="md:hidden sticky top-0 z-40 bg-white dark:bg-slate-900 border-b px-4 py-3 flex items-center justify-between gap-3 transition-shadow duration-150 ease-out select-none"
+         class="md:hidden sticky top-0 z-40 bg-white dark:bg-slate-900 border-b px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-3 flex items-center justify-between gap-3 transition-shadow duration-150 ease-out select-none"
          :class="scrolled ? 'shadow-sm border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800'"
          x-data="{
            scrolled: false,
@@ -413,6 +415,7 @@
                let navigated = false;
                const onLeave = () => { navigated = true; };
                window.addEventListener('pagehide', onLeave, { once: true });
+               if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
                window.history.back();
                setTimeout(() => {
                  window.removeEventListener('pagehide', onLeave);
@@ -421,6 +424,7 @@
                  }
                }, 300);
              } else {
+               if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
                window.location.replace(fallbackUrl);
              }
            }
@@ -478,20 +482,19 @@
     </div>
 
     {# ── Page content ────────────────────────────────────────────────── #}
-    <main class="flex-1 flex flex-col {% if shell_type == 'staff' %}px-4 py-3 sm:p-4 pb-24 md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4{% endif %} overflow-y-auto relative z-10">
+    <main class="flex-1 flex flex-col {% if shell_type == 'staff' %}px-4 py-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4{% endif %} overflow-y-auto relative z-10">
       {% if shell_type == 'staff' %}
       <div id="ft-nav-skeleton"
-           class="hidden fixed inset-0 z-30 bg-[var(--bg)] dark:bg-slate-950 px-4 pt-16 pb-24 max-w-md mx-auto space-y-3"
+           class="hidden fixed inset-0 z-30 bg-[var(--bg)] dark:bg-slate-950 px-4 pt-[calc(env(safe-area-inset-top,0px)+4.25rem)] pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] max-w-md mx-auto space-y-3"
            aria-hidden="true">
-        <c-skeleton type="card"></c-skeleton>
-        <div class="grid grid-cols-2 gap-3">
-          <c-skeleton type="kpi"></c-skeleton>
-          <c-skeleton type="kpi"></c-skeleton>
-        </div>
-        <c-skeleton type="card"></c-skeleton>
+        <c-skeleton type="staff-home"></c-skeleton>
       </div>
       <script>
         (function() {
+          window.showNavSkeleton = function() {
+            var skel = document.getElementById('ft-nav-skeleton');
+            if (skel) skel.classList.remove('hidden');
+          };
           function hideNavSkeleton() {
             var skel = document.getElementById('ft-nav-skeleton');
             if (skel) skel.classList.add('hidden');
@@ -504,8 +507,7 @@
             var href = link.getAttribute('href') || '';
             if (!href || href.startsWith('#') || href.startsWith('javascript:') || link.hasAttribute('download') || link.target === '_blank') return;
             if (link.origin && link.origin !== window.location.origin) return;
-            var skel = document.getElementById('ft-nav-skeleton');
-            if (skel) skel.classList.remove('hidden');
+            window.showNavSkeleton();
           });
         })();
       </script>

@@ -79,6 +79,7 @@ Props:
       const href = link.getAttribute('href');
       if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
       e.preventDefault();
+      if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
       window.location.replace(link.href);
     });
   })();

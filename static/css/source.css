@@ -1706,5 +1706,30 @@ html.dark {
             transition: none !important;
             transform: none !important;
         }
+        .ft-skeleton,
+        .animate-pulse {
+            animation: none !important;
+        }
+    }
+}
+
+@view-transition {
+    navigation: auto;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation-duration: 160ms;
+    animation-timing-function: ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    @view-transition {
+        navigation: none;
+    }
+
+    ::view-transition-old(root),
+    ::view-transition-new(root) {
+        animation: none !important;
     }
 }

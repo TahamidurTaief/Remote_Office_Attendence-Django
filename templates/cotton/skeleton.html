@@ -1,11 +1,80 @@
 {% comment %} c-skeleton component
    Props:
-   - type: card | table | kpi (default: line)
+   - type: card | table | kpi | staff-home | check-in | attendance | list (default: line)
    - rows: number of skeleton items/rows (default: 3)
    - extra_class: custom styling overrides
 {% endcomment %}
 
-{% if type == 'card' %}
+{% if type == 'staff-home' %}
+  <div class="space-y-3 animate-pulse {{ extra_class }}">
+    <div class="ft-card p-4 flex items-center gap-3">
+      <div class="ft-skeleton w-11 h-11 rounded-full shrink-0"></div>
+      <div class="flex-1 space-y-2">
+        <div class="ft-skeleton h-4 w-2/3"></div>
+        <div class="ft-skeleton h-3 w-1/2"></div>
+      </div>
+    </div>
+    <div class="ft-card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="ft-skeleton h-4 w-1/3"></div>
+        <div class="ft-skeleton h-5 w-16 rounded-full"></div>
+      </div>
+      <div class="ft-skeleton h-11 w-full rounded-btn"></div>
+    </div>
+    <div class="grid grid-cols-2 gap-3">
+      <div class="ft-kpi">
+        <div class="ft-skeleton w-9 h-9 rounded-btn shrink-0"></div>
+        <div class="flex-1 space-y-1.5">
+          <div class="ft-skeleton h-3 w-1/2"></div>
+          <div class="ft-skeleton h-6 w-3/4"></div>
+        </div>
+      </div>
+      <div class="ft-kpi">
+        <div class="ft-skeleton w-9 h-9 rounded-btn shrink-0"></div>
+        <div class="flex-1 space-y-1.5">
+          <div class="ft-skeleton h-3 w-1/2"></div>
+          <div class="ft-skeleton h-6 w-3/4"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+{% elif type == 'check-in' %}
+  <div class="space-y-3 animate-pulse {{ extra_class }}">
+    <div class="ft-card p-4 space-y-3">
+      <div class="ft-skeleton h-4 w-1/2 mx-auto"></div>
+      <div class="ft-skeleton h-40 w-full rounded-card"></div>
+      <div class="ft-skeleton h-12 w-full rounded-btn"></div>
+    </div>
+    <div class="ft-card p-4 space-y-2">
+      <div class="ft-skeleton h-3 w-1/3"></div>
+      <div class="ft-skeleton h-3 w-full"></div>
+    </div>
+  </div>
+{% elif type == 'attendance' or type == 'list' %}
+  <div class="space-y-3 animate-pulse {{ extra_class }}">
+    <div class="ft-skeleton h-9 w-52 mx-auto rounded-xl"></div>
+    <div class="ft-card p-4 space-y-3">
+      <div class="flex items-center justify-between">
+        <div class="ft-skeleton h-4 w-1/3"></div>
+        <div class="ft-skeleton h-4 w-16"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div class="ft-skeleton h-12 w-full rounded-btn"></div>
+        <div class="ft-skeleton h-12 w-full rounded-btn"></div>
+        <div class="ft-skeleton h-12 w-full rounded-btn"></div>
+      </div>
+    </div>
+    {% for i in "123" %}
+      <div class="ft-card p-3.5 flex items-center justify-between gap-3">
+        <div class="space-y-1.5 flex-1">
+          <div class="ft-skeleton h-4 w-1/3"></div>
+          <div class="ft-skeleton h-3 w-2/3"></div>
+        </div>
+        <div class="ft-skeleton h-6 w-16 rounded-full shrink-0"></div>
+      </div>
+    {% endfor %}
+  </div>
+{% elif type == 'card' %}
   <div class="ft-card p-4 flex flex-col gap-3 animate-pulse {{ extra_class }}">
     <div class="ft-skeleton h-4 w-1/3"></div>
     <div class="ft-skeleton h-3 w-full"></div>
