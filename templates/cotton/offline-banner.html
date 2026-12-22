@@ -1,0 +1,157 @@
+{% comment %} c-offline-banner component
+   Native-style top status banner for offline / sync state.
+   Reuses FieldTrackDB.getPendingSyncItems() and SyncEngine events.
+   Respects env(safe-area-inset-top) and prefers-reduced-motion.
+{% endcomment %}
+<style>
+  @media (prefers-reduced-motion: reduce) {
+    #ft-offline-banner,
+    #ft-offline-banner * {
+      transition: none !important;
+      animation: none !important;
+    }
+  }
+</style>
+
+<div id="ft-offline-banner"
+     class="hidden fixed top-0 left-0 right-0 z-[9998] px-4 text-xs font-semibold shadow-sm transition-opacity duration-150 bg-amber-500 text-slate-950"
+     style="padding-top: calc(env(safe-area-inset-top, 0px) + 0.375rem); padding-bottom: 0.375rem;"
+     role="status"
+     aria-live="polite">
+  <div class="max-w-lg md:max-w-7xl mx-auto flex items-center justify-between gap-2">
+    <div class="flex items-center gap-2 min-w-0">
+      <span id="ft-offline-banner-dot" class="w-2 h-2 rounded-full bg-slate-950/70 shrink-0"></span>
+      <span id="ft-offline-banner-text" class="truncate">Offline. Data pore sync hobe</span>
+    </div>
+    <button type="button"
+            id="ft-offline-banner-retry"
+            class="hidden px-2.5 py-0.5 rounded bg-slate-950/15 hover:bg-slate-950/25 text-current font-semibold shrink-0 cursor-pointer">
+      Retry
+    </button>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var banner = document.getElementById('ft-offline-banner');
+    var textEl = document.getElementById('ft-offline-banner-text');
+    var dotEl = document.getElementById('ft-offline-banner-dot');
+    var retryBtn = document.getElementById('ft-offline-banner-retry');
+    if (!banner || !textEl) return;
+
+    var hideTimer = null;
+    var wasVisible = false;
+
+    function clearHideTimer() {
+      if (hideTimer) {
+        clearTimeout(hideTimer);
+        hideTimer = null;
+      }
+    }
+
+    function setVariant(variant) {
+      banner.classList.remove(
+        'bg-amber-500', 'text-slate-950',
+        'bg-emerald-600', 'text-white',
+        'bg-red-600'
+      );
+      if (dotEl) {
+        dotEl.classList.remove('bg-slate-950/70', 'bg-white/80');
+      }
+      if (variant === 'synced') {
+        banner.classList.add('bg-emerald-600', 'text-white');
+        if (dotEl) dotEl.classList.add('bg-white/80');
+      } else if (variant === 'error') {
+        banner.classList.add('bg-red-600', 'text-white');
+        if (dotEl) dotEl.classList.add('bg-white/80');
+      } else {
+        banner.classList.add('bg-amber-500', 'text-slate-950');
+        if (dotEl) dotEl.classList.add('bg-slate-950/70');
+      }
+    }
+
+    function showBanner(message, variant, showRetry) {
+      clearHideTimer();
+      setVariant(variant);
+      textEl.textContent = message;
+      if (retryBtn) {
+        retryBtn.classList.toggle('hidden', !showRetry);
+      }
+      banner.classList.remove('hidden');
+      wasVisible = true;
+    }
+
+    function showSyncedThenHide() {
+      if (!wasVisible) return;
+      showBanner('Synced', 'synced', false);
+      hideTimer = setTimeout(function () {
+        banner.classList.add('hidden');
+        wasVisible = false;
+      }, 2000);
+    }
+
+    async function getPendingItemsSafe() {
+      if (!window.FieldTrackDB || typeof window.FieldTrackDB.getPendingSyncItems !== 'function') {
+        return [];
+      }
+      try {
+        var items = await window.FieldTrackDB.getPendingSyncItems();
+        return (items || []).filter(function (item) {
+          return item && item.status !== 'synced';
+        });
+      } catch (e) {
+        return [];
+      }
+    }
+
+    async function refreshOfflineState() {
+      var pending = await getPendingItemsSafe();
+      var count = pending.length;
+
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        var msg = count > 0
+          ? ('Offline. ' + count + ' ti pending')
+          : 'Offline. Data pore sync hobe';
+        showBanner(msg, 'offline', false);
+        return;
+      }
+
+      var hasSyncError = pending.some(function (item) {
+        return Boolean(item.last_error) || (item.retry_count || 0) > 0;
+      });
+      if (count > 0 && hasSyncError) {
+        showBanner('Sync failed, retry', 'error', true);
+        return;
+      }
+
+      if (count === 0 && wasVisible) {
+        showSyncedThenHide();
+      }
+    }
+
+    // Immediate first-paint check when page loads already offline
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      showBanner('Offline. Data pore sync hobe', 'offline', false);
+    }
+
+    if (retryBtn) {
+      retryBtn.addEventListener('click', function () {
+        if (window.SyncEngine && typeof window.SyncEngine.processQueue === 'function') {
+          retryBtn.disabled = true;
+          Promise.resolve(window.SyncEngine.processQueue()).finally(function () {
+            retryBtn.disabled = false;
+          });
+        }
+      });
+    }
+
+    window.addEventListener('offline', refreshOfflineState);
+    window.addEventListener('online', function () {
+      if (!window.SyncEngine) {
+        refreshOfflineState();
+      }
+    });
+    window.addEventListener('sync-queue-updated', refreshOfflineState);
+    document.addEventListener('DOMContentLoaded', refreshOfflineState);
+  })();
+</script>

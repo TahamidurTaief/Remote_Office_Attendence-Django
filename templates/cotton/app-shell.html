@@ -358,6 +358,8 @@
       x-data="{}"
       @keydown.escape.window="$dispatch('close-modal'); $dispatch('close-drawer')">
 
+  <c-offline-banner></c-offline-banner>
+
   {# ── Global Google-Style Live Loading Progress Bar & Indicator ────────────── #}
   <div id="ft-global-loader"
        class="fixed top-0 left-0 right-0 z-[99999] h-[5px] pointer-events-none opacity-0 transition-opacity duration-300"

@@ -84,3 +84,26 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         )
         self.assertIn(light_meta, shell_html)
         self.assertIn(dark_meta, shell_html)
+
+    def test_offline_banner_component_renders_once_in_app_shell(self):
+        User = get_user_model()
+        user = User.objects.create_user(
+            email='offline-staff@example.com',
+            password='TestPassword123!',
+            role='staff',
+        )
+        request = RequestFactory().get('/staff/home/')
+        request.user = user
+        shell_html = render_to_string(
+            'cotton/app-shell.html',
+            {'page_title': 'Staff Home', 'shell_type': 'staff'},
+            request=request,
+        )
+
+        self.assertEqual(shell_html.count('id="ft-offline-banner"'), 1)
+        self.assertIn('env(safe-area-inset-top', shell_html)
+        self.assertIn('prefers-reduced-motion', shell_html)
+        self.assertIn('Offline. Data pore sync hobe', shell_html)
+        self.assertIn('Sync failed, retry', shell_html)
+        self.assertIn('FieldTrackDB.getPendingSyncItems', shell_html)
+        self.assertIn('SyncEngine.processQueue', shell_html)
