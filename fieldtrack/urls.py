@@ -7,6 +7,7 @@ from django.http import JsonResponse, HttpResponse
 import json
 import logging
 import os
+import re
 import environ
 from apps.admin_panel import views as admin_panel_views
 
@@ -42,11 +43,27 @@ def manifest_view(request):
         manifest = _FALLBACK_MANIFEST
     return JsonResponse(manifest)
 
+def _resolve_sw_static_urls(content):
+    """Resolve unhashed /static/... paths in sw.js to WhiteNoise manifest URLs when available."""
+    from django.contrib.staticfiles.storage import staticfiles_storage
+
+    def _replace_static_url(match):
+        raw_url = match.group(0)
+        rel_path = raw_url[len("'/static/"):-1]
+        try:
+            resolved = staticfiles_storage.url(rel_path)
+            return f"'{resolved}'"
+        except Exception:
+            return raw_url
+
+    return re.sub(r"'/static/[^']+'", _replace_static_url, content)
+
+
 def sw_view(request):
     sw_path = os.path.join(settings.BASE_DIR, 'static', 'js', 'sw.js')
     try:
-        with open(sw_path, 'r') as f:
-            content = f.read()
+        with open(sw_path, 'r', encoding='utf-8') as f:
+            content = _resolve_sw_static_urls(f.read())
         response = HttpResponse(content, content_type='application/javascript')
     except FileNotFoundError:
         response = HttpResponse('// Service worker', content_type='application/javascript')
@@ -55,6 +72,12 @@ def sw_view(request):
     response['Cache-Control'] = 'no-store, no-cache, must-revalidate'
     response['Service-Worker-Allowed'] = '/'
     return response
+
+
+def offline_view(request):
+    """Render branded offline fallback page for Service Worker precaching."""
+    from django.shortcuts import render
+    return render(request, 'offline.html')
 
 def assetlinks_view(request):
     """
@@ -114,6 +137,7 @@ urlpatterns = [
     # PWA URLs served from root
     path('manifest.json', manifest_view, name='manifest'),
     path('sw.js', sw_view, name='sw'),
+    path('offline.html', offline_view, name='offline'),
     path('favicon.ico', favicon_view, name='favicon'),
 
     # Digital Asset Links — required for TWA full-screen verification

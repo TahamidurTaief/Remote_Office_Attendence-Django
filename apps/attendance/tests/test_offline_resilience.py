@@ -64,7 +64,7 @@ class OfflineResilienceAndSettingsTests(TestCase):
         with open(sw_path, encoding="utf-8") as fh:
             src = fh.read()
 
-        self.assertIn("fieldtrack-static-v8", src)
+        self.assertIn("fieldtrack-static-v9", src)
         self.assertIn("'/staff/home/'", src)
         self.assertIn("'/staff/check-in/'", src)
         self.assertIn("url.pathname.startsWith('/attendance/')", src)
@@ -376,7 +376,7 @@ function createCacheStorage() {
   assert.strictEqual(cacheStorage.stores.get('fieldtrack-staff-shell-v1').size, 2);
 
   // Also seed legacy static cache entries to verify both caches are cleaned
-  const staticCache = await cacheStorage.open('fieldtrack-static-v8');
+  const staticCache = await cacheStorage.open('fieldtrack-static-v9');
   await staticCache.put('https://example.com/staff/home/', { status: 200 });
   await staticCache.put('https://example.com/staff/check-in/', { status: 200 });
   await staticCache.put('https://example.com/static/css/dist/styles.css', { status: 200 });
@@ -389,9 +389,9 @@ function createCacheStorage() {
   });
   await msgWait;
   assert.strictEqual(cacheStorage.stores.has('fieldtrack-staff-shell-v1'), false);
-  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v8').has('https://example.com/staff/home/'), false);
-  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v8').has('https://example.com/staff/check-in/'), false);
-  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v8').has('https://example.com/static/css/dist/styles.css'), true);
+  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v9').has('https://example.com/staff/home/'), false);
+  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v9').has('https://example.com/staff/check-in/'), false);
+  assert.strictEqual(cacheStorage.stores.get('fieldtrack-static-v9').has('https://example.com/static/css/dist/styles.css'), true);
 
   // 6. Client clearStaffPageCache() deletes staff cache and posts CLEAR_STAFF_CACHE to SW
   await cacheStorage.open('fieldtrack-staff-shell-v1');

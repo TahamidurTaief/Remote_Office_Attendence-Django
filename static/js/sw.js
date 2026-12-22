@@ -4,11 +4,13 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v8';
+const CACHE_NAME = 'fieldtrack-static-v9';
 const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
+const OFFLINE_URL = '/offline.html';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
 
 const STATIC_ASSETS = [
+  OFFLINE_URL,
   '/static/css/dist/styles.css',
   '/static/js/csrf_provider.js',
   '/static/vendor/htmx.min.js',
@@ -42,15 +44,19 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   const keepCaches = new Set([CACHE_NAME, STAFF_SHELL_CACHE]);
   event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys
-          .filter((key) => !keepCaches.has(key))
-          .map((key) => caches.delete(key))
-      );
-    })
+    Promise.all([
+      caches.keys().then((keys) => {
+        return Promise.all(
+          keys
+            .filter((key) => !keepCaches.has(key))
+            .map((key) => caches.delete(key))
+        );
+      }),
+      self.registration.navigationPreload
+        ? self.registration.navigationPreload.enable().catch(() => {})
+        : Promise.resolve()
+    ]).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('message', (event) => {
@@ -93,7 +99,8 @@ self.addEventListener('fetch', (event) => {
   // 1a. Network-first page cache with offline fallback for staff shell pages
   if (OFFLINE_SHELL_PAGES.includes(url.pathname)) {
     event.respondWith(
-      fetch(event.request)
+      Promise.resolve(event.preloadResponse)
+        .then((preloadResponse) => preloadResponse || fetch(event.request))
         .then(async (networkResponse) => {
           const authHeader = networkResponse && networkResponse.headers && typeof networkResponse.headers.get === 'function'
             ? networkResponse.headers.get('X-FT-Authenticated')
@@ -135,10 +142,15 @@ self.addEventListener('fetch', (event) => {
                 return cachedResponse;
               }
               return staffCache.match(url.pathname).then((pathFallback) => {
-                return pathFallback || new Response('Offline - cached page unavailable.', {
-                  status: 503,
-                  statusText: 'Service Unavailable',
-                  headers: { 'Content-Type': 'text/plain' }
+                if (pathFallback) {
+                  return pathFallback;
+                }
+                return caches.match(OFFLINE_URL).then((offlinePage) => {
+                  return offlinePage || new Response('Offline - cached page unavailable.', {
+                    status: 503,
+                    statusText: 'Service Unavailable',
+                    headers: { 'Content-Type': 'text/plain' }
+                  });
                 });
               });
             });
@@ -165,7 +177,37 @@ self.addEventListener('fetch', (event) => {
     url.pathname.startsWith('/media/') ||     // Employee docs, NID, salary PDFs — never cache
     url.pathname.startsWith('/backups/')
   ) {
+    // For navigation requests offline, show branded offline.html instead of Chrome dino
+    if (event.request.mode === 'navigate') {
+      event.respondWith(
+        Promise.resolve(event.preloadResponse)
+          .then((preloadResponse) => preloadResponse || fetch(event.request))
+          .catch(() => caches.match(OFFLINE_URL).then((offlinePage) => {
+            return offlinePage || new Response('Offline', {
+              status: 503,
+              statusText: 'Service Unavailable',
+              headers: { 'Content-Type': 'text/plain' }
+            });
+          }))
+      );
+    }
     // Network-only for all business logic & sensitive data
+    return;
+  }
+
+  // 1c. Navigation fallback for remaining same-origin routes (e.g. /, /dashboard/, /login/)
+  if (event.request.mode === 'navigate' && url.pathname !== OFFLINE_URL) {
+    event.respondWith(
+      Promise.resolve(event.preloadResponse)
+        .then((preloadResponse) => preloadResponse || fetch(event.request))
+        .catch(() => caches.match(OFFLINE_URL).then((offlinePage) => {
+          return offlinePage || new Response('Offline', {
+            status: 503,
+            statusText: 'Service Unavailable',
+            headers: { 'Content-Type': 'text/plain' }
+          });
+        }))
+    );
     return;
   }
 
