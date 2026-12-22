@@ -79,6 +79,39 @@ def send_web_push(subscription: WebPushSubscription, payload_data, ttl: int = 86
         return False
 
 
+DEFAULT_PUSH_URL = '/staff/home/'
+DEFAULT_PUSH_ICON = '/static/icons/icon-192.png'
+DEFAULT_PUSH_BADGE = '/static/icons/icon-monochrome.png'
+
+
+def sanitize_push_url(url: str, fallback: str = DEFAULT_PUSH_URL) -> str:
+    """Return a safe same-origin relative path, or fallback for missing/external URLs."""
+    if not isinstance(url, str):
+        return fallback
+    cleaned = url.strip()
+    if not cleaned or not cleaned.startswith('/') or cleaned.startswith('//') or '\\' in cleaned:
+        return fallback
+    parsed = urlparse(cleaned)
+    if parsed.scheme or parsed.netloc:
+        return fallback
+    return cleaned
+
+
+def build_push_payload(title: str, body: str = '', url: str = DEFAULT_PUSH_URL, tag: str = None, **extra) -> dict:
+    """Build a standardized Web Push payload with sanitized same-origin URL and brand icons."""
+    safe_url = sanitize_push_url(url)
+    payload = {
+        'title': title or 'FieldTrack Alert',
+        'body': body or '',
+        'url': safe_url,
+        'tag': tag or 'ft-notif-push',
+        'icon': DEFAULT_PUSH_ICON,
+        'badge': DEFAULT_PUSH_BADGE,
+    }
+    payload.update(extra)
+    return payload
+
+
 def deliver_notification_web_push(notification) -> int:
     if not notification or not notification.recipient_id:
         return 0
@@ -104,19 +137,20 @@ def deliver_notification_web_push(notification) -> int:
         try:
             redirect_url = reverse('staff:my_tasks')
         except Exception:
-            redirect_url = '/notifications/'
+            redirect_url = DEFAULT_PUSH_URL
 
-    payload = {
-        'id': notification.id,
-        'type': notification.notif_type,
-        'title': notification.title,
-        'message': notification.message or notification.title,
-        'body': notification.message or notification.title,
-        'redirect_url': redirect_url,
-        'url': redirect_url,
-        'tag': f'ft-notif-{notification.id}',
-        'icon': '/static/icons/icon.png',
-    }
+    safe_url = sanitize_push_url(redirect_url)
+    body_text = notification.message or notification.title
+    payload = build_push_payload(
+        title=notification.title,
+        body=body_text,
+        url=safe_url,
+        tag=f'ft-notif-{notification.id}',
+        id=notification.id,
+        type=notification.notif_type,
+        message=body_text,
+        redirect_url=safe_url,
+    )
 
     success_count = 0
     for sub in subscriptions:

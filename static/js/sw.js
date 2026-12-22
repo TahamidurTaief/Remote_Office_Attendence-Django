@@ -4,7 +4,7 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v9';
+const CACHE_NAME = 'fieldtrack-static-v10';
 const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
 const OFFLINE_URL = '/offline.html';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
@@ -26,6 +26,7 @@ const STATIC_ASSETS = [
   '/static/icons/icon-72.png',
   '/static/icons/icon-192.png',
   '/static/icons/icon-512.png',
+  '/static/icons/icon-monochrome.png',
   '/static/main_logo.jpg',
   '/manifest.json'
 ];
@@ -278,10 +279,18 @@ self.addEventListener('push', (event) => {
   let data = {};
   if (event.data) {
     try {
-      data = event.data.json();
+      const parsed = event.data.json();
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+        data = parsed;
+      } else if (typeof parsed === 'string' && parsed.trim()) {
+        data = { body: parsed.trim() };
+      }
     } catch (e) {
       try {
-        data = { title: event.data.text() };
+        const text = event.data.text();
+        if (typeof text === 'string' && text.trim()) {
+          data = { body: text.trim() };
+        }
       } catch (err) {
         data = {};
       }
@@ -289,13 +298,14 @@ self.addEventListener('push', (event) => {
   }
 
   const title = data.title || 'FieldTrack Alert';
-  const targetUrl = isSafeSameOriginPath(data.url || data.redirect_url) ? (data.url || data.redirect_url) : '/notifications/';
+  const rawUrl = data.url || data.redirect_url;
+  const targetUrl = isSafeSameOriginPath(rawUrl) ? rawUrl.trim() : '/staff/home/';
   const notifId = data.id || data.notification_id || 'push';
 
   const options = {
     body: data.body || data.message || '',
-    icon: data.icon || '/static/icons/icon.png',
-    badge: '/static/icons/icon.png',
+    icon: '/static/icons/icon-192.png',
+    badge: '/static/icons/icon-monochrome.png',
     tag: data.tag || `ft-notif-${notifId}`,
     data: {
       id: notifId,
@@ -313,7 +323,7 @@ self.addEventListener('notificationclick', (event) => {
   event.notification.close();
 
   const rawUrl = event.notification.data && event.notification.data.url;
-  const targetPath = isSafeSameOriginPath(rawUrl) ? rawUrl : '/notifications/';
+  const targetPath = isSafeSameOriginPath(rawUrl) ? rawUrl.trim() : '/staff/home/';
   const targetUrl = new URL(targetPath, self.location.origin).href;
 
   event.waitUntil(
