@@ -2,16 +2,28 @@ from django.core.management.base import BaseCommand
 from django.db.models import Q
 
 from apps.accounts.rbac_models import UserRoleAssignment
-from apps.employees.models import EmployeeProfile
+from apps.employees.models import Employee, EmployeeProfile
+from apps.employees.reconciliation import ensure_legacy_profile_for_employee
 
 
 class Command(BaseCommand):
     help = (
-        "Set is_project_manager=True for EmployeeProfiles whose user holds the "
+        "Ensure legacy EmployeeProfiles exist for Employees without one, and set "
+        "is_project_manager=True for EmployeeProfiles whose user holds the "
         "project_manager role or who are already assigned to any Project.project_managers."
     )
 
     def handle(self, *args, **options):
+        employees_without_profile = (
+            Employee.objects.filter(legacy_profile__isnull=True, is_trashed=False)
+            .select_related('user', 'branch', 'department', 'designation')
+        )
+        ensured_count = 0
+        for emp in employees_without_profile:
+            _, created = ensure_legacy_profile_for_employee(emp)
+            if created:
+                ensured_count += 1
+
         pm_user_ids = list(
             UserRoleAssignment.objects.filter(role__code='project_manager')
             .values_list('user_id', flat=True)
@@ -33,5 +45,8 @@ class Command(BaseCommand):
         )
 
         self.stdout.write(
-            self.style.SUCCESS(f"Updated {updated} EmployeeProfile(s) with is_project_manager=True.")
+            self.style.SUCCESS(
+                f"Ensured {ensured_count} legacy EmployeeProfile(s) and updated "
+                f"{updated} EmployeeProfile(s) with is_project_manager=True."
+            )
         )

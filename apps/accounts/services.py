@@ -199,7 +199,8 @@ class RoleAssignmentService:
         actor=None,
         request=None,
         preserve_protected: bool = True,
-        trusted_internal: bool = False
+        trusted_internal: bool = False,
+        preserve_pm_flag: bool = False,
     ) -> Tuple[List[Role], List[Role]]:
         """
         Diff-based atomic role assignment.
@@ -334,6 +335,20 @@ class RoleAssignmentService:
         if user.role != compat_persona:
             user.role = compat_persona
             user.save(update_fields=['role'])
+
+        # 7b. Sync legacy EmployeeProfile.is_project_manager when project_manager role is added/removed
+        pm_added = any(r.code == 'project_manager' for r in added_roles)
+        pm_removed = any(r.code == 'project_manager' for r in removed_roles)
+        if pm_added or (pm_removed and not preserve_pm_flag):
+            from apps.employees.models import Employee
+            from apps.employees.reconciliation import ensure_legacy_profile_for_employee
+
+            employee = Employee.objects.filter(user=user).first()
+            if employee:
+                ensure_legacy_profile_for_employee(
+                    employee,
+                    is_project_manager=True if pm_added else False,
+                )
 
         # 8. Invalidate permission caches
         cls.invalidate_user_permissions(user)

@@ -413,7 +413,8 @@ class EmployeeCreateForm(forms.ModelForm):
             user=user,
             target_roles=roles,
             actor=self.actor,
-            preserve_protected=True
+            preserve_protected=True,
+            preserve_pm_flag=bool(self.cleaned_data.get('is_project_manager')),
         )
 
         # Atomic custom permissions override sync
@@ -635,12 +636,13 @@ class EmployeeEditForm(forms.ModelForm):
 
         # Perform atomic role assignment diff sync
         if roles is not None:
-            profile.is_project_manager = _has_project_manager_role(roles)
+            profile.is_project_manager = bool(self.cleaned_data.get('is_project_manager')) or _has_project_manager_role(roles)
             RoleAssignmentService.sync_user_roles(
                 user=user,
                 target_roles=roles,
                 actor=self.actor,
-                preserve_protected=True
+                preserve_protected=True,
+                preserve_pm_flag=bool(self.cleaned_data.get('is_project_manager')),
             )
 
         # Atomic custom permissions override sync
@@ -2022,7 +2024,8 @@ class WizardStep4Form(forms.Form):
             user=user,
             target_roles=roles,
             actor=self.actor,
-            preserve_protected=True
+            preserve_protected=True,
+            preserve_pm_flag=bool(cleaned_data.get('is_project_manager')),
         )
 
         # Atomic custom permissions override sync

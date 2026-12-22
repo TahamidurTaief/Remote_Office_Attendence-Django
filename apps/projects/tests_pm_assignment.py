@@ -7,6 +7,7 @@ from django.urls import reverse
 
 from apps.accounts.models import CustomUser
 from apps.accounts.rbac_models import Role, UserRoleAssignment
+from apps.accounts.services import RoleAssignmentService
 from apps.branches.models import Branch
 from apps.employees.forms import EmployeeMasterForm, WizardStep4Form
 from apps.employees.models import Employee, EmployeeProfile
@@ -71,7 +72,7 @@ class ProjectManagerAssignmentEndToEndTests(TestCase):
             phone="+8801711000001",
             branch=self.branch_a,
             joined_date=date(2026, 1, 1),
-            status="draft",
+            status="active",
         )
         form = WizardStep4Form(
             data={
@@ -351,3 +352,95 @@ class ProjectManagerAssignmentEndToEndTests(TestCase):
         # But for a brand new project, unflagged profile is excluded
         new_p_form = ProjectForm(user=self.admin)
         self.assertNotIn(profile, new_p_form.fields["project_managers"].queryset)
+
+    def test_role_assigned_later_updates_pm_flag_and_project_dropdown(self):
+        user, emp, profile = self._make_employee_with_user("501", is_pm=False)
+        RoleAssignmentService.sync_user_roles(
+            user=user,
+            target_roles=[self.staff_role],
+            actor=self.admin,
+        )
+        self.assertNotIn(profile, ProjectForm(user=self.admin).fields["project_managers"].queryset)
+
+        # Assign project_manager role later -> profile appears in ProjectForm dropdown
+        RoleAssignmentService.sync_user_roles(
+            user=user,
+            target_roles=[self.staff_role, self.pm_role],
+            actor=self.admin,
+        )
+        profile.refresh_from_db()
+        self.assertTrue(profile.is_project_manager)
+        self.assertIn(profile, ProjectForm(user=self.admin).fields["project_managers"].queryset)
+
+        # Revoke project_manager role -> profile is no longer flagged and leaves dropdown
+        RoleAssignmentService.sync_user_roles(
+            user=user,
+            target_roles=[self.staff_role],
+            actor=self.admin,
+        )
+        profile.refresh_from_db()
+        self.assertFalse(profile.is_project_manager)
+        self.assertNotIn(profile, ProjectForm(user=self.admin).fields["project_managers"].queryset)
+
+        # Removing project_manager role via WizardStep4Form with checkbox ON keeps is_project_manager=True
+        RoleAssignmentService.sync_user_roles(
+            user=user,
+            target_roles=[self.pm_role],
+            actor=self.admin,
+        )
+        form_keep_checkbox = WizardStep4Form(
+            data={
+                "login_method": "email",
+                "login_email": user.email,
+                "roles": [str(self.staff_role.pk)],
+                "data_scope": "branch",
+                "is_project_manager": True,
+            },
+            employee=emp,
+            actor=self.admin,
+        )
+        self.assertTrue(form_keep_checkbox.is_valid(), form_keep_checkbox.errors)
+        form_keep_checkbox.save()
+        profile.refresh_from_db()
+        self.assertTrue(profile.is_project_manager)
+
+    def test_no_login_employee_in_project_managers_dropdown(self):
+        emp = Employee.objects.create(
+            employee_number="EMP-NOLOGIN-PM-1",
+            first_name="NoLogin",
+            last_name="Manager",
+            phone="+8801799000099",
+            branch=self.branch_a,
+            joined_date=date(2026, 1, 1),
+            status="active",
+        )
+        self.assertFalse(EmployeeProfile.objects.filter(master_employee=emp).exists())
+
+        # sync_project_manager_flag creates legacy EmployeeProfile for no-login employee
+        out = StringIO()
+        call_command("sync_project_manager_flag", stdout=out)
+        profile = EmployeeProfile.objects.filter(master_employee=emp).first()
+        self.assertIsNotNone(profile)
+        self.assertIsNone(profile.user)
+        self.assertTrue(profile.is_active)
+        self.assertFalse(profile.is_project_manager)
+
+        # Toggling is_project_manager=True on no-login employee includes them in ProjectForm dropdown
+        form = EmployeeMasterForm(
+            data={
+                "employee_number": emp.employee_number,
+                "first_name": emp.first_name,
+                "last_name": emp.last_name,
+                "phone": emp.phone,
+                "branch": self.branch_a.pk,
+                "joined_date": "2026-01-01",
+                "data_scope": "branch",
+                "is_project_manager": True,
+            },
+            instance=emp,
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        profile.refresh_from_db()
+        self.assertTrue(profile.is_project_manager)
+        self.assertIn(profile, ProjectForm(user=self.admin).fields["project_managers"].queryset)
