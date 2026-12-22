@@ -4,70 +4,42 @@ from django.conf import settings
 from django.views.generic import TemplateView
 from django.contrib.staticfiles.storage import staticfiles_storage
 from django.http import JsonResponse, HttpResponse
+import json
+import logging
 import os
 import environ
 from apps.admin_panel import views as admin_panel_views
 
 env = environ.Env()
+logger = logging.getLogger(__name__)
+
+_FALLBACK_MANIFEST = {
+    "id": "com.signtech.fieldtrack",
+    "name": "Signtech Track",
+    "short_name": "Signtech",
+    "description": "Smart Attendance & Field Workforce Management",
+    "lang": "en",
+    "dir": "ltr",
+    "start_url": "/staff/home/",
+    "scope": "/",
+    "display": "standalone",
+    "orientation": "portrait",
+    "background_color": "#0F172A",
+    "theme_color": "#1877F2",
+    "categories": ["business", "productivity"],
+    "icons": [],
+}
+
 
 def manifest_view(request):
-    manifest = {
-        "background_color": "#0f172a",
-        "dir": "ltr",
-        "display": "standalone",
-        "name": "Signtech Track",
-        "orientation": "any",
-        "scope": "/",
-        "short_name": "Signtech",
-        "start_url": "/staff/home/",
-        "theme_color": "#6366f1",
-        "description": "Smart Attendance & Field Workforce Management",
-        "id": "com.signtech.fieldtrack",
-        "icons": [
-            {
-                "src": "/static/icons/icon-72.png",
-                "sizes": "72x72",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-96.png",
-                "sizes": "96x96",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-128.png",
-                "sizes": "128x128",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-144.png",
-                "sizes": "144x144",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-152.png",
-                "sizes": "152x152",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-192.png",
-                "sizes": "192x192",
-                "type": "image/png",
-                "purpose": "any maskable"
-            },
-            {
-                "src": "/static/icons/icon-384.png",
-                "sizes": "384x384",
-                "type": "image/png"
-            },
-            {
-                "src": "/static/icons/icon-512.png",
-                "sizes": "512x512",
-                "type": "image/png",
-                "purpose": "any maskable"
-            }
-        ]
-    }
+    """Serve the Web App Manifest from the single-source static/manifest.json."""
+    manifest_path = os.path.join(settings.BASE_DIR, 'static', 'manifest.json')
+    try:
+        with open(manifest_path, 'r', encoding='utf-8') as f:
+            manifest = json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError) as exc:
+        logger.warning("Failed to load %s (%s); serving fallback manifest.", manifest_path, exc)
+        manifest = _FALLBACK_MANIFEST
     return JsonResponse(manifest)
 
 def sw_view(request):
@@ -92,14 +64,21 @@ def assetlinks_view(request):
         keytool -list -v -keystore android.keystore -alias android
     Copy the "SHA256:" value (with colons) into sha256_cert_fingerprints below.
     """
+    fingerprint = env('TWA_SHA256_FINGERPRINT', default='REPLACE_WITH_REAL_SHA256_FINGERPRINT').strip()
+    if not fingerprint or 'REPLACE_WITH' in fingerprint:
+        logger.warning(
+            "TWA_SHA256_FINGERPRINT is not configured (using placeholder '%s'). "
+            "Android TWA Digital Asset Links verification will fail until a real SHA-256 fingerprint is set.",
+            fingerprint or '<empty>',
+        )
+        fingerprint = fingerprint or 'REPLACE_WITH_REAL_SHA256_FINGERPRINT'
+
     data = [{
         "relation": ["delegate_permission/common.handle_all_urls"],
         "target": {
             "namespace": "android_app",
             "package_name": "bd.com.athome.attendence.twa",
-            "sha256_cert_fingerprints": [
-                env('TWA_SHA256_FINGERPRINT', default='REPLACE_WITH_REAL_SHA256_FINGERPRINT')
-            ]
+            "sha256_cert_fingerprints": [fingerprint],
         }
     }]
     return JsonResponse(data, safe=False)
