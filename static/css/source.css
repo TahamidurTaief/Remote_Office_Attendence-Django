@@ -1611,10 +1611,18 @@ html.dark {
     /* ── Native Android TWA Mobile UX Rules ───────────────────────────────── */
     * {
         -webkit-tap-highlight-color: transparent;
+        -webkit-touch-callout: none;
     }
 
+    html,
     body {
         overscroll-behavior-y: none;
+    }
+
+    html:has(body[data-shell-type="staff"]),
+    body[data-shell-type="staff"] {
+        -webkit-text-size-adjust: 100%;
+        text-size-adjust: 100%;
     }
 
     button,
@@ -1627,7 +1635,11 @@ html.dark {
     nav,
     nav *,
     button,
-    .ft-btn {
+    .ft-btn,
+    .ft-card,
+    .ft-calendar-card,
+    .ft-kanban-card,
+    .card {
         -webkit-user-select: none;
         user-select: none;
     }
@@ -1635,9 +1647,18 @@ html.dark {
     input,
     textarea,
     select,
-    [contenteditable="true"] {
+    [contenteditable="true"],
+    table,
+    th,
+    td {
         -webkit-user-select: text;
         user-select: text;
+    }
+
+    table button,
+    table .ft-btn {
+        -webkit-user-select: none;
+        user-select: none;
     }
 
     @media (max-width: 767px) {
