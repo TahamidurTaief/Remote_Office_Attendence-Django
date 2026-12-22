@@ -9,7 +9,7 @@
     <intent
         android:action="android.intent.action.VIEW"
         android:targetPackage="bd.com.athome.attendence.twa"
-        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:targetClass="bd.com.athome.attendence.twa.MainActivity"
         android:data="https://trackme.signtechlimited.com/staff/check-in/" />
   </shortcut>
   <shortcut
@@ -21,7 +21,7 @@
     <intent
         android:action="android.intent.action.VIEW"
         android:targetPackage="bd.com.athome.attendence.twa"
-        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:targetClass="bd.com.athome.attendence.twa.MainActivity"
         android:data="https://trackme.signtechlimited.com/staff/home/" />
   </shortcut>
   <shortcut
@@ -33,7 +33,7 @@
     <intent
         android:action="android.intent.action.VIEW"
         android:targetPackage="bd.com.athome.attendence.twa"
-        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:targetClass="bd.com.athome.attendence.twa.MainActivity"
         android:data="https://trackme.signtechlimited.com/leave/staff/" />
   </shortcut>
   <shortcut
@@ -45,7 +45,7 @@
     <intent
         android:action="android.intent.action.VIEW"
         android:targetPackage="bd.com.athome.attendence.twa"
-        android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+        android:targetClass="bd.com.athome.attendence.twa.MainActivity"
         android:data="https://trackme.signtechlimited.com/staff/attendance/" />
   </shortcut>
 </shortcuts>

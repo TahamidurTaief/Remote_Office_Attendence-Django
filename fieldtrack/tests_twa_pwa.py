@@ -127,3 +127,40 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         self.assertIn('Sync failed, retry', shell_html)
         self.assertIn('FieldTrackDB.getPendingSyncItems', shell_html)
         self.assertIn('SyncEngine.processQueue', shell_html)
+
+    def test_android_webview_ua_detect_and_bridge_js_present(self):
+        webview_env_path = os.path.join(settings.BASE_DIR, 'static', 'js', 'webview_env.js')
+        poller_path = os.path.join(settings.BASE_DIR, 'static', 'js', 'notification_poller.js')
+        with open(webview_env_path, 'r', encoding='utf-8') as f:
+            webview_env_js = f.read()
+        with open(poller_path, 'r', encoding='utf-8') as f:
+            poller_js = f.read()
+
+        self.assertIn('SigntechApp', webview_env_js)
+        self.assertIn('android_webview', webview_env_js)
+        self.assertIn('SigntechApp', poller_js)
+        self.assertIn('AndroidApp.showNotification', poller_js)
+
+    def test_native_webview_app_config_and_manifest_intact(self):
+        gradle_path = os.path.join(settings.BASE_DIR, 'app', 'build.gradle')
+        manifest_path = os.path.join(settings.BASE_DIR, 'app', 'src', 'main', 'AndroidManifest.xml')
+        offline_path = os.path.join(settings.BASE_DIR, 'app', 'src', 'main', 'assets', 'offline.html')
+
+        with open(gradle_path, 'r', encoding='utf-8') as f:
+            gradle_text = f.read()
+        with open(manifest_path, 'r', encoding='utf-8') as f:
+            android_manifest = f.read()
+
+        self.assertIn('applicationId "bd.com.athome.attendence.twa"', gradle_text)
+        self.assertIn('versionCode 5', gradle_text)
+        self.assertIn('versionName "2.0.0"', gradle_text)
+        self.assertNotIn('androidbrowserhelper', gradle_text)
+        self.assertIn('androidx.webkit:webkit', gradle_text)
+        self.assertIn('androidx.swiperefreshlayout:swiperefreshlayout', gradle_text)
+        self.assertIn('androidx.core:core-splashscreen', gradle_text)
+
+        self.assertIn('android:name=".MainActivity"', android_manifest)
+        self.assertIn('android:allowBackup="false"', android_manifest)
+        self.assertNotIn('LauncherActivity', android_manifest)
+        self.assertNotIn('DelegationService', android_manifest)
+        self.assertTrue(os.path.exists(offline_path))

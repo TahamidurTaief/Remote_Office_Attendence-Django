@@ -14,6 +14,7 @@
     var isAndroid = /Android/i.test(ua);
 
     var isAndroidWebView =
+      /SigntechApp/i.test(ua) ||
       ua.indexOf('; wv)') !== -1 ||
       (isAndroid && /Version\/\d+\.\d+\s+Chrome\//i.test(ua));
 

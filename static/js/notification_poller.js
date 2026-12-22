@@ -65,8 +65,16 @@
       }
     }
 
+    function isSigntechAndroidApp() {
+      return typeof navigator !== 'undefined' &&
+        /SigntechApp/i.test(navigator.userAgent || '');
+    }
+
     async function syncWebPushSubscription() {
       if (pushSyncInProgress) return;
+      if (isSigntechAndroidApp()) {
+        return;
+      }
       if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
         return;
       }
@@ -177,6 +185,7 @@
     }
 
     function requestDeviceNotificationPermission() {
+      if (isSigntechAndroidApp()) return;
       if (typeof window === 'undefined' || !('Notification' in window)) return;
 
       if (Notification.permission === 'granted') {
@@ -204,6 +213,21 @@
     }
 
     function showDeviceNotification(item) {
+      const safeRedirect = isSafeSameOriginPath(item.redirect_url) ? item.redirect_url : '/notifications/';
+      const title = item.title || 'FieldTrack Alert';
+
+      if (
+        isSigntechAndroidApp() &&
+        typeof window !== 'undefined' &&
+        window.AndroidApp &&
+        typeof window.AndroidApp.showNotification === 'function'
+      ) {
+        try {
+          window.AndroidApp.showNotification(title, item.message || item.title || '', safeRedirect);
+        } catch (e) {}
+        return;
+      }
+
       if (typeof window === 'undefined' || !('Notification' in window) || Notification.permission !== 'granted') {
         return;
       }
@@ -214,8 +238,6 @@
       navigator.serviceWorker.getRegistration().then((registration) => {
         if (!registration || typeof registration.showNotification !== 'function') return;
 
-        const safeRedirect = isSafeSameOriginPath(item.redirect_url) ? item.redirect_url : '/notifications/';
-        const title = item.title || 'FieldTrack Alert';
         const options = {
           body: item.message || item.title || '',
           icon: '/static/icons/icon.png',
