@@ -46,6 +46,24 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         self.assertTrue(any('TWA_SHA256_FINGERPRINT' in msg for msg in cm.output))
         payload = response.json()
         self.assertEqual(payload[0]['target']['package_name'], 'bd.com.athome.attendence.twa')
+        self.assertEqual(payload[0]['target']['sha256_cert_fingerprints'], [])
+
+    def test_assetlinks_parses_multiple_comma_separated_fingerprints(self):
+        with patch.dict(os.environ, {'TWA_SHA256_FINGERPRINT': ' aa:bb:cc , dd:ee:ff '}):
+            response = self.client.get('/.well-known/assetlinks.json')
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(
+            payload[0]['target']['sha256_cert_fingerprints'],
+            ['AA:BB:CC', 'DD:EE:FF'],
+        )
+
+    def test_assetlinks_filters_placeholders_and_empty_entries(self):
+        with patch.dict(os.environ, {'TWA_SHA256_FINGERPRINT': 'REPLACE_WITH_KEY, 11:22:33 , , 11:22:33'}):
+            response = self.client.get('/.well-known/assetlinks.json')
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload[0]['target']['sha256_cert_fingerprints'], ['11:22:33'])
 
     def test_twa_manifest_dark_colors_match_web_manifest_background(self):
         manifest_path = os.path.join(settings.BASE_DIR, 'static', 'manifest.json')
@@ -58,6 +76,8 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         self.assertEqual(web_manifest['background_color'], '#0F172A')
         self.assertEqual(twa_manifest['themeColorDark'], '#0F172A')
         self.assertEqual(twa_manifest['navigationColorDark'], '#0F172A')
+        self.assertEqual(twa_manifest['appVersionCode'], 4)
+        self.assertEqual(twa_manifest['appVersionName'], '1.2.0')
 
     def test_login_and_app_shell_have_light_and_dark_theme_color_meta_tags(self):
         light_meta = '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#1877F2">'

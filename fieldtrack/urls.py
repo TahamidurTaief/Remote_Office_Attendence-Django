@@ -83,25 +83,32 @@ def assetlinks_view(request):
     """
     Digital Asset Links for TWA verification.
     REQUIRED for the Android app to open full-screen (no address bar).
-    Replace the fingerprint below with the real SHA-256 cert fingerprint:
-        keytool -list -v -keystore android.keystore -alias android
-    Copy the "SHA256:" value (with colons) into sha256_cert_fingerprints below.
+    Supports comma-separated SHA-256 fingerprints in TWA_SHA256_FINGERPRINT
+    (e.g. upload key + Google Play App Signing key).
     """
-    fingerprint = env('TWA_SHA256_FINGERPRINT', default='REPLACE_WITH_REAL_SHA256_FINGERPRINT').strip()
-    if not fingerprint or 'REPLACE_WITH' in fingerprint:
+    raw_value = env('TWA_SHA256_FINGERPRINT', default='')
+    fingerprints = []
+    seen = set()
+    for part in raw_value.split(','):
+        fp = part.strip().upper()
+        if not fp or 'REPLACE_WITH' in fp:
+            continue
+        if fp not in seen:
+            seen.add(fp)
+            fingerprints.append(fp)
+
+    if not fingerprints:
         logger.warning(
-            "TWA_SHA256_FINGERPRINT is not configured (using placeholder '%s'). "
-            "Android TWA Digital Asset Links verification will fail until a real SHA-256 fingerprint is set.",
-            fingerprint or '<empty>',
+            "TWA_SHA256_FINGERPRINT is not configured or contains only placeholders. "
+            "Android TWA Digital Asset Links verification will fail until real SHA-256 fingerprint(s) are set."
         )
-        fingerprint = fingerprint or 'REPLACE_WITH_REAL_SHA256_FINGERPRINT'
 
     data = [{
         "relation": ["delegate_permission/common.handle_all_urls"],
         "target": {
             "namespace": "android_app",
             "package_name": "bd.com.athome.attendence.twa",
-            "sha256_cert_fingerprints": [fingerprint],
+            "sha256_cert_fingerprints": fingerprints,
         }
     }]
     return JsonResponse(data, safe=False)
