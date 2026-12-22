@@ -66,3 +66,20 @@ Props:
 
   </div>
 </nav>
+
+<script>
+  (function() {
+    const nav = document.getElementById('ft-mobile-bottom-nav');
+    if (!nav || nav.dataset.replaceBound) return;
+    nav.dataset.replaceBound = '1';
+    nav.addEventListener('click', function(e) {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
+      const link = e.target.closest('a[href]');
+      if (!link) return;
+      const href = link.getAttribute('href');
+      if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
+      e.preventDefault();
+      window.location.replace(link.href);
+    });
+  })();
+</script>

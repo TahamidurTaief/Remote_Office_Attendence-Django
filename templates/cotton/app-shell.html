@@ -400,10 +400,28 @@
              checkScroll();
            },
            goBack() {
-             if (window.history.length > 1) {
+             const fallbackUrl = ('{{ shell_type }}' === 'staff' ? '/staff/home/' : '/dashboard/');
+             const hasSameOriginReferrer = (function() {
+               if (!document.referrer) return false;
+               try {
+                 return new URL(document.referrer).origin === window.location.origin;
+               } catch (e) {
+                 return false;
+               }
+             })();
+             if (window.history.length > 1 && hasSameOriginReferrer) {
+               let navigated = false;
+               const onLeave = () => { navigated = true; };
+               window.addEventListener('pagehide', onLeave, { once: true });
                window.history.back();
+               setTimeout(() => {
+                 window.removeEventListener('pagehide', onLeave);
+                 if (!navigated) {
+                   window.location.replace(fallbackUrl);
+                 }
+               }, 300);
              } else {
-               window.location.href = ('{{ shell_type }}' === 'staff' ? '/staff/home/' : '/dashboard/');
+               window.location.replace(fallbackUrl);
              }
            }
          }">
