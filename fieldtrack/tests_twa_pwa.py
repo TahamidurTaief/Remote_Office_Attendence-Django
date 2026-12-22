@@ -3,7 +3,10 @@ import os
 from unittest.mock import patch
 
 from django.conf import settings
-from django.test import Client, TestCase
+from django.contrib.auth import get_user_model
+from django.template.loader import render_to_string
+from django.test import Client, RequestFactory, TestCase
+from django.urls import reverse
 
 
 class TWAPWAManifestAndAssetLinksTests(TestCase):
@@ -43,3 +46,41 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         self.assertTrue(any('TWA_SHA256_FINGERPRINT' in msg for msg in cm.output))
         payload = response.json()
         self.assertEqual(payload[0]['target']['package_name'], 'bd.com.athome.attendence.twa')
+
+    def test_twa_manifest_dark_colors_match_web_manifest_background(self):
+        manifest_path = os.path.join(settings.BASE_DIR, 'static', 'manifest.json')
+        twa_path = os.path.join(settings.BASE_DIR, 'twa-manifest.json')
+        with open(manifest_path, 'r', encoding='utf-8') as f:
+            web_manifest = json.load(f)
+        with open(twa_path, 'r', encoding='utf-8') as f:
+            twa_manifest = json.load(f)
+
+        self.assertEqual(web_manifest['background_color'], '#0F172A')
+        self.assertEqual(twa_manifest['themeColorDark'], '#0F172A')
+        self.assertEqual(twa_manifest['navigationColorDark'], '#0F172A')
+
+    def test_login_and_app_shell_have_light_and_dark_theme_color_meta_tags(self):
+        light_meta = '<meta name="theme-color" media="(prefers-color-scheme: light)" content="#1877F2">'
+        dark_meta = '<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">'
+
+        login_response = self.client.get(reverse('accounts:login'))
+        self.assertEqual(login_response.status_code, 200)
+        login_html = login_response.content.decode('utf-8')
+        self.assertIn(light_meta, login_html)
+        self.assertIn(dark_meta, login_html)
+
+        User = get_user_model()
+        user = User.objects.create_user(
+            email='staff@example.com',
+            password='TestPassword123!',
+            role='staff',
+        )
+        request = RequestFactory().get('/staff/home/')
+        request.user = user
+        shell_html = render_to_string(
+            'cotton/app-shell.html',
+            {'page_title': 'Staff Home', 'shell_type': 'staff'},
+            request=request,
+        )
+        self.assertIn(light_meta, shell_html)
+        self.assertIn(dark_meta, shell_html)

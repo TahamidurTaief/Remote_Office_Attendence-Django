@@ -13,10 +13,14 @@
       this.dark = !this.dark;
       if (this.dark) {
         document.documentElement.classList.add('dark');
-        localStorage.setItem('ft_theme', 'dark');
       } else {
         document.documentElement.classList.remove('dark');
-        localStorage.setItem('ft_theme', 'light');
+      }
+      try {
+        localStorage.setItem('ft_theme', this.dark ? 'dark' : 'light');
+      } catch (e) {}
+      if (typeof window.ftUpdateThemeColor === 'function') {
+        window.ftUpdateThemeColor(this.dark);
       }
     }
   }"

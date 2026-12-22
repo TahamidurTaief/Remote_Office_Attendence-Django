@@ -18,14 +18,6 @@
 <!DOCTYPE html>
 <html lang="en" class="">
 <head>
-  {# ── Anti-FODT: apply saved theme BEFORE paint ─────────────────────── #}
-  <script>
-    (function(){
-      var t = localStorage.getItem('ft_theme');
-      if (t === 'dark') { document.documentElement.classList.add('dark'); }
-    })();
-  </script>
-
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -38,7 +30,36 @@
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}">
   <link rel="apple-touch-icon" href="{% static 'icons/icon-192.png' %}">
-  <meta name="theme-color" content="#1877F2">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1877F2">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+
+  {# ── Anti-FODT: apply saved/system theme BEFORE CSS/paint ────────── #}
+  <script>
+    (function(){
+      var LIGHT = '#1877F2', DARK = '#0F172A';
+      window.ftUpdateThemeColor = function(isDark) {
+        var color = isDark ? DARK : LIGHT;
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) {
+          metas[i].setAttribute('content', color);
+        }
+      };
+      var t = null;
+      try { t = localStorage.getItem('ft_theme'); } catch (e) { t = null; }
+      var isExplicit = (t === 'dark' || t === 'light');
+      var isDark = isExplicit
+        ? (t === 'dark')
+        : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (isDark) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      if (isExplicit) {
+        window.ftUpdateThemeColor(isDark);
+      }
+    })();
+  </script>
 
   {# ── Styles ────────────────────────────────────────────────────────── #}
   {% tailwind_css %}

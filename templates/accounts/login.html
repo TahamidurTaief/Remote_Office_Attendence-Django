@@ -2,19 +2,36 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <script>
-    (function(){
-      var t = localStorage.getItem('ft_theme');
-      if (t === 'dark') { document.documentElement.classList.add('dark'); }
-    })();
-  </script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Login | FieldTrack</title>
   <link rel="manifest" href="/manifest.json">
   <link rel="icon" type="image/png" sizes="192x192" href="{% static 'icons/icon-192.png' %}">
   <link rel="apple-touch-icon" href="{% static 'icons/icon-192.png' %}">
-  <meta name="theme-color" content="#1877F2">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#1877F2">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0F172A">
+  <script>
+    (function(){
+      var t = null;
+      try { t = localStorage.getItem('ft_theme'); } catch (e) { t = null; }
+      var isExplicit = (t === 'dark' || t === 'light');
+      var isDark = isExplicit
+        ? (t === 'dark')
+        : Boolean(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      if (isDark) {
+        document.documentElement.classList.add('dark');
+      } else {
+        document.documentElement.classList.remove('dark');
+      }
+      if (isExplicit) {
+        var color = isDark ? '#0F172A' : '#1877F2';
+        var metas = document.querySelectorAll('meta[name="theme-color"]');
+        for (var i = 0; i < metas.length; i++) {
+          metas[i].setAttribute('content', color);
+        }
+      }
+    })();
+  </script>
   {% tailwind_css %}
   <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
