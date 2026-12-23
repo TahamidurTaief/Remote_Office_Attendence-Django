@@ -32,10 +32,7 @@
                         <a href="{% url 'employees:department_export_csv' %}" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                             <i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i> Export CSV
                         </a>
-                        <a href="#" onclick="alert('JSON format export ready soon')" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
-                            <i data-lucide="code" class="w-3.5 h-3.5 text-slate-400"></i> Export JSON
-                        </a>
-                        <a href="#" onclick="alert('Excel format export ready soon')" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                        <a href="{% url 'employees:department_export_csv' %}?format=xlsx" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                             <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-slate-400"></i> Export Excel
                         </a>
                     </div>

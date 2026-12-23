@@ -11,6 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views import View
 
+from apps.accounts.decorators import require_reauth
 from apps.accounts.engine import PermissionEngine
 from apps.accounts.models import UserPreference
 from apps.audit.services import AuditService
@@ -28,6 +29,7 @@ class SettingsView(LoginRequiredMixin, View):
     """GET needs ``view_permission``, anything else ``edit_permission``."""
     view_permission = 'settings.view'
     edit_permission = 'settings.edit'
+    sensitive = False  # True: asks for the password again before the page opens
 
     def dispatch(self, request, *args, **kwargs):
         if request.user.is_authenticated:
@@ -38,7 +40,8 @@ class SettingsView(LoginRequiredMixin, View):
             if self.tenant is None:
                 raise PermissionDenied('No active company for this account.')
             self.can_edit = may(request.user, self.edit_permission)
-        return super().dispatch(request, *args, **kwargs)
+        handler = super().dispatch
+        return (require_reauth(handler) if self.sensitive else handler)(request, *args, **kwargs)
 
 
 class CompanyProfileForm(forms.ModelForm):
@@ -91,8 +94,30 @@ class CompanyProfileView(SettingsView):
         return redirect('settings:company')
 
 
+class JobsView(SettingsView):
+    """What the scheduler did. The commands and their times are in docs/scheduling.md."""
+    JOBS = {
+        'crm_assign_unassigned': 'Give new leads an owner', 'crm_sla_check': 'Warn about late first calls',
+        'crm_followup_digest': 'Follow-up reminders', 'crm_expire_quotations': 'Close quotations past their date',
+        'crm_amc_renewals': 'AMC renewals and visits', 'crm_stale_leads': 'Find leads nobody works on',
+    }
+
+    def get(self, request):
+        jobs = []
+        for name, label in self.JOBS.items():
+            runs = list(JobRun.objects.filter(tenant=self.tenant, name=name)[:5])
+            for run in runs:
+                run.summary = ', '.join(f"{key.replace('_', ' ')}: {value}" for key, value in run.counts.items()) or 'nothing to do'
+            jobs.append({'name': name, 'label': label, 'runs': runs})
+        return render(request, 'settings/jobs.html', {'jobs': jobs})
+
+
 class SectionView(SettingsView):
     section_key = ''
+
+    @property
+    def sensitive(self):
+        return self.section_key == 'security'
 
     @property
     def section(self):
@@ -217,7 +242,7 @@ def health_checks(tenant):
     alive = run and now - run.created_at < timedelta(hours=26)
     add('good' if alive else 'warn', 'Scheduled jobs',
         f'Last run {timezone.localtime(run.created_at):%d %b, %H:%M}.' if run else
-        'The scheduler has never run: reminders, expiry and renewals wait for it. See docs/scheduling.md.')
+        'The scheduler has never run: reminders, expiry and renewals wait for it. See docs/scheduling.md.', 'settings:jobs')
 
     if settings.DEBUG:
         add('bad', 'Debug mode', 'DEBUG is on. Turn it off on a public server.')

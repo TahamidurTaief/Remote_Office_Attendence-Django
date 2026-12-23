@@ -86,7 +86,7 @@
                     </div>
                     <div class="flex justify-between">
                         <span class="text-gray-500">Gross Salary:</span>
-                        <span class="font-bold text-gray-900">{{ emp.active_salary_assignment.gross_salary|floatformat:2 }} BDT</span>
+                        <span class="font-bold text-gray-900">{{ emp.active_salary_assignment.gross_salary|money }}</span>
                     </div>
                     <div class="flex justify-between">
                         <span class="text-gray-500">Payment Mode:</span>
@@ -95,15 +95,15 @@
                     {% if emp.active_salary_assignment.payment_mode == 'split' %}
                     <div class="flex justify-between">
                         <span class="text-gray-500">Bank Limit:</span>
-                        <span class="font-semibold text-gray-900">{{ emp.active_salary_assignment.bank_limit|floatformat:2 }} BDT</span>
+                        <span class="font-semibold text-gray-900">{{ emp.active_salary_assignment.bank_limit|money }}</span>
                     </div>
                     {% endif %}
                     <div class="flex justify-between">
                         <span class="text-gray-500">Effective:</span>
                         <span class="font-mono text-gray-800">
-                            {{ emp.active_salary_assignment.effective_from|date:"d/m/Y" }} 
+                            {{ emp.active_salary_assignment.effective_from|ft_date }} 
                             to 
-                            {% if emp.active_salary_assignment.effective_to %}{{ emp.active_salary_assignment.effective_to|date:"d/m/Y" }}{% else %}Present{% endif %}
+                            {% if emp.active_salary_assignment.effective_to %}{{ emp.active_salary_assignment.effective_to|ft_date }}{% else %}Present{% endif %}
                         </span>
                     </div>
                     {% else %}

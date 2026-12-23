@@ -13,7 +13,8 @@
       </c-slot>
     </c-page-header>
 
-    <div id="dashboard-content">
+    {% include 'crm/_dashboard_row.html' %}
+    <div id="dashboard-content" class="space-y-4">
     {% include "dashboard/partials/hr_dashboard_content.html" %}
   </div>
   </div>

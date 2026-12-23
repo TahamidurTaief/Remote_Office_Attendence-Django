@@ -91,9 +91,9 @@
             <p class="text-slate-700 dark:text-slate-300 font-medium">
               <strong>{{ log.employee.full_name }}</strong>:
               {% if log.check_out_time %}
-              Checked Out (In: {{ log.check_in_time|time:"H:i" }} | Out: {{ log.check_out_time|time:"H:i" }})
+              Checked Out (In: {{ log.check_in_time|ft_time }} | Out: {{ log.check_out_time|ft_time }})
               {% else %}
-              Checked In (In: {{ log.check_in_time|time:"H:i" }})
+              Checked In (In: {{ log.check_in_time|ft_time }})
               {% endif %}
             </p>
             <p class="text-[10px] text-slate-400 mt-0.5">Session: {{ log.get_type_display }} (Status: {{

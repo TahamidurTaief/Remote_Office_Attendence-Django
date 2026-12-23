@@ -44,7 +44,7 @@
 
             <div>
                 <p class="text-xl font-black text-slate-900 dark:text-white">
-                    BDT {{ exp.amount }}
+                    {{ exp.amount|money }}
                 </p>
                 <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 line-clamp-2">
                     {{ exp.description }}
@@ -52,7 +52,7 @@
             </div>
 
             <div class="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
-                <span>{{ exp.requested_at|date:"d M Y" }}</span>
+                <span>{{ exp.requested_at|ft_date }}</span>
                 <div class="flex items-center gap-2">
                     {% if exp.attachment %}
                     <a href="{{ exp.attachment.url }}" target="_blank" class="inline-flex items-center gap-1 text-[#1877F2] font-semibold">
@@ -97,7 +97,7 @@
                             {{ exp.category }}
                         </span>
                         <span class="text-sm font-black text-gray-900 dark:text-white">
-                            BDT {{ exp.amount }}
+                            {{ exp.amount|money }}
                         </span>
                     </div>
                     {% if exp.project %}
@@ -106,7 +106,7 @@
                     <p class="text-xs text-gray-600 dark:text-slate-300">{{ exp.description|truncatechars:100 }}</p>
                 </div>
                 <div class="flex items-center gap-4">
-                    <span class="text-xs text-gray-400">{{ exp.requested_at|date:"d/m/Y" }}</span>
+                    <span class="text-xs text-gray-400">{{ exp.requested_at|ft_date }}</span>
                     {% if exp.status == 'approved' %}
                         <c-badge variant="success" label="Approved"></c-badge>
                     {% elif exp.status == 'rejected' %}

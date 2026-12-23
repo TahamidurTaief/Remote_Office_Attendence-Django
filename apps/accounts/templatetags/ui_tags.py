@@ -140,3 +140,30 @@ def settings_navigation(context):
     if home:
         links = [{**link, 'active': False} for link in links]
     return [{'url': reverse('settings:home'), 'label': 'Overview', 'icon': 'activity', 'active': home}, *links]
+
+
+@register.simple_tag(takes_context=True)
+def query_with(context, **changes):
+    """Query string of this page with ``changes`` applied; an empty value removes a key. The page number is dropped."""
+    query = context['request'].GET.copy()
+    query.pop('page', None)
+    query.pop('export', None)
+    for name, value in changes.items():
+        if value in (None, ''):
+            query.pop(name, None)
+        else:
+            query[name] = value
+    return f'?{query.urlencode()}'
+
+
+@register.filter
+def trim_zeros(value):
+    """``5.00`` -> ``5``, ``7.50`` -> ``7.5``."""
+    text = str(value if value is not None else '')
+    return text.rstrip('0').rstrip('.') if '.' in text else text
+
+
+@register.filter
+def phone(value):
+    from apps.crm.phones import display_phone
+    return display_phone(value)

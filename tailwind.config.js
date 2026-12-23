@@ -46,6 +46,7 @@ module.exports = {
                     700: '#1455B0',
                     800: '#083E89',
                     900: '#00193D',
+                    950: '#001533',
                 },
                 'primary-hover': '#166FE5',
                 bg: '#F0F2F5',
@@ -57,8 +58,8 @@ module.exports = {
                     muted: '#8A8D91',
                 },
                 border: {
-                    DEFAULT: '#E4E6EB',
-                    card: '#E4E6EB',
+                    DEFAULT: 'var(--border)',
+                    card: 'var(--border)',
                     input: '#DADDE1',
                 },
                 success: '#31A24C',
@@ -75,6 +76,7 @@ module.exports = {
                     700: '#216D33',
                     800: '#174B23',
                     900: '#0B2712',
+                    950: '#0A2010',
                 },
             },
             spacing: {

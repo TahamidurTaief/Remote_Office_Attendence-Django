@@ -4,7 +4,7 @@
 
     {# ── Header Section ────────────────────────────────────────────────── #}
     <c-card padding="sm">
-        <c-section-header title="Gantt: {{ project.name }}" subtitle="{{ chart_start|date:'d M Y' }} &ndash; {{ chart_end|date:'d M Y' }} ({{ total_days }} days)">
+        <c-section-header title="Gantt: {{ project.name }}" subtitle="{{ chart_start|ft_date }} &ndash; {{ chart_end|ft_date }} ({{ total_days }} days)">
             <c-slot name="actions">
                 <c-button href="{% url 'projects:project_detail' project.pk %}" variant="secondary" size="sm" icon="arrow-left" label="Back to Project"></c-button>
                 <c-button href="{% url 'projects:project_gantt_export' project.pk %}" variant="secondary" size="sm" icon="download" label="Download Gantt (.xlsx)"></c-button>
@@ -131,7 +131,7 @@
         {% if planner_has_prev or planner_has_next %}
         <div class="flex items-center justify-between gap-2 text-xs text-gray-600 dark:text-gray-300">
             <span class="font-mono">
-                Showing {{ planner_start_date|date:'d M Y' }} &ndash; {{ planner_end_date|date:'d M Y' }}
+                Showing {{ planner_start_date|ft_date }} &ndash; {{ planner_end_date|ft_date }}
             </span>
             <div class="flex items-center gap-2">
                 {% if planner_has_prev %}

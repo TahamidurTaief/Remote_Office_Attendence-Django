@@ -25,7 +25,7 @@
             <span class="font-medium text-xs" style="color:var(--text)">{{ req.leave_type.name }}</span>
         </td>
         <td class="whitespace-nowrap">
-            <div class="text-xs" style="color:var(--text)">{{ req.start_date|date:"d/m/Y" }} - {{ req.end_date|date:"d/m/Y" }}</div>
+            <div class="text-xs" style="color:var(--text)">{{ req.start_date|ft_date }} - {{ req.end_date|ft_date }}</div>
         </td>
         <td class="text-center whitespace-nowrap">
             <c-badge variant="neutral" label="{{ req.total_days }}d" ></c-badge>

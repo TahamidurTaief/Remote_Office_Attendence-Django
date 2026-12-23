@@ -23,6 +23,291 @@ document.addEventListener('alpine:init', () => {
     },
   }));
 
+  // <c-modal>: opened with $dispatch('open-modal', {id}), closed with 'close-modal'.
+  Alpine.data('ftModal', (id, fixed = false) => ({
+    open: false,
+    init() {
+      this.onOpen = (event) => {
+        if (event.detail?.id !== id) return;
+        this.open = true;
+        if (window.SoundFX) SoundFX.playModalOpen();
+        this.$nextTick(() => {
+          if (window.lucide) lucide.createIcons();
+          const field = this.$root.querySelector("textarea, input:not([type=hidden]), button[type=submit], button:not([aria-label='Close modal'])");
+          if (field) field.focus();
+        });
+      };
+      this.onClose = (event) => { if (!event.detail?.id || event.detail.id === id) this.close(); };
+      window.addEventListener('open-modal', this.onOpen);
+      window.addEventListener('close-modal', this.onClose);
+    },
+    destroy() {
+      window.removeEventListener('open-modal', this.onOpen);
+      window.removeEventListener('close-modal', this.onClose);
+    },
+    close() {
+      if (this.open && window.SoundFX) SoundFX.playModalClose();
+      this.open = false;
+    },
+    dismiss() { if (!fixed) this.close(); },
+    trapFocus(event) {
+      if (!this.open) return;
+      const fields = this.$root.querySelectorAll("button:not([disabled]), [href], input:not([disabled]):not([type=hidden]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex='-1'])");
+      if (!fields.length) return;
+      const first = fields[0], last = fields[fields.length - 1];
+      if (event.shiftKey && document.activeElement === first) { last.focus(); event.preventDefault(); }
+      else if (!event.shiftKey && document.activeElement === last) { first.focus(); event.preventDefault(); }
+    },
+  }));
+
+  // <c-right-drawer>
+  Alpine.data('ftDrawer', (id) => ({
+    open: false,
+    init() {
+      this.onOpen = (event) => {
+        if (event.detail?.id !== id) return;
+        this.open = true;
+        this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+      };
+      this.onClose = (event) => { if (!event.detail?.id || event.detail.id === id) this.open = false; };
+      window.addEventListener('open-drawer', this.onOpen);
+      window.addEventListener('close-drawer', this.onClose);
+    },
+    destroy() {
+      window.removeEventListener('open-drawer', this.onOpen);
+      window.removeEventListener('close-drawer', this.onClose);
+    },
+  }));
+
+  // Phone header: back button on every page but the home pages.
+  Alpine.data('ftMobileHeader', (home) => ({
+    scrolled: false,
+    isSubpage: !['/', '/dashboard/', '/dashboard', '/staff/home/', '/staff/home', '/login/', '/accounts/login/'].includes(window.location.pathname),
+    init() {
+      const main = document.querySelector('#ft-main-content main');
+      const check = () => { this.scrolled = window.scrollY > 4 || (main ? main.scrollTop > 4 : false); };
+      window.addEventListener('scroll', check, { passive: true });
+      if (main) main.addEventListener('scroll', check, { passive: true });
+      check();
+    },
+    goBack() {
+      const fromHere = (() => { try { return new URL(document.referrer).origin === window.location.origin; } catch (error) { return false; } })();
+      if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
+      if (window.history.length <= 1 || !fromHere) { window.location.replace(home); return; }
+      let left = false;
+      const onLeave = () => { left = true; };
+      window.addEventListener('pagehide', onLeave, { once: true });
+      window.history.back();
+      setTimeout(() => {
+        window.removeEventListener('pagehide', onLeave);
+        if (!left) window.location.replace(home);
+      }, 300);
+    },
+  }));
+
+  // Light or dark theme (c-theme-toggle). Every copy of the button on the page stays in step.
+  Alpine.data('ftTheme', () => ({
+    get dark() { return Alpine.store('ftTheme').dark; },
+    toggle() {
+      const dark = !this.dark;
+      Alpine.store('ftTheme').dark = dark;
+      document.documentElement.classList.toggle('dark', dark);
+      try { localStorage.setItem('ft_theme', dark ? 'dark' : 'light'); } catch (e) { /* private mode */ }
+      if (typeof window.ftUpdateThemeColor === 'function') window.ftUpdateThemeColor(dark);
+    },
+  }));
+  Alpine.store('ftTheme', { dark: document.documentElement.classList.contains('dark') });
+
+  Alpine.data('ftToasts', () => ({
+    toasts: [],
+    addToast(message, type, redirectUrl) {
+      const id = Date.now() + Math.random();
+      this.toasts.push({ id, message, type, redirectUrl });
+      this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
+      setTimeout(() => this.removeToast(id), 4500);
+    },
+    removeToast(id) { this.toasts = this.toasts.filter((toast) => toast.id !== id); },
+    handleToastClick(toast) {
+      this.removeToast(toast.id);
+      const url = toast.redirectUrl;
+      if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) window.location.href = url;
+    },
+  }));
+
+  Alpine.data('ftPalette', () => ({
+    open: false,
+    query: '',
+    selectedIndex: 0,
+    get results() {
+      return Array.from(this.$root.querySelectorAll('#search-results-list a.search-result-item'));
+    },
+    init() {
+      window.addEventListener('open-command-palette', () => this.openPalette());
+      window.addEventListener('keydown', (e) => {
+        // "/" goes to the search field of the page, or opens this search when there is none.
+        if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input, textarea, select, [contenteditable=true]')) {
+          e.preventDefault();
+          const field = document.querySelector('[data-search-focus]');
+          if (field) field.focus(); else this.openPalette();
+        }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+          e.preventDefault();
+          this.openPalette();
+        }
+      });
+      document.addEventListener('htmx:afterSwap', (e) => {
+        if (e.target.id === 'search-results-list') {
+          this.selectedIndex = 0;
+          this.updateActiveItem();
+          if (window.lucide) lucide.createIcons();
+        }
+      });
+    },
+    openPalette() {
+      this.open = true;
+      this.query = '';
+      this.selectedIndex = 0;
+      this.$nextTick(() => {
+        const inp = this.$root.querySelector('#ft-cmd-input');
+        if (inp) {
+          inp.focus();
+          htmx.trigger(inp, 'keyup');
+        }
+        if (window.lucide) lucide.createIcons();
+      });
+    },
+    closePalette() {
+      this.open = false;
+      this.query = '';
+    },
+    navigate() {
+      const items = this.results;
+      const activeItem = items[this.selectedIndex];
+      if (activeItem) {
+        window.location.href = activeItem.getAttribute('href');
+        this.closePalette();
+      }
+    },
+    moveDown() {
+      const items = this.results;
+      if (items.length > 0) {
+        this.selectedIndex = Math.min(this.selectedIndex + 1, items.length - 1);
+        this.updateActiveItem();
+      }
+    },
+    moveUp() {
+      const items = this.results;
+      if (items.length > 0) {
+        this.selectedIndex = Math.max(this.selectedIndex - 1, 0);
+        this.updateActiveItem();
+      }
+    },
+    updateActiveItem() {
+      const items = this.results;
+      items.forEach((item, idx) => {
+        if (idx === this.selectedIndex) {
+          item.classList.add('bg-primary-light', 'text-primary');
+          item.classList.remove('text-slate-700', 'dark:text-slate-200');
+          item.scrollIntoView({ block: 'nearest' });
+        } else {
+          item.classList.remove('bg-primary-light', 'text-primary');
+          item.classList.add('text-slate-700', 'dark:text-slate-200');
+        }
+      });
+    }
+  }));
+
+  Alpine.data('ftLockScreen', (minutes, urls) => ({
+    isLocked: false,
+    password: '',
+    errorMessage: '',
+    isSubmitting: false,
+    idleTimer: null,
+    idleThresholdMs: minutes * 60000,
+
+    init() {
+      this.resetIdleTimer();
+      this.setupActivityListeners();
+    },
+
+    setupActivityListeners() {
+      const events = ['mousemove', 'keydown', 'touchstart', 'scroll', 'click'];
+      events.forEach(evt => {
+        window.addEventListener(evt, () => this.resetIdleTimer(), { passive: true });
+      });
+    },
+
+    resetIdleTimer() {
+      if (this.isLocked) return;
+      if (this.idleTimer) clearTimeout(this.idleTimer);
+      this.idleTimer = setTimeout(() => this.lockWorkspace('idle'), this.idleThresholdMs);
+    },
+
+    lockWorkspace(reason = 'manual') {
+      this.isLocked = true;
+      this.errorMessage = '';
+      this.password = '';
+
+      fetch(urls.lock, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: 'reason=' + encodeURIComponent(reason)
+      }).catch(err => console.error('Workspace lock record error:', err));
+    },
+
+    unlockWorkspace() {
+      if (!this.password.trim()) {
+        this.errorMessage = 'Please enter your password.';
+        return;
+      }
+      this.isSubmitting = true;
+      this.errorMessage = '';
+
+      fetch(urls.unlock, {
+        method: 'POST',
+        headers: {
+          'X-CSRFToken': document.querySelector('meta[name="csrf-token"]').content,
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: 'password=' + encodeURIComponent(this.password)
+      })
+      .then(res => res.json().then(data => ({ status: res.status, data })))
+      .then(({ status, data }) => {
+        this.isSubmitting = false;
+        if (status === 200 && data.valid) {
+          this.isLocked = false;
+          this.password = '';
+          this.resetIdleTimer();
+        } else {
+          this.errorMessage = data.message || 'Incorrect password.';
+        }
+      })
+      .catch(err => {
+        this.isSubmitting = false;
+        this.errorMessage = 'Connection error. Please try again.';
+      });
+    }
+  }));
+
+  Alpine.data('ftConfirm', () => ({
+      open: false,
+      message: '',
+      onConfirmCb: null,
+      init() {
+        window.addEventListener('open-confirm-modal', e => {
+          this.message = e.detail.message;
+          this.onConfirmCb = () => { e.detail.onConfirm(); this.close(); };
+          this.open = true;
+        });
+      },
+      close() {
+        this.open = false;
+      }
+    }));
+
   Alpine.data('ftSelect', (value) => ({
   open: false,
   search: '',

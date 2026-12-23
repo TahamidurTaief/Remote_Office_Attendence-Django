@@ -5,6 +5,7 @@ from django.views.generic import ListView, CreateView, DetailView, UpdateView, V
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from apps.audit.utils import get_trusted_client_ip as get_client_ip
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
 from apps.notifications.models import log_audit
 from django.utils.decorators import method_decorator
@@ -54,19 +55,6 @@ def _enforce_employee_id_scope(user, employee_id, codename, action):
         user, codename=codename, action=action
     ).filter(pk=employee_id).exists():
         raise Http404("Employee not found.")
-
-def get_client_ip(request):
-    if not request or not hasattr(request, 'META'):
-        return ''
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        parts = [ip.strip() for ip in x_forwarded_for.split(',') if ip.strip()]
-        if parts:
-            return parts[0]
-    x_real_ip = request.META.get('HTTP_X_REAL_IP')
-    if x_real_ip and x_real_ip.strip():
-        return x_real_ip.strip()
-    return request.META.get('REMOTE_ADDR') or ''
 
 class EmployeeListView(AdminRequiredMixin, ListView):
     required_permission = 'employees.view'
@@ -2931,22 +2919,37 @@ class DepartmentDeleteView(AdminRequiredMixin, View):
         return redirect('employees:department_list')
 
 
+def export_table(request, name, header, rows):
+    """The list as CSV, or as an Excel file with ?format=xlsx."""
+    from fieldtrack.spreadsheets import csv_writer, save_workbook
+    if request.GET.get('format') == 'xlsx':
+        from openpyxl import Workbook
+        response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = f'attachment; filename="{name}.xlsx"'
+        book = Workbook()
+        book.active.title = name.capitalize()
+        for row in [header, *rows]:
+            book.active.append(row)
+        save_workbook(book, response)
+        return response
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+    csv_writer(response).writerows([header, *rows])
+    return response
+
+
 class DepartmentExportCSVView(AdminRequiredMixin, View):
     required_permission = 'employees.export'
     action_type = 'export'
     def get(self, request):
-        import csv
         departments = Department.objects.prefetch_related('branches').all().order_by('name')
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="departments.csv"'
-
-        writer = csv.writer(response)
-        writer.writerow(['Name', 'Code', 'Description', 'Is Global', 'Branches', 'Is Active'])
+        header = ['Name', 'Code', 'Description', 'Is Global', 'Branches', 'Is Active']
+        rows = []
 
         for dept in departments:
             branches_str = ",".join([b.name for b in dept.branches.all()]) if not dept.is_global else 'All'
-            writer.writerow([
+            rows.append([
                 dept.name,
                 dept.code or '',
                 dept.description or '',
@@ -2955,7 +2958,7 @@ class DepartmentExportCSVView(AdminRequiredMixin, View):
                 'True' if dept.is_active else 'False'
             ])
 
-        return response
+        return export_table(request, 'departments', header, rows)
 
 
 class DepartmentImportCSVView(AdminRequiredMixin, View):
@@ -3183,23 +3186,19 @@ class DesignationExportCSVView(AdminRequiredMixin, View):
     required_permission = 'employees.export'
     action_type = 'export'
     def get(self, request):
-        import csv
         designations = Designation.objects.select_related('department').all().order_by('name')
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="designations.csv"'
-
-        writer = csv.writer(response)
-        writer.writerow(['Name', 'Code', 'Department'])
+        header = ['Name', 'Code', 'Department']
+        rows = []
 
         for des in designations:
-            writer.writerow([
+            rows.append([
                 des.name,
                 des.code or '',
                 des.department.name if des.department else ''
             ])
 
-        return response
+        return export_table(request, 'designations', header, rows)
 
 
 class DesignationImportCSVView(AdminRequiredMixin, View):
@@ -3272,20 +3271,16 @@ class EmployeeExportCSVView(AdminRequiredMixin, View):
     required_permission = 'employees.export'
     action_type = 'export'
     def get(self, request):
-        import csv
         base_qs = Employee.objects.select_related('branch', 'department', 'designation', 'user').all().order_by('first_name', 'last_name')
         employees = get_scoped_employee_queryset(
             request.user, codename='employees.export', action='export', base_qs=base_qs
         )
 
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = 'attachment; filename="employees.csv"'
-
-        writer = csv.writer(response)
-        writer.writerow(['First Name', 'Last Name', 'Email', 'Phone', 'Employee Number', 'Branch', 'Department', 'Designation', 'Status', 'Joined Date'])
+        header = ['First Name', 'Last Name', 'Email', 'Phone', 'Employee Number', 'Branch', 'Department', 'Designation', 'Status', 'Joined Date']
+        rows = []
 
         for emp in employees:
-            writer.writerow([
+            rows.append([
                 emp.first_name,
                 emp.last_name,
                 emp.user.email if emp.user else '',
@@ -3298,7 +3293,7 @@ class EmployeeExportCSVView(AdminRequiredMixin, View):
                 emp.joined_date.isoformat() if emp.joined_date else ''
             ])
 
-        return response
+        return export_table(request, 'employees', header, rows)
 
 
 class EmployeeImportCSVView(AdminRequiredMixin, View):

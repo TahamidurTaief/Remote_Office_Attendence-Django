@@ -221,3 +221,68 @@ document.addEventListener('submit', e => {
   window.addEventListener('beforeunload', startLoader);
   window.addEventListener('pageshow', stopLoader);
 })();
+
+// Date and time in the top bar
+(function() {
+  function updateClock() {
+    var now = new Date();
+    var d = document.getElementById('ft-nav-date');
+    var t = document.getElementById('ft-nav-time');
+    if (d) {
+      d.textContent = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', year: 'numeric' });
+    }
+    if (t) {
+      t.textContent = now.toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit', hour12: true });
+    }
+  }
+  updateClock();
+  setInterval(updateClock, 15000);
+})();
+
+// "Log in again to sync" banner (c-sync-auth-banner)
+(function () {
+  window.showSyncAuthBanner = function (pendingCount) {
+    const banner = document.getElementById('sync-auth-banner');
+    const msgEl = document.getElementById('sync-auth-banner-msg');
+    if (!banner || !msgEl) return;
+    const parsed = Number(pendingCount);
+    const count = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+    msgEl.textContent = `Please log in again to sync ${count} pending punches`;
+    banner.classList.remove('hidden');
+    if (window.lucide) {
+      window.lucide.createIcons();
+    }
+  };
+
+  window.addEventListener('sync-auth-required', function (evt) {
+    const detail = (evt && evt.detail) || {};
+    window.showSyncAuthBanner(detail.count || 0);
+  });
+})();
+
+document.body.addEventListener('htmx:afterSwap', function (evt) {
+    var container = document.getElementById('modal-container');
+    if (!container || !evt.target || !container.contains(evt.target)) return;
+    if (window.Alpine) {
+        Alpine.initTree(container);
+    }
+    var modal = container.querySelector('[id^="modal-"]');
+    if (modal) {
+        var modalId = modal.id.slice('modal-'.length);
+        window.dispatchEvent(new CustomEvent('open-modal', { detail: { id: modalId } }));
+    }
+});
+
+// <form data-confirm="Delete “Chiller”?"> asks in the shared dialog before it is sent.
+document.addEventListener('submit', function (evt) {
+    const form = evt.target;
+    if (!form.dataset || !form.dataset.confirm || form.dataset.confirmed) return;
+    evt.preventDefault();
+    evt.stopImmediatePropagation();
+    const button = evt.submitter;
+    window.confirmAction(form.dataset.confirm, function () {
+        form.dataset.confirmed = '1';
+        form.requestSubmit(button || undefined);
+        delete form.dataset.confirmed;
+    });
+}, true);

@@ -1,0 +1,10 @@
+<div class="ft-card overflow-hidden"><table class="ft-records">
+  <thead><tr><th>Description</th><th class="num">Quantity</th><th class="num">Unit price</th><th class="num">Discount</th><th class="num">VAT</th><th class="num">Amount</th></tr></thead>
+  <tbody>{% for line in lines %}<tr><td class="wide"><strong class="font-medium">{{ line.description }}</strong>{% if line.details %}<p class="text-[12px] whitespace-pre-line" style="color:var(--text-muted)">{{ line.details }}</p>{% endif %}</td>
+    <td class="num" data-label="Quantity">{{ line.quantity|trim_zeros }} {{ line.unit_label }}</td><td class="num" data-label="Unit price">{{ line.unit_price|money }}</td><td class="num" data-label="Discount">{{ line.discount_percent|trim_zeros }}%</td><td class="num" data-label="VAT">{{ line.tax_percent|trim_zeros }}%</td><td class="num" data-label="Amount">{{ line.net|money }}</td></tr>{% endfor %}</tbody></table>
+  <dl class="p-3 ml-auto text-[13px] sm:w-72 space-y-1">
+    <div class="flex justify-between"><dt>Subtotal</dt><dd>{{ quote.subtotal|money }}</dd></div>
+    {% if quote.discount_total %}<div class="flex justify-between"><dt>Discount</dt><dd>- {{ quote.discount_total|money }}</dd></div>{% endif %}
+    {% if quote.tax_total %}<div class="flex justify-between"><dt>VAT</dt><dd>{{ quote.tax_total|money }}</dd></div>{% endif %}
+    <div class="flex justify-between text-[15px] font-semibold border-t pt-1" style="border-color:var(--border)"><dt>Total</dt><dd>{{ quote.grand_total|money }}</dd></div></dl>
+  {% if words %}<p class="px-3 pb-3 text-[12px] text-right" style="color:var(--text-muted)">{{ words }}</p>{% endif %}</div>

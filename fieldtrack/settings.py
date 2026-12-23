@@ -129,6 +129,10 @@ SECURE_HSTS_PRELOAD = _parse_env_bool('SECURE_HSTS_PRELOAD', False)
 SILENCED_SYSTEM_CHECKS = ['security.W021']
 TRUST_X_FORWARDED_FOR = os.getenv('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
 
+# Browsers on these sites may call the inbound lead API directly; everybody else has to go through a server.
+CRM_INBOUND_ORIGINS = _parse_comma_separated(os.getenv('CRM_INBOUND_ORIGINS')) or [
+    'https://signtechlimited.com', 'https://display.signtechlimited.com', 'https://signtechemart.com']
+
 WEB_PUSH_PUBLIC_KEY = os.getenv('WEB_PUSH_PUBLIC_KEY', '')
 WEB_PUSH_PRIVATE_KEY = os.getenv('WEB_PUSH_PRIVATE_KEY', '')
 WEB_PUSH_SUBJECT = os.getenv('WEB_PUSH_SUBJECT', 'mailto:admin@fieldtrack.com')
@@ -160,6 +164,7 @@ INSTALLED_APPS = [
     'apps.admin_panel',
     'apps.notifications',
     'apps.backups',
+    'apps.crm',
     'apps.leave',
     'apps.projects',
     'apps.schedule',

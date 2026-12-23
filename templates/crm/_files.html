@@ -1,0 +1,22 @@
+{% comment %} kind, record, attachments, may_upload {% endcomment %}
+<c-card title="Files">
+  {% if attachments %}
+  <ul class="divide-y" style="border-color:var(--border)">
+    {% for item in attachments %}
+    <li class="flex items-center gap-2 py-1.5">
+      <i data-lucide="{% if item.is_image %}image{% else %}file-text{% endif %}" class="w-4 h-4 shrink-0" style="color:var(--text-muted)"></i>
+      <a class="ft-link text-[13px] truncate flex-1 py-2 sm:py-0" href="{{ item.file.url }}" download>{{ item.name }}</a>
+      <span class="text-[11px] shrink-0" style="color:var(--text-muted)">{{ item.size|filesizeformat }}</span>
+      {% if may_upload %}<form method="post" action="{% url 'crm:delete_file' item.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="w-11 h-11 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-btn hover:bg-[var(--surface-2)]" aria-label="Move {{ item.name }} to the trash"><i data-lucide="trash-2" class="w-4 h-4"></i></button></form>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% elif not may_upload %}<p class="text-[13px] py-2" style="color:var(--text-muted)">No files.</p>{% endif %}
+  {% if may_upload %}
+  <form method="post" enctype="multipart/form-data" action="{% url 'crm:upload' kind record.pk %}" class="mt-2">{% csrf_token %}
+    <label class="ft-btn ft-btn-secondary ft-btn-md cursor-pointer focus-within:ring-2"><i data-lucide="paperclip" class="w-4 h-4"></i>Add photos or files
+      <input type="file" name="files" multiple class="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.pptx" onchange="if (this.files.length) this.form.submit()"></label>
+    <p class="ft-help-text">Photos, PDF, Word, Excel or PowerPoint, up to 10 MB each.</p>
+  </form>
+  {% endif %}
+</c-card>

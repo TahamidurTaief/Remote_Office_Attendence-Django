@@ -1,0 +1,8 @@
+<c-crm-page title="Import {{ kind }}" subtitle="From a CSV or Excel file" icon="upload" back_href="{{ list_url }}" back_label="Back to {{ kind }}">
+  <form method="post" enctype="multipart/form-data" class="ft-card p-4 max-w-2xl space-y-4">{% csrf_token %}
+    {% if error %}<c-alert variant="error" message="{{ error }}"></c-alert>{% endif %}
+    <div><label class="ft-label" for="file">File</label><input type="file" name="file" id="file" class="ft-input !h-auto" accept=".csv,.xlsx" required></div>
+    <p class="text-[13px]" style="color:var(--text-muted)">The first row holds the headings. Up to {{ max_rows }} rows and 5 MB. Nothing is saved before you have seen the check.</p>
+    <p class="text-[13px]">Columns we understand: {% for key, label, required, names in fields %}{{ label }}{% if required %} (needed){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}. <a class="ft-link" href="?template=1">Download an empty file</a></p>
+    <c-button type="submit" icon="arrow-right">Next: match columns</c-button></form>
+</c-crm-page>

@@ -28,10 +28,10 @@
         <div class="py-2.5 flex items-center justify-between">
           <div>
             <h4 class="text-sm font-medium text-slate-800 dark:text-white">{{ exp.title|default:exp.category }}</h4>
-            <p class="text-xs text-slate-500">{{ exp.requested_at|date:"M d, Y" }}</p>
+            <p class="text-xs text-slate-500">{{ exp.requested_at|ft_date }}</p>
           </div>
           <div class="text-right">
-            <span class="text-sm font-semibold text-slate-800 dark:text-white block">৳{{ exp.amount }}</span>
+            <span class="text-sm font-semibold text-slate-800 dark:text-white block">{{ exp.amount|money }}</span>
             <c-badge variant="{% if exp.status == 'approved' %}success{% elif exp.status == 'rejected' %}danger{% else %}warning{% endif %}">
               {{ exp.get_status_display }}
             </c-badge>

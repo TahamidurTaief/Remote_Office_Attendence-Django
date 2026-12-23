@@ -16,12 +16,7 @@ document.addEventListener('alpine:init', () => {
     mediaStream: null,
     animFrameId: null,
     waveBars: [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4],
-    activeSessionId: 'session-1',
-    sessions: [
-      { id: 'session-1', title: 'Workforce Overview', icon: 'users', color: 'text-orange-500', badge: 'Active' },
-      { id: 'session-2', title: 'Attendance Trends', icon: 'calendar-check', color: 'text-emerald-500', badge: 'History' },
-      { id: 'session-3', title: 'Payroll & Leaves', icon: 'calculator', color: 'text-indigo-500', badge: 'History' }
-    ],
+    panelReady: null,
     posX: null,
     posY: null,
     isDragging: false,
@@ -179,16 +174,7 @@ document.addEventListener('alpine:init', () => {
       window.addEventListener('open-ai-chatbot', (e) => {
         this.open = true;
         this.minimized = false;
-        this.$nextTick(() => {
-          const inp = document.getElementById('ai-chat-input');
-          if (inp) {
-            if (e && e.detail && e.detail.message) {
-              this.message = e.detail.message;
-              inp.value = e.detail.message;
-            }
-            inp.focus();
-          }
-        });
+        this.focusInput(e && e.detail && e.detail.message);
       });
       window.addEventListener('close-ai-chatbot', () => {
         this.open = false;
@@ -205,19 +191,36 @@ document.addEventListener('alpine:init', () => {
       } else {
         this.open = !this.open;
       }
-      if (this.open && !this.minimized) {
-        this.$nextTick(() => {
-          const inp = document.getElementById('ai-chat-input');
-          if (inp) inp.focus();
-          if (window.lucide) lucide.createIcons();
-        });
-      }
+      if (this.open && !this.minimized) this.focusInput();
     },
-    selectSession(id) {
-      this.activeSessionId = id;
-      if (window.lucide) {
-        this.$nextTick(() => { lucide.createIcons(); });
+    // The window is fetched once, the first time somebody opens it.
+    loadPanel() {
+      if (!this.panelReady) {
+        const slot = this.$refs.panel;
+        this.panelReady = fetch(slot.dataset.src, { credentials: 'same-origin', headers: { 'X-Requested-With': 'XMLHttpRequest' } })
+          .then((response) => { if (!response.ok || response.redirected) throw new Error('panel'); return response.text(); })
+          .then((html) => { slot.innerHTML = html; return new Promise((done) => setTimeout(done, 30)); })
+          .then(() => {
+            const form = document.getElementById('ai-chat-form');
+            if (form && window.htmx) htmx.process(form);
+            if (window.lucide) lucide.createIcons();
+          })
+          .catch(() => {
+            this.panelReady = null;
+            this.open = false;
+            if (window.showToast) window.showToast('The assistant could not be opened. Check the connection.', 'error');
+            throw new Error('panel');
+          });
       }
+      return this.panelReady;
+    },
+    focusInput(message) {
+      this.loadPanel().then(() => {
+        const input = document.getElementById('ai-chat-input');
+        if (!input) return;
+        if (message) { this.message = message; input.value = message; }
+        input.focus();
+      }).catch(() => {});
     },
     setLanguage(lang) {
       this.selectedLang = lang;
@@ -237,7 +240,7 @@ document.addEventListener('alpine:init', () => {
     async startVoice() {
       const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
       if (!SpeechRec) {
-        alert('Speech recognition is not supported in this browser. Please use Chrome, Edge, or a modern mobile browser.');
+        window.showToast('Speech recognition is not supported in this browser. Please use Chrome, Edge, or a modern mobile browser.', 'error');
         return;
       }
   
@@ -245,7 +248,7 @@ document.addEventListener('alpine:init', () => {
         this.mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       } catch(err) {
         console.warn('Mic access error:', err);
-        alert('Microphone permission is required for voice input.');
+        window.showToast('Microphone permission is required for voice input.', 'error');
         return;
       }
   

@@ -53,7 +53,7 @@ Props:
         <span>Work Hours</span>
       </div>
       <p class="text-[13px] font-bold text-slate-800 dark:text-slate-100">
-        {{ schedule.office_start_time|time:"g:i A" }} – {{ schedule.office_end_time|time:"g:i A" }}
+        {{ schedule.office_start_time|ft_time }} – {{ schedule.office_end_time|ft_time }}
       </p>
       <p class="text-[10px] text-slate-400">Asia/Dhaka Standard</p>
     </div>

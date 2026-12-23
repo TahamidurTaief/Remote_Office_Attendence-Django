@@ -363,18 +363,13 @@
     }
 
     function updateNotifBadge(unreadCount) {
-      const badge = document.getElementById('ft-notif-badge');
-      if (!badge) return;
       const count = Number(unreadCount) || 0;
-      if (count > 0) {
-        badge.textContent = String(count);
-        badge.classList.remove('hidden');
-        badge.classList.add('flex');
-      } else {
-        badge.textContent = '';
-        badge.classList.remove('flex');
-        badge.classList.add('hidden');
-      }
+      // One badge in the desktop bar, one in the phone header.
+      document.querySelectorAll('#ft-notif-badge, [data-notif-badge]').forEach((badge) => {
+        badge.textContent = count > 0 ? String(count) : '';
+        badge.classList.toggle('hidden', count <= 0);
+        badge.classList.toggle('flex', count > 0);
+      });
     }
 
     async function poll() {

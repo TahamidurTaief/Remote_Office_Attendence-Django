@@ -229,7 +229,7 @@
                 var self = this;
                 setTimeout(function () { self.justOpened = false; }, 200);
 
-                this.$nextTick(function () {
+                this.loadPanel().then(function () {
                     const menu = self.$refs.contextMenu;
                     if (menu) {
                         const actualW = menu.offsetWidth || 280;
@@ -243,6 +243,17 @@
                     }
                     if (window.lucide) window.lucide.createIcons();
                 });
+            },
+            // The window itself is fetched once, the first time somebody opens the menu.
+            loadPanel: function () {
+                const slot = this.$refs.panel, self = this;
+                if (!this._panel) {
+                    this._panel = fetch(slot.dataset.src, { credentials: 'same-origin' })
+                        .then(function (response) { if (!response.ok || response.redirected) throw new Error('menu'); return response.text(); })
+                        .then(function (html) { slot.innerHTML = html; })
+                        .catch(function () { self._panel = null; self.open = false; });
+                }
+                return this._panel.then(function () { return new Promise(function (done) { setTimeout(done, 20); }); });
             },
             triggerItemAction: function (action) {
                 this.open = false;

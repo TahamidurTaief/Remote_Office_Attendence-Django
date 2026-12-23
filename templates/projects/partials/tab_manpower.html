@@ -3,7 +3,7 @@
     {% for mp in manpower_logs %}
     <c-mobile-record-card
         title="{{ mp.trade }}"
-        subtitle="{{ mp.date|date:'d M Y' }}"
+        subtitle="{{ mp.date|ft_date }}"
         status="{% if mp.present_count is not None %}Logged{% else %}Pending{% endif %}">
         <c-slot name="meta">
             <span>Required: {% if mp.required_count is not None %}{{ mp.required_count }}{% else %}—{% endif %}</span>
@@ -36,7 +36,7 @@
             </c-slot>
             {% for mp in manpower_logs %}
             <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300">{{ mp.date|date:"d/m/Y" }}</td>
+                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300">{{ mp.date|ft_date }}</td>
                 <td class="py-2.5 px-3 text-[12px] font-semibold text-gray-800 dark:text-gray-200">{{ mp.trade }}</td>
                 <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if mp.required_count is not None %}{{ mp.required_count }}{% else %}—{% endif %}</td>
                 <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if mp.present_count is not None %}{{ mp.present_count }}{% else %}—{% endif %}</td>

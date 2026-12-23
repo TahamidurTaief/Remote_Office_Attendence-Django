@@ -771,6 +771,109 @@ class RBACRegistryService:
                 }
             ]
         },
+        {
+            'code': 'crm',
+            'name': 'CRM',
+            'icon': 'target',
+            'sort_order': 25,
+            'submodules': [
+                {
+                    'code': 'crm_menu',
+                    'name': 'Sales & Service',
+                    'icon': 'target',
+                    'menus': [
+                        {
+                            'code': 'crm_overview',
+                            'name': 'CRM Overview',
+                            'route': 'crm:overview',
+                            'fallback_url': '/crm/',
+                            'description': 'Today: overdue leads, follow-ups and open deals',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_leads',
+                            'name': 'Leads',
+                            'route': 'crm:lead_list',
+                            'fallback_url': '/crm/leads/',
+                            'description': 'New enquiries of every business unit',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_pipeline',
+                            'name': 'Pipeline',
+                            'route': 'crm:pipeline',
+                            'fallback_url': '/crm/pipeline/',
+                            'description': 'Deals by stage',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_accounts',
+                            'name': 'Accounts',
+                            'route': 'crm:account_list',
+                            'fallback_url': '/crm/accounts/',
+                            'description': 'Companies and private customers',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_contacts',
+                            'name': 'Contacts',
+                            'route': 'crm:contact_list',
+                            'fallback_url': '/crm/contacts/',
+                            'description': 'People at customers',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_quotations',
+                            'name': 'Quotations',
+                            'route': 'crm:quotation_list',
+                            'fallback_url': '/crm/quotations/',
+                            'description': 'Quotations, approval and answers',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_service',
+                            'name': 'AMC & Service',
+                            'route': 'crm:service',
+                            'fallback_url': '/crm/service/',
+                            'description': 'Maintenance contracts, visits, surveys and tickets',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_followups',
+                            'name': 'Activities & Follow-ups',
+                            'route': 'crm:followups',
+                            'fallback_url': '/crm/follow-ups/',
+                            'description': 'Planned calls and the activity log',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_products',
+                            'name': 'Products',
+                            'route': 'crm:product_list',
+                            'fallback_url': '/crm/products/',
+                            'description': 'Catalogue and prices',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_reports',
+                            'name': 'CRM Reports',
+                            'route': 'crm:reports',
+                            'fallback_url': '/crm/reports/',
+                            'description': 'Funnel, forecast, sources and response times',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'crm_settings',
+                            'name': 'CRM Settings',
+                            'route': 'settings:crm',
+                            'fallback_url': '/settings/crm/',
+                            'description': 'Rules, business units, stages and website connections',
+                            'submenus': []
+                        },
+                    ]
+                }
+            ]
+        },
         {'code': 'reports', 'name': 'Reports & Analytics', 'icon': 'bar-chart-2', 'sort_order': 140, 'submodules': []},
         {'code': 'audit', 'name': 'Audit Log & Trash', 'icon': 'history', 'sort_order': 150, 'submodules': []},
         {'code': 'notifications', 'name': 'System Notifications', 'icon': 'bell', 'sort_order': 160, 'submodules': []},

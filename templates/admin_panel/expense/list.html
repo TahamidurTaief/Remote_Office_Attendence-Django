@@ -125,7 +125,7 @@
                     <c-badge variant="neutral" label="{{ exp.category|default:'General' }}"></c-badge>
                 </td>
                 <td class="whitespace-nowrap font-bold text-xs text-slate-900 dark:text-slate-100">
-                    BDT {{ exp.amount }}
+                    {{ exp.amount|money }}
                 </td>
                 <td class="whitespace-nowrap">
                     <span class="text-xs text-slate-600 dark:text-slate-400">{{ exp.project.name|default:"-" }}</span>

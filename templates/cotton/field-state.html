@@ -1,0 +1,7 @@
+{% comment %} c-field-state: tells whether a crmFieldForm is sent, waiting for a connection or refused. {% endcomment %}
+<div role="status" aria-live="polite" class="text-[13px]">
+  <p x-show="state === 'waiting'" x-cloak class="text-amber-700 dark:text-amber-300">Saved on this device. It is sent when the connection is back and this page is open.</p>
+  <p x-show="state === 'draft' && !error" x-cloak style="color:var(--text-muted)">Your earlier text was restored.</p>
+  <p x-show="state === 'sending'" x-cloak style="color:var(--text-muted)">Sending</p>
+  <p x-show="error" x-cloak class="ft-error-text" x-text="error"></p>
+</div>

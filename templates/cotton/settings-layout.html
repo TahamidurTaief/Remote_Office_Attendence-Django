@@ -8,9 +8,9 @@
     <c-page-header title="{{ title }}" subtitle="{{ subtitle }}" icon="{{ icon }}">
       <c-slot name="actions">{{ actions }}</c-slot>
     </c-page-header>
-    <div class="grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)] items-start">
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[200px_minmax(0,1fr)] items-start">
       {% settings_navigation as links %}
-      <nav aria-label="Settings pages" class="flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible lg:sticky lg:top-2 pb-1">
+      <nav aria-label="Settings pages" class="min-w-0 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible lg:sticky lg:top-2 pb-1">
         {% for link in links %}
         <a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %}
            class="shrink-0 flex items-center gap-2 px-3 min-h-[44px] lg:min-h-[34px] rounded-btn text-[13px] font-medium whitespace-nowrap hover:bg-[var(--surface-2)]"

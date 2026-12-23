@@ -1,0 +1,40 @@
+<c-crm-page title="Pipeline" subtitle="Open deals by stage" icon="kanban">
+  <c-slot name="actions">{% if may.add %}<c-button href="{% url 'crm:opportunity_add' %}?unit={{ unit.pk }}" icon="plus">New deal</c-button>{% endif %}</c-slot>
+  <nav class="flex overflow-x-auto scrollbar-hide border-b" style="border-color:var(--border)" aria-label="Business units">
+    {% for item in units %}<a class="ft-tab" href="?unit={{ item.pk }}" {% if item.pk == unit.pk %}aria-current="page"{% endif %}>{{ item.name }}</a>{% endfor %}
+  </nav>
+  <form method="get" class="flex flex-wrap gap-2" role="search"><input type="hidden" name="unit" value="{{ unit.pk }}">
+    <div class="w-full sm:w-64"><label class="sr-only" for="crm-q">Search deals</label><input type="search" name="q" id="crm-q" value="{{ q }}" class="ft-input" placeholder="Deal or customer" data-search-focus></div>
+    <div class="flex-1 sm:flex-none"><label class="sr-only" for="deal-owner">Owner</label><select class="ft-input" name="owner" id="deal-owner" onchange="this.form.submit()"><option value="">Owner: all</option>{% for key, label in owners %}<option value="{{ key }}" {% if key|stringformat:'s' == owner %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <c-button type="submit" variant="secondary" icon="search">Search</c-button>
+  </form>
+  {% if not has_deals and not q and not owner %}
+  {% url 'crm:opportunity_add' as add_href %}
+  <div class="ft-card"><c-empty-state icon="kanban" title="No deals in {{ unit.name }}" description="A deal starts when you turn a lead into one." action_label="{% if may.add %}New deal{% endif %}" action_href="{{ add_href }}?unit={{ unit.pk }}"></c-empty-state></div>
+  {% else %}
+  <div x-data="crmBoard" data-first="{{ columns.0.stage.pk }}">
+    <div class="md:hidden mb-3"><label class="sr-only" for="stage-tab">Stage</label>
+      <select id="stage-tab" class="ft-input !h-11" x-model="phone">{% for column in columns %}<option value="{{ column.stage.pk }}">{{ column.stage.name }} ({{ column.count }})</option>{% endfor %}</select></div>
+    <div class="md:flex md:gap-3 md:overflow-x-auto md:pb-3 items-start">
+      {% for column in columns %}
+      <section data-stage="{{ column.stage.pk }}" data-outcome="{% if column.stage.is_won %}won{% elif column.stage.is_lost %}lost{% endif %}" aria-label="{{ column.stage.name }}"
+               class="md:w-[264px] md:shrink-0 md:!block rounded-card p-2" style="background:var(--surface-2)" :class="phone == '{{ column.stage.pk }}' ? '' : 'hidden'"
+               :style="over == '{{ column.stage.pk }}' ? 'background:var(--primary-light)' : 'background:var(--surface-2)'"
+               @dragover.prevent="over = '{{ column.stage.pk }}'" @dragleave.self="over = null" @drop.prevent="drop('{{ column.stage.pk }}')">
+        <header class="flex items-baseline justify-between gap-2 px-1 pb-2"><h2 class="text-[13px] font-semibold truncate">{{ column.stage.name }} <span class="font-normal" style="color:var(--text-muted)" data-count>{{ column.count }}</span></h2>
+          <span class="text-[11px] shrink-0" style="color:var(--text-muted)" data-amount>{{ column.amount|money }}</span></header>
+        <div class="space-y-2 md:max-h-[65vh] md:overflow-y-auto min-h-[60px]" data-cards>{% include 'crm/_cards.html' with cards=column.cards stage=column.stage next_offset=column.next_offset %}</div>
+      </section>
+      {% endfor %}
+    </div>
+    {% if may.edit %}
+    <c-modal id="move-deal" title="Move the deal to" size="sm"><div class="space-y-1">
+      {% for column in columns %}<button type="button" class="ft-menu-item !min-h-[44px]" @click="$dispatch('close-modal', {id: 'move-deal'}); request(card, '{{ column.stage.pk }}')">{{ column.stage.name }}</button>{% endfor %}</div></c-modal>
+    <c-modal id="lost-deal" title="Why was it lost?" size="sm"><div class="space-y-3">
+      <div><label class="ft-label" for="lost-reason">Reason</label><select id="lost-reason" class="ft-input" x-model="reason"><option value="">Choose a reason</option>{% for key, label in lost_reasons %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+      <div><label class="ft-label" for="lost-note">Note</label><input id="lost-note" class="ft-input" x-model="note" maxlength="300"></div>
+      <div class="flex justify-end"><button type="button" class="ft-btn ft-btn-primary ft-btn-md" :disabled="!reason" @click="$dispatch('close-modal', {id: 'lost-deal'}); send()">Move to lost</button></div></div></c-modal>
+    {% endif %}
+  </div>
+  {% endif %}
+</c-crm-page>

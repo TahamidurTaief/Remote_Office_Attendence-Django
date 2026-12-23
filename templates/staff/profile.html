@@ -123,8 +123,8 @@
                     {% for att in attendance_page %}
                     <tr class="hover:bg-gray-50 transition-colors">
                         <td class="px-4 py-2 whitespace-nowrap text-xs font-bold text-gray-900">{{ att.date }}</td>
-                        <td class="px-4 py-2 whitespace-nowrap text-xs text-gray-700">{{ att.check_in_time|time:"h:i A" }}</td>
-                        <td class="px-4 py-2 whitespace-nowrap text-xs text-gray-500">{{ att.check_out_time|time:"h:i A"|default:"—" }}</td>
+                        <td class="px-4 py-2 whitespace-nowrap text-xs text-gray-700">{{ att.check_in_time|ft_time }}</td>
+                        <td class="px-4 py-2 whitespace-nowrap text-xs text-gray-500">{{ att.check_out_time|ft_time|default:"—" }}</td>
                         <td class="px-4 py-2 whitespace-nowrap">
                             <div class="flex items-center gap-1.5">
                                 {% if att.type == 'field' %}

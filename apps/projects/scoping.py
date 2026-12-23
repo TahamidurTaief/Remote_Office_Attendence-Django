@@ -231,7 +231,8 @@ def get_scoped_project_or_404(user, pk, codename='projects.view', action='view',
     from apps.projects.models import Project
 
     scoped_qs = get_scoped_project_queryset(user, codename=codename, action=action, base_qs=base_qs)
-    if not scoped_qs.filter(pk=pk).exists():
+    project = None if select_for_update else scoped_qs.filter(pk=pk).first()
+    if project is None and not (select_for_update and scoped_qs.filter(pk=pk).exists()):
         if Project.objects.filter(pk=pk).exists():
             raise PermissionDenied("You do not have permission to access this project.")
         raise Http404("Project not found.")
@@ -239,7 +240,7 @@ def get_scoped_project_or_404(user, pk, codename='projects.view', action='view',
     if select_for_update:
         # Lock base row without DISTINCT / OUTER JOIN so PostgreSQL FOR UPDATE succeeds
         return Project.objects.select_for_update().get(pk=pk)
-    return scoped_qs.filter(pk=pk).first()
+    return project
 
 
 def get_scoped_project_task_queryset(user, action='view', base_qs=None):

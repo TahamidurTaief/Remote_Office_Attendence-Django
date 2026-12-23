@@ -1,0 +1,55 @@
+<c-crm-page title="{{ view.title }}" subtitle="{{ view.subtitle }}" icon="{{ view.icon }}">
+  <c-slot name="actions">
+    {% if view.add_url and may.add %}{% url view.add_url as add_href %}<c-button href="{{ add_href }}" icon="plus">{{ view.add_label }}</c-button>{% endif %}
+    {% if may.export or view.import_kind and may.add %}
+    <c-more-menu>
+      {% if view.import_kind and may.add %}<a class="ft-menu-item" href="{% url 'crm:import' view.import_kind %}"><i data-lucide="upload" class="w-4 h-4"></i>Import from a file</a>{% endif %}
+      {% if may.export %}
+      <a class="ft-menu-item" href="{% query_with export='csv' %}"><i data-lucide="download" class="w-4 h-4"></i>Export as CSV</a>
+      <a class="ft-menu-item" href="{% query_with export='xlsx' %}"><i data-lucide="file-spreadsheet" class="w-4 h-4"></i>Export as Excel</a>
+      {% endif %}
+    </c-more-menu>
+    {% endif %}
+  </c-slot>
+  <div x-data="crmList('{{ view.page }}', [{% for column in view.columns %}{% if column.kind != 'title' %}{key:'{{ column.key }}',label:'{{ column.label|escapejs }}',on:{% if column in shown %}true{% else %}false{% endif %}},{% endif %}{% endfor %}])">
+    <div class="flex flex-wrap items-end gap-2 mb-3">
+      <form method="get" class="flex flex-wrap items-end gap-2 basis-full md:basis-0 md:flex-1 min-w-0" role="search"
+            hx-get="{{ request.path }}" hx-target="#crm-list" hx-push-url="true" hx-trigger="change, submit, input delay:350ms from:#crm-q">
+        <div class="w-full sm:w-56"><label class="sr-only" for="crm-q">{{ view.search_hint }}</label>
+          <input id="crm-q" type="search" name="q" value="{{ used.q }}" class="ft-input" placeholder="{{ view.search_hint }}" data-search-focus></div>
+        {% if active_tab %}<input type="hidden" name="tab" value="{{ active_tab.key }}">{% endif %}
+        {% if sort %}<input type="hidden" name="sort" value="{{ sort }}">{% endif %}
+        {% for filter in filter_list %}
+        <div class="flex-1 min-w-[130px] md:max-w-[150px]"><label class="sr-only" for="f-{{ filter.item.name }}">{{ filter.item.label }}</label>
+          <select class="ft-input" name="{{ filter.item.name }}" id="f-{{ filter.item.name }}">
+            <option value="">{{ filter.item.label }}: all</option>
+            {% for key, label in filter.choices %}<option value="{{ key }}" {% if key|stringformat:'s' == filter.value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></div>
+        {% endfor %}
+        <noscript><button class="ft-btn ft-btn-secondary ft-btn-md">Filter</button></noscript>
+      </form>
+      <c-more-menu label="Saved views" icon="bookmark">
+        {% for item in saved_views %}
+        <div class="flex items-center"><a class="ft-menu-item" href="{{ request.path }}?{{ item.query }}">{{ item.name }}{% if item.is_shared %}<span class="text-[11px]" style="color:var(--text-muted)">shared</span>{% endif %}</a>
+          {% if item.user_id == request.user.pk %}<form method="post" action="{% url 'crm:delete_view' item.pk %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="ft-menu-item !w-10 justify-center" aria-label="Delete view {{ item.name }}"><i data-lucide="x" class="w-4 h-4"></i></button></form>{% endif %}</div>
+        {% endfor %}
+        <button type="button" class="ft-menu-item" @click="$dispatch('open-modal', {id: 'save-view'})"><i data-lucide="plus" class="w-4 h-4"></i>Save this view</button>
+      </c-more-menu>
+      <div class="hidden md:block"><c-more-menu label="Choose columns" icon="columns-3">
+        <template x-for="column in columns" :key="column.key">
+          <label class="ft-menu-item cursor-pointer"><input type="checkbox" class="ft-checkbox" :checked="column.on" @change="toggle(column)"><span x-text="column.label"></span></label>
+        </template>
+      </c-more-menu></div>
+    </div>
+    <div id="crm-list" class="ft-card overflow-hidden" aria-live="polite">{% include 'crm/_list_body.html' %}</div>
+    {% if view.bulk and may.edit %}{% include 'crm/_bulk.html' %}{% endif %}
+  </div>
+  <c-modal id="save-view" title="Save this view" size="sm">
+    <form method="post" action="{% url 'crm:save_view' %}" class="space-y-4" x-data @submit="$refs.query.value = window.location.search">
+      {% csrf_token %}<input type="hidden" name="page" value="{{ view.page }}"><input type="hidden" name="query" x-ref="query" value="{{ request.GET.urlencode }}">
+      <c-input name="name" id="view-name" label="Name" placeholder="My hot leads" required="1"></c-input>
+      {% if may.approve %}<label class="flex items-center gap-2 text-[13px] min-h-[44px]"><input type="checkbox" class="ft-checkbox" name="shared">Show it to everybody</label>{% endif %}
+      <div class="flex justify-end"><c-button type="submit">Save view</c-button></div>
+    </form>
+  </c-modal>
+</c-crm-page>

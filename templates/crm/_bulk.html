@@ -1,0 +1,30 @@
+<div x-show="chosen.length" x-cloak class="sticky bottom-0 z-20 mt-3 p-3 rounded-card border shadow-lg flex flex-wrap items-center gap-2" style="background:var(--surface);border-color:var(--border)">
+  <p class="text-[13px] mr-auto" role="status"><strong x-text="chosen.length"></strong> ticked</p>
+  <c-button variant="secondary" icon="user-check" @click="$dispatch('open-modal', {id: 'bulk-assign'})">Assign</c-button>
+  <c-button variant="secondary" icon="archive" @click="$dispatch('open-modal', {id: 'bulk-lost'})">Close as lost</c-button>
+  {% if may.delete %}<c-button variant="danger" icon="trash-2" @click="$dispatch('open-modal', {id: 'bulk-delete'})">Delete</c-button>{% endif %}
+</div>
+<c-modal id="bulk-assign" title="Assign leads" size="sm">
+  <form method="post" action="{% url 'crm:lead_bulk' %}" class="space-y-4">{% csrf_token %}<input type="hidden" name="action" value="assign"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <template x-for="id in chosen" :key="id"><input type="hidden" name="ids" :value="id"></template>
+    <div><label class="ft-label" for="bulk-owner">Hand to</label><select class="ft-input" name="owner" id="bulk-owner" required><option value="">Choose a person</option>{% for key, label in assignees %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select>
+      {% if not assignees %}<p class="ft-help-text">Add sales people to a business unit in Settings, CRM.</p>{% endif %}</div>
+    <div class="flex justify-end"><c-button type="submit">Assign</c-button></div>
+  </form>
+</c-modal>
+<c-modal id="bulk-lost" title="Close leads as lost" size="sm">
+  <form method="post" action="{% url 'crm:lead_bulk' %}" class="space-y-4">{% csrf_token %}<input type="hidden" name="action" value="lost"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <template x-for="id in chosen" :key="id"><input type="hidden" name="ids" :value="id"></template>
+    <div><label class="ft-label" for="bulk-reason">Why?</label><select class="ft-input" name="reason" id="bulk-reason" required><option value="">Choose a reason</option>{% for key, label in lost_reasons %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+    <div class="flex justify-end"><c-button type="submit">Close leads</c-button></div>
+  </form>
+</c-modal>
+{% if may.delete %}
+<c-modal id="bulk-delete" title="Move leads to trash" size="sm">
+  <form method="post" action="{% url 'crm:lead_bulk' %}" class="space-y-4">{% csrf_token %}<input type="hidden" name="action" value="delete"><input type="hidden" name="next" value="{{ request.get_full_path }}">
+    <template x-for="id in chosen" :key="id"><input type="hidden" name="ids" :value="id"></template>
+    <p class="text-[13px]">Move <strong x-text="chosen.length"></strong> lead(s) to the trash? An administrator can restore them.</p>
+    <div class="flex justify-end gap-2"><c-button variant="secondary" @click="$dispatch('close-modal', {id: 'bulk-delete'})">Keep them</c-button><c-button type="submit" variant="danger">Move to trash</c-button></div>
+  </form>
+</c-modal>
+{% endif %}

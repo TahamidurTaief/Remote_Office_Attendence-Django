@@ -80,5 +80,6 @@ urlpatterns = [
     path('ai/smart-reports/', views.AIWorkspaceView.as_view(), {'submodule': 'smart-reports'}, name='ai_smart_reports'),
     path('ai/settings/', views.AIWorkspaceView.as_view(), {'submodule': 'settings'}, name='ai_settings'),
     path('ai/settings/save/', views.AISettingsSaveView.as_view(), name='ai_settings_save'),
-    path('ai/chatbot/dummy-response/', views.AIChatbotDummyResponseView.as_view(), name='ai_chatbot_response'),
+    path('ai/chatbot/panel/', views.AIPanelView.as_view(), name='ai_panel'),
+    path('ai/chatbot/response/', views.AIChatbotResponseView.as_view(), name='ai_chatbot_response'),
 ]

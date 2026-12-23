@@ -1,0 +1,33 @@
+{% load static %}
+<c-settings-layout title="{{ unit.name }}" subtitle="Pipeline, questions and people of this unit.">
+  <script src="{% static 'js/crm.js' %}"></script>
+  {% include 'crm/settings/_tabs.html' with tab='units' %}
+  <form method="post" class="space-y-4" x-data="ftDirtyForm" novalidate>{% csrf_token %}
+    {% if error %}<c-alert variant="error" title="Nothing was saved" message="{{ error }}"></c-alert>{% endif %}<c-form-error-summary :form="form"></c-form-error-summary>
+    <fieldset class="space-y-4" {% if not can_edit %}disabled{% endif %}>
+      <section class="ft-card p-4 space-y-3" x-data="crmRows({{ stages_json }}, {id: '', name: '', probability: 0, sla_days: '', required: [], outcome: ''})"><h2 class="text-[14px] font-semibold">Pipeline stages</h2><p class="text-[12px]" style="color:var(--text-muted)">A deal moves from top to bottom. "Needs" lists what must be filled in before a deal may enter the stage.</p>
+        <input type="hidden" name="stages" :value="json">
+        <template x-for="(row, index) in rows" :key="row._key"><div class="grid grid-cols-2 md:grid-cols-[minmax(0,2fr)_80px_90px_110px_minmax(0,2fr)_auto] gap-2 items-end pb-3 border-b" style="border-color:var(--border)">
+          <div class="col-span-2 md:col-span-1"><label class="ft-label" :for="`s-n-${row._key}`">Stage</label><input class="ft-input" :id="`s-n-${row._key}`" x-model="row.name" maxlength="60"></div>
+          <div><label class="ft-label" :for="`s-p-${row._key}`">Chance %</label><input class="ft-input" inputmode="numeric" :id="`s-p-${row._key}`" x-model="row.probability" :disabled="row.outcome !== ''"></div>
+          <div><label class="ft-label" :for="`s-d-${row._key}`">Days allowed</label><input class="ft-input" inputmode="numeric" :id="`s-d-${row._key}`" x-model="row.sla_days"></div>
+          <div><label class="ft-label" :for="`s-o-${row._key}`">Means</label><select class="ft-input" :id="`s-o-${row._key}`" x-model="row.outcome"><option value="">Open</option><option value="won">Won</option><option value="lost">Lost</option></select></div>
+          <details class="col-span-2 md:col-span-1 self-center"><summary class="text-[12px] cursor-pointer min-h-[44px] md:min-h-0 flex items-center" x-text="row.required.length ? `Needs ${row.required.length} thing(s)` : 'Needs nothing'"></summary>{% for key, label in requirable %}<label class="flex items-center gap-2 text-[12px] min-h-[36px] sm:min-h-[26px]"><input type="checkbox" class="ft-checkbox" value="{{ key }}" x-model="row.required">{{ label }}</label>{% endfor %}</details>
+          <c-row-buttons></c-row-buttons></div></template>
+        <c-button variant="secondary" size="sm" icon="plus" @click="add()">Add stage</c-button></section>
+      <section class="ft-card p-4 space-y-3" x-data="crmRows({{ members_json }}, {id: '', employee: '', cities: '', receives: true})"><h2 class="text-[14px] font-semibold">Sales people</h2><p class="text-[12px]" style="color:var(--text-muted)">New leads go round among them. People on leave or absent are skipped. Their role still decides what they see.</p>
+        <input type="hidden" name="members" :value="json">
+        <template x-for="(row, index) in rows" :key="row._key"><div class="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_minmax(0,2fr)_auto_auto] gap-2 items-end pb-2">
+          <div><label class="ft-label" :for="`m-e-${row._key}`">Person</label><select class="ft-input" :id="`m-e-${row._key}`" x-model="row.employee"><option value="">Choose</option>{% for key, label in people %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+          <div><label class="ft-label" :for="`m-c-${row._key}`">Only these cities</label><input class="ft-input" :id="`m-c-${row._key}`" x-model="row.cities" placeholder="Everywhere" maxlength="300"></div>
+          <label class="flex items-center gap-2 text-[12px] min-h-[44px] sm:min-h-[34px]"><input type="checkbox" class="ft-checkbox" x-model="row.receives">Receives leads</label><c-row-buttons sort=""></c-row-buttons></div></template>
+        <c-button variant="secondary" size="sm" icon="plus" @click="add()">Add person</c-button></section>
+      <section class="ft-card p-4 space-y-3" x-data="crmRows({{ questions_json }}, {key: '', label: '', type: 'text', choices: ''})"><h2 class="text-[14px] font-semibold">Questions on a lead</h2><input type="hidden" name="questions" :value="json">
+        <template x-for="(row, index) in rows" :key="row._key"><div class="grid grid-cols-1 sm:grid-cols-[minmax(0,2fr)_120px_minmax(0,3fr)_auto] gap-2 items-end pb-2">
+          <div><label class="ft-label" :for="`q-l-${row._key}`">Question</label><input class="ft-input" :id="`q-l-${row._key}`" x-model="row.label" maxlength="80"></div>
+          <div><label class="ft-label" :for="`q-t-${row._key}`">Answer</label><select class="ft-input" :id="`q-t-${row._key}`" x-model="row.type"><option value="text">Text</option><option value="number">Number</option><option value="choice">Choice</option></select></div>
+          <div><label class="ft-label" :for="`q-c-${row._key}`">Choices, separated by commas</label><input class="ft-input" :id="`q-c-${row._key}`" x-model="row.choices" :disabled="row.type !== 'choice'"></div><c-row-buttons></c-row-buttons></div></template>
+        <c-button variant="secondary" size="sm" icon="plus" @click="add()">Add question</c-button></section>
+      <c-settings-card title="Unit" description="Name, contact lines on quotations and rules for won deals.">{% for field in form %}{% if field.name == 'quote_terms' or field.name == 'checklist' %}<c-form-field :field="field" extra_class="sm:col-span-2"></c-form-field>{% else %}<c-form-field :field="field"></c-form-field>{% endif %}{% endfor %}</c-settings-card>
+    </fieldset>{% if can_edit %}<c-save-bar cancel_href="{% url 'settings:crm_units' %}"></c-save-bar>{% endif %}</form>
+</c-settings-layout>

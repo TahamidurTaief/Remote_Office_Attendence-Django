@@ -10,9 +10,9 @@
             <h1 class="text-xl font-bold text-slate-800 dark:text-white mt-1 flex items-center gap-2">
                 <i data-lucide="calendar-days" class="w-6 h-6 text-primary"></i>
                 {% if is_date_range %}
-                    Daily Attendance Report — {{ date_from|date:"M d, Y" }} to {{ date_to|date:"M d, Y" }}
+                    Daily Attendance Report — {{ date_from|ft_date }} to {{ date_to|ft_date }}
                 {% else %}
-                    Daily Attendance Report — {{ report_date|date:"F d, Y" }}
+                    Daily Attendance Report — {{ report_date|ft_date }}
                 {% endif %}
             </h1>
         </div>
@@ -148,7 +148,7 @@
                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <!-- Date -->
                     <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">
-                        <c-badge variant="neutral" label="{{ row.date|date:'d M Y' }}" ></c-badge>
+                        <c-badge variant="neutral" label="{{ row.date|ft_date }}" ></c-badge>
                     </td>
                     <!-- Employee -->
                     <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
@@ -313,7 +313,7 @@
     if (event) event.stopPropagation();
     const table = document.getElementById('dailyReportTable');
     if (!table) {
-      alert('No daily report table available to copy.');
+      window.showToast('No daily report table available to copy.', 'error');
       return;
     }
     let tsv = [];
@@ -327,7 +327,7 @@
     const text = tsv.join('\n');
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(() => {
-        alert('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.');
+        window.showToast('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.', 'success');
       }).catch(() => fallbackCopyTSV(text));
     } else {
       fallbackCopyTSV(text);
@@ -344,9 +344,9 @@
     ta.select();
     try {
       document.execCommand('copy');
-      alert('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.');
+      window.showToast('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.', 'success');
     } catch (err) {
-      alert('Failed to copy to clipboard automatically. Please select the table and copy manually.');
+      window.showToast('Failed to copy to clipboard automatically. Please select the table and copy manually.', 'error');
     }
     document.body.removeChild(ta);
   }

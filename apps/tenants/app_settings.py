@@ -124,7 +124,38 @@ SECTIONS = {section.key: section for section in (
             Field('smtp_password', 'Password', 'secret'),
             Field('from_email', 'Sender address', 'email', help='Shown as the sender of quotations and reminders.'),
         )),
+        Card('CRM reminders', 'In-app and push. Each person can mute them in their own preferences.', (
+            Field('crm_digest', 'Morning summary of due follow-ups', 'bool', True),
+            Field('crm_digest_time', 'Send the summary at', 'time', '09:00'),
+            Field('crm_followup_minutes', 'Remind before a follow-up', 'int', 15, min=5, max=120, suffix='minutes'),
+        )),
     )),
+    Section('crm', 'CRM rules', 'Assignment, response times, quotations and service contracts.', (
+        Card('New leads', 'What happens when an enquiry arrives.', (
+            Field('auto_assign', 'Assign new leads automatically', 'bool', True,
+                  help='Round robin among the sales people of the business unit who are not on leave or absent.'),
+            Field('sla_minutes', 'First response within', 'int', 30, min=5, max=2880, suffix='working minutes'),
+            Field('work_start', 'Working day starts', 'time', '09:00'),
+            Field('work_end', 'Working day ends', 'time', '18:00'),
+            Field('work_days', 'Working days', 'multi', ['5', '6', '0', '1', '2', '3'], choices=WEEKDAYS),
+            Field('duplicate_days', 'Merge repeat enquiries within', 'int', 90, min=1, max=365, suffix='days',
+                  help='Same phone or email on an open lead adds "Repeat enquiry" to it instead of a second lead.'),
+        )),
+        Card('Follow-up', 'When the system asks for attention.', (
+            Field('stale_days', 'Lead is stale after', 'int', 7, min=1, max=90, suffix='days without activity'),
+            Field('no_answer_limit', 'Suggest closing after', 'int', 3, min=2, max=10, suffix='unanswered calls'),
+            Field('no_answer_days', 'Try an unanswered call again after', 'int', 2, min=1, max=14, suffix='days'),
+        )),
+        Card('Quotations', 'Applied when a quotation is created or submitted.', (
+            Field('discount_limit', 'Discount allowed without approval', 'int', 10, min=0, max=100, suffix='%'),
+            Field('quote_valid_days', 'Quotations are valid for', 'int', 15, min=1, max=180, suffix='days'),
+            Field('default_tax', 'Default VAT', 'int', 0, min=0, max=30, suffix='%'),
+        )),
+        Card('Service & privacy', '', (
+            Field('ticket_sla_hours', 'Resolve service tickets within', 'int', 48, min=1, max=720, suffix='hours'),
+            Field('ai_mask_contacts', 'Hide customer phone numbers and emails from the AI assistant', 'bool', True),
+        )),
+    ), 'crm_crm_settings.view', 'crm_crm_settings.edit'),
 )}
 
 

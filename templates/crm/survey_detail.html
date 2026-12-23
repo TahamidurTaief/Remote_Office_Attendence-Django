@@ -1,0 +1,17 @@
+<c-crm-page title="{{ survey.opportunity.account.name }}" subtitle="Site survey, {{ survey.scheduled_at|ft_datetime }}" icon="clipboard-list" back_href="{% url 'crm:service' %}" back_label="AMC & Service">
+  <c-slot name="actions"><c-badge variant="{{ tone }}" label="{{ survey.get_status_display }}" size="md"></c-badge>
+    {% if may.edit and survey.status == 'scheduled' %}<c-more-menu><a class="ft-menu-item" href="{% url 'crm:survey_edit' survey.pk %}"><i data-lucide="calendar" class="w-4 h-4"></i>Change time or engineer</a><form method="post" action="{% url 'crm:survey_cancel' survey.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="x" class="w-4 h-4"></i>Cancel the survey</button></form></c-more-menu>{% endif %}</c-slot>
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      {% if survey.status == 'scheduled' and may.edit %}
+      <form method="post" action="{% url 'crm:survey_complete' survey.pk %}" class="ft-card p-4 space-y-4" x-data="crmFieldForm('survey-{{ survey.pk }}')">{% csrf_token %}
+        <h2 class="text-[14px] font-semibold">On site</h2><c-field-state></c-field-state>
+        <fieldset><legend class="ft-label">Checked</legend>{% for index, item, ticked in checklist %}<label class="flex items-center gap-3 min-h-[44px] text-[13px]"><input type="checkbox" class="ft-checkbox" name="check-{{ index }}" {% if ticked %}checked{% endif %}>{{ item }}</label>{% endfor %}</fieldset>
+        <div><label class="ft-label" for="findings">Findings and measurements</label><textarea class="ft-input" id="findings" name="findings" rows="6" maxlength="10000"></textarea></div>
+        <button class="ft-btn ft-btn-primary ft-btn-md w-full sm:w-auto min-h-[44px]" :disabled="state === 'sending'">Finish survey</button></form>
+      {% else %}<c-card title="Result"><ul class="py-1">{% for index, item, ticked in checklist %}<li class="flex items-center gap-2 py-1 text-[13px]"><i data-lucide="{% if ticked %}check{% else %}minus{% endif %}" class="w-4 h-4"></i>{{ item }}<span class="sr-only">{% if ticked %}checked{% else %}not checked{% endif %}</span></li>{% endfor %}</ul><p class="text-[13px] whitespace-pre-line break-words py-1">{{ survey.findings }}</p></c-card>{% endif %}
+      {% include 'crm/_files.html' with may_upload=may.edit %}
+    </div>
+    <c-card title="Where"><div class="py-1 space-y-2">{% firstof survey.opportunity.contact.phone survey.opportunity.account.phone as number %}{% include 'crm/_contact_buttons.html' with phone_number=number email_address='' %}<dl>{% include 'crm/_facts.html' with label='Address' value=survey.address %}{% include 'crm/_facts.html' with label='Contact' value=survey.opportunity.contact.name %}{% include 'crm/_facts.html' with label='Engineer' value=survey.engineer.get_full_name|default:'Nobody yet' %}{% if sees_deal %}{% include 'crm/_facts.html' with label='Deal' value=survey.opportunity.name href=survey.opportunity.get_absolute_url %}{% endif %}{% include 'crm/_facts.html' with label='They need' value=survey.opportunity.requirement %}</dl></div></c-card>
+  </div>
+</c-crm-page>

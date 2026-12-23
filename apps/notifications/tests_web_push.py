@@ -65,6 +65,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
             notif_type='task_assigned',
             title='New Task',
             message='Complete site inspection',
+            target_url='/staff/tasks/',
         )
         fake_sub = object()
         fake_qs = MagicMock()
@@ -81,7 +82,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
         self.assertEqual(payload['title'], 'New Task')
         self.assertEqual(payload['body'], 'Complete site inspection')
         self.assertEqual(payload['tag'], 'ft-notif-42')
-        self.assertTrue(payload['url'].startswith('/'))
+        self.assertEqual(payload['url'], '/staff/tasks/')
         self.assertEqual(payload['icon'], '/static/icons/icon-192.png')
         self.assertEqual(payload['badge'], '/static/icons/icon-monochrome.png')
 

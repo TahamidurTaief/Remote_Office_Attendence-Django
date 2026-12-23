@@ -37,9 +37,9 @@
                     {% endif %}
 
                     <div class="text-[11px] text-gray-500 mt-1 space-y-0.5">
-                        <p>Assigned: <span class="font-medium text-gray-700">{{ assign.assigned_date|date:"M d, Y" }}</span> (Condition: {{ assign.get_condition_at_assignment_display }})</p>
+                        <p>Assigned: <span class="font-medium text-gray-700">{{ assign.assigned_date|ft_date }}</span> (Condition: {{ assign.get_condition_at_assignment_display }})</p>
                         {% if assign.returned_date %}
-                        <p>Returned: <span class="font-medium text-gray-700">{{ assign.returned_date|date:"M d, Y" }}</span> (Condition: {{ assign.get_condition_at_return_display }})</p>
+                        <p>Returned: <span class="font-medium text-gray-700">{{ assign.returned_date|ft_date }}</span> (Condition: {{ assign.get_condition_at_return_display }})</p>
                         {% endif %}
                     </div>
                 </div>

@@ -55,6 +55,6 @@
         <c-info-field label="Phone" value="{{ employee.phone|default:'' }}"></c-info-field>
         <c-info-field label="Branch" value="{{ employee.branch.name|default:'' }}"></c-info-field>
         <c-info-field label="Shift" value="{{ employee.shift|default:'' }}"></c-info-field>
-        <c-info-field label="Joined Date" value="{{ employee.joined_date|date:'M d, Y'|default:'' }}"></c-info-field>
+        <c-info-field label="Joined Date" value="{{ employee.joined_date|ft_date|default:'' }}"></c-info-field>
     </div>
 </c-card>

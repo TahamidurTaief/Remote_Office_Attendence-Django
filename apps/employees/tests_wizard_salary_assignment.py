@@ -108,7 +108,7 @@ class WizardSalaryAssignmentTests(TestCase):
         # 3. Profile Payroll tab shows BDT gross, structure, effective dates, and not Basic Salary/$
         detail_resp = client.get(reverse("employees:master_detail", kwargs={"pk": emp.pk}))
         self.assertEqual(detail_resp.status_code, 200)
-        self.assertContains(detail_resp, "BDT 28000.00")
+        self.assertContains(detail_resp, "৳ 28,000")
         # The structure's own field, not any "Standard" elsewhere on the page.
         self.assertRegex(detail_resp.content.decode(), r"Salary Structure</span>\s*<div[^>]*>\s*Standard\s*</div>")
         self.assertNotContains(detail_resp, "Basic Salary")

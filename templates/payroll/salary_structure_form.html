@@ -767,15 +767,15 @@
 
                 submitForm() {
                     if (!this.structureName.trim()) {
-                        alert("Please enter a structure name.");
+                        window.showToast("Please enter a structure name.", 'error');
                         return;
                     }
                     if (!this.isEarningBalanced) {
-                        alert("Earning percentages must total exactly 100.00%. Currently: " + this.earningPctTotal + "%.");
+                        window.showToast("Earning percentages must total exactly 100.00%. Currently: " + this.earningPctTotal + "%.", 'error');
                         return;
                     }
                     if (this.hasDuplicates) {
-                        alert("Please resolve duplicate salary components before saving.");
+                        window.showToast("Please resolve duplicate salary components before saving.", 'error');
                         return;
                     }
                     document.getElementById('salary-structure-form').submit();

@@ -37,6 +37,9 @@ class WorkflowStep(models.Model):
         default='static_role',
         help_text="Whether to resolve approver by static role or dynamic reporting manager"
     )
+    approver_permission = models.CharField(
+        max_length=100, blank=True,
+        help_text='People holding this permission may also decide, except on their own request.')
     sla_hours = models.PositiveIntegerField(null=True, blank=True, help_text="Static config SLA hours for step completion")
     escalation_role = models.CharField(max_length=50, blank=True)
     allow_return = models.BooleanField(default=True)

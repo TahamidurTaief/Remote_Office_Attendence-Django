@@ -1,6 +1,8 @@
+import ipaddress
 from copy import deepcopy
 from uuid import UUID
 
+from django.conf import settings
 from django.forms.models import model_to_dict
 from django.utils import timezone
 
@@ -95,26 +97,48 @@ def diff_snapshots(before, after):
     return changed
 
 
-def get_request_ip(request):
-    if not request:
-        return ""
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "")
+_PROXY_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"))
+
+
+def _is_internal(text):
+    try:
+        address = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return any(address in net for net in _PROXY_NETWORKS if net.version == address.version)
 
 
 def get_trusted_client_ip(request):
-    """Return client IP from REMOTE_ADDR, trusting X-Forwarded-For only when configured."""
-    if not request:
-        return ""
-    from django.conf import settings
+    """The visitor's address, which the visitor cannot choose.
 
-    if getattr(settings, "TRUST_X_FORWARDED_FOR", False):
-        forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-    return request.META.get("REMOTE_ADDR", "")
+    X-Forwarded-For counts only when the request reached us through a proxy on our own network. The proxy adds the
+    address it saw at the end, so the last outside address is the real one; anything before it was sent by the visitor.
+    TRUST_X_FORWARDED_FOR=True takes the first address instead, for a chain of proxies that rewrites the header.
+    """
+    if not request or not hasattr(request, "META"):
+        return ""
+    remote = request.META.get("REMOTE_ADDR") or ""
+    hops = [hop.strip() for hop in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if hop.strip()]
+    if hops and getattr(settings, "TRUST_X_FORWARDED_FOR", False):
+        return hops[0]
+    if hops and _is_internal(remote):
+        for hop in reversed(hops):
+            if not _is_internal(hop):
+                return hop if _is_address(hop) else remote
+        return hops[0] if _is_address(hops[0]) else remote
+    return remote
+
+
+def _is_address(text):
+    try:
+        ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return True
+
+
+get_request_ip = get_trusted_client_ip
 
 
 def get_request_device(request):

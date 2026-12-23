@@ -41,9 +41,28 @@ def _pending_tasks(user):
     return ProjectTask.objects.filter(responsible_person__user=user).exclude(status='Completed').count()
 
 
+def _tenant(user):
+    """The request's tenant when there is a request, so that both counters do not look it up again."""
+    from apps.tenants.context import _tenant_context, get_user_tenant
+    return _tenant_context.get() or get_user_tenant(user)
+
+
+def _crm_leads(user):
+    from apps.crm.scoping import can
+    from apps.crm.services.today import waiting_leads
+    return waiting_leads(user, _tenant(user)).count() if can(user, 'crm.view') else 0
+
+
+def _crm_followups(user):
+    from apps.crm.scoping import can
+    from apps.crm.services.today import my_followups
+    return my_followups(user, _tenant(user)).count() if can(user, 'crm.view') else 0
+
+
+CRM = {'crm_leads': _crm_leads, 'crm_followups': _crm_followups}
 PROVIDERS = {
-    'admin': {'pending_leave': _pending_leave, 'pending_expense': _pending_expense},
-    'staff': {'pending_tasks': _pending_tasks},
+    'admin': {'pending_leave': _pending_leave, 'pending_expense': _pending_expense, **CRM},
+    'staff': {'pending_tasks': _pending_tasks, **CRM},
 }
 
 

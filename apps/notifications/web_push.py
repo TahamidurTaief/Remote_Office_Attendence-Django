@@ -17,6 +17,11 @@ ALLOWED_PUSH_NOTIFICATION_TYPES = {
     'task_assigned',
     'task_completed',
     'task_delayed',
+    'crm_leads',
+    'crm_followups',
+    'crm_digest',
+    'crm_quotes',
+    'crm_service',
 }
 
 
@@ -128,18 +133,7 @@ def deliver_notification_web_push(notification) -> int:
     if not subscriptions.exists():
         return 0
 
-    if notification.notif_type == 'schedule_event':
-        try:
-            redirect_url = reverse('schedule:month_view')
-        except Exception:
-            redirect_url = '/schedule/'
-    else:
-        try:
-            redirect_url = reverse('staff:my_tasks')
-        except Exception:
-            redirect_url = DEFAULT_PUSH_URL
-
-    safe_url = sanitize_push_url(redirect_url)
+    safe_url = sanitize_push_url(notification.target_url)
     body_text = notification.message or notification.title
     payload = build_push_payload(
         title=notification.title,

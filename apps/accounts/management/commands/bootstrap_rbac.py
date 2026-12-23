@@ -8,6 +8,7 @@ User = get_user_model()
 
 OPERATE = ('view', 'add', 'edit', 'update', 'approve', 'export')
 READ = ('view', 'export')
+WORK = ('view', 'add', 'edit', 'update')
 
 # Keys are RBAC module prefixes; sub-menus of a module follow it.
 ROLE_PRESETS = {
@@ -19,6 +20,23 @@ ROLE_PRESETS = {
     'finance': {
         'name': 'Finance', 'description': 'Payroll and expense processing.', 'scope': DataScope.COMPANY,
         'modules': {'payroll': OPERATE, 'expense': OPERATE, 'reports': READ, 'dashboard': ('view',)},
+    },
+    'sales_executive': {
+        'name': 'Sales Executive', 'description': 'Own leads, deals and quotations.', 'scope': DataScope.OWN,
+        'modules': {'crm': WORK, 'crm_crm_products': ('view',), 'crm_crm_service': ('view', 'add'),
+                    'crm_crm_reports': ('view',), 'crm_crm_settings': ()},
+    },
+    'sales_manager': {
+        'name': 'Sales Manager', 'description': "The team's sales, approvals and exports.", 'scope': DataScope.TEAM,
+        'modules': {'crm': (*OPERATE, 'delete'), 'crm_crm_settings': ()},
+    },
+    'service_engineer': {
+        'name': 'Service Engineer', 'description': 'Own site surveys, AMC visits and tickets.', 'scope': DataScope.OWN,
+        'modules': {'crm_crm_service': ('view', 'edit', 'update')},
+    },
+    'crm_admin': {
+        'name': 'CRM Administrator', 'description': 'All CRM data and CRM settings.', 'scope': DataScope.COMPANY,
+        'modules': {'crm': (*OPERATE, 'delete')},
     },
 }
 

@@ -1,12 +1,12 @@
 {% load ui_tags %}<c-vars id="" label="" icon="" is_active="" badge="" search=""></c-vars>
 {% comment %} c-sidebar-dropdown — top-level group. Opens in place, or as a flyout when the sidebar is collapsed. {% endcomment %}
-<div class="mb-0.5" x-show="matches($el.dataset.search)" data-search="{{ search|default:label }}" data-nav-group="{{ id }}">
+<div class="mb-0.5" data-search="{{ search|default:label }}" data-nav-group="{{ id }}">
   <button type="button" data-nav-item tabindex="-1" @click="toggleGroup('{{ id }}', $el)"
           class="ft-nav-item w-[calc(100%-8px)] {% if is_active %}has-active{% endif %}"
           :aria-expanded="isOpen('{{ id }}').toString()" aria-controls="submenu-{{ id }}"
-          :title="collapsed ? '{{ label|escapejs }}' : null">
+          :title="collapsed ? $el.querySelector('.ft-nav-label').textContent : null">
     <i data-lucide="{{ icon }}" class="ft-icon"></i>
-    <span class="ft-nav-label text-left font-semibold text-[13px]" x-show="!collapsed">{{ label }}</span>
+    <span class="ft-nav-label" x-show="!collapsed">{{ label }}</span>
     {% if badge %}<span class="ft-badge-pill" x-show="!collapsed">{{ badge|cap_badge }}</span>{% endif %}
     <span class="inline-flex shrink-0" x-show="!collapsed" :class="isOpen('{{ id }}') && 'rotate-180'">
       <i data-lucide="chevron-down" class="w-4 h-4"></i>

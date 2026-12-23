@@ -1,0 +1,71 @@
+<c-crm-page title="{{ lead.name }}" subtitle="{{ lead.company|default:lead.unit.name }}" icon="user-plus" back_href="{% url 'crm:lead_list' %}" back_label="Leads">
+  <c-slot name="actions">
+    <c-badge variant="{{ status_tone }}" label="{{ lead.get_status_display }}" size="md"></c-badge>
+    {% if editable %}<c-button icon="arrow-right-circle" @click="$dispatch('open-modal', {id: 'convert'})">Make it a deal</c-button>{% endif %}
+    {% if deal %}<c-button href="{{ deal.get_absolute_url }}" icon="target">Open the deal</c-button>{% endif %}
+    {% if may.edit or may.delete %}
+    <c-more-menu>
+      {% if may.edit %}<a class="ft-menu-item" href="{% url 'crm:lead_edit' lead.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}
+      {% if editable %}
+      <button type="button" class="ft-menu-item" @click="$dispatch('open-modal', {id: 'assign'})"><i data-lucide="user-check" class="w-4 h-4"></i>Hand to somebody</button>
+      {% if lead.status != 'qualified' %}<form method="post" action="{% url 'crm:lead_qualify' lead.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="badge-check" class="w-4 h-4"></i>Mark as qualified</button></form>{% endif %}
+      <button type="button" class="ft-menu-item" @click="$dispatch('open-modal', {id: 'lost'})"><i data-lucide="archive" class="w-4 h-4"></i>Close as lost</button>
+      {% endif %}
+      {% if may.edit and lead.status == 'lost' %}<form method="post" action="{% url 'crm:lead_reopen' lead.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="rotate-ccw" class="w-4 h-4"></i>Reopen</button></form>{% endif %}
+      {% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}
+    </c-more-menu>
+    {% endif %}
+  </c-slot>
+  {% if suggest_lost %}
+  <c-alert variant="warning" title="{{ lead.no_answer_count }} calls without an answer"><p>If this lead is not going anywhere, close it as "No response".</p>
+    <button type="button" class="ft-btn ft-btn-secondary ft-btn-sm mt-2" @click="$dispatch('open-modal', {id: 'lost'})">Close the lead</button></c-alert>
+  {% elif lead.is_response_overdue %}<c-alert variant="danger" message="The first response was due {{ lead.response_due_at|ft_datetime }}."></c-alert>
+  {% elif lead.waits_for_response and lead.response_due_at %}<c-alert variant="info" message="First response is due {{ lead.response_due_at|ft_datetime }}."></c-alert>{% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      <c-card title="Contact">
+        <div class="space-y-3 py-1">
+          <div class="flex flex-wrap gap-2">{% if editable %}<c-button icon="phone-call" @click="$dispatch('open-modal', {id: 'log-call'})">Log call</c-button>
+            <c-button variant="secondary" icon="sticky-note" @click="$dispatch('open-modal', {id: 'add-note'})">Add note</c-button>{% endif %}</div>
+          {% include 'crm/_contact_buttons.html' with phone_number=lead.phone email_address=lead.email %}
+        </div>
+      </c-card>
+      <c-card title="What they need">
+        <p class="text-[13px] whitespace-pre-line break-words py-1">{{ lead.requirement|default:'Not written down yet.' }}</p>
+        <dl>{% for label, value in lead.detail_rows %}{% include 'crm/_facts.html' %}{% endfor %}
+          {% if lead.budget is not None %}{% include 'crm/_facts.html' with label='Budget' value=lead.budget|money %}{% endif %}</dl>
+      </c-card>
+      {% include 'crm/_timeline.html' %}
+    </div>
+    <div class="space-y-4 min-w-0">
+      {% include 'crm/_followups_card.html' %}
+      <c-card title="Details"><dl class="py-1">
+        {% include 'crm/_facts.html' with label='Owner' value=lead.owner.get_full_name|default:'Nobody yet' %}
+        {% include 'crm/_facts.html' with label='Business unit' value=lead.unit.name %}
+        {% include 'crm/_facts.html' with label='Source' value=lead.source.name %}
+        {% include 'crm/_facts.html' with label='City' value=lead.city %}
+        {% include 'crm/_facts.html' with label='Address' value=lead.address %}
+        {% include 'crm/_facts.html' with label='Received' value=lead.created_at|ft_datetime %}
+        {% if lead.repeat_count %}{% include 'crm/_facts.html' with label='Asked again' value=lead.repeat_count|stringformat:'s times' %}{% endif %}
+        {% include 'crm/_facts.html' with label='Lost because' value=lead.lost_reason.name %}
+        {% include 'crm/_facts.html' with label='Campaign' value=lead.utm.utm_campaign %}
+        {% include 'crm/_facts.html' with label='Agreed to contact' value=lead.consent|yesno:'Yes,Not recorded' %}
+        {% if lead.tags.all %}<div class="flex flex-wrap gap-1 pt-1">{% for tag in lead.tags.all %}<c-badge label="{{ tag.name }}"></c-badge>{% endfor %}</div>{% endif %}
+      </dl></c-card>
+      <c-card title="Score {{ lead.score }}"><ul class="py-1 text-[13px]">{% for label, points in score_parts %}<li class="flex justify-between py-1"><span>{{ label }}</span><span style="color:var(--text-muted)">+{{ points }}</span></li>{% empty %}<li style="color:var(--text-muted)">Add details to raise the score.</li>{% endfor %}</ul></c-card>
+      {% if others %}<c-card title="Same phone number"><ul class="py-1">{% for item in others %}<li class="py-1 text-[13px]"><a class="ft-link" href="{{ item.get_absolute_url }}">{{ item }}</a> <span style="color:var(--text-muted)">{{ item.unit.name }}, {{ item.get_status_display|lower }}</span></li>{% endfor %}</ul></c-card>{% endif %}
+      {% include 'crm/_files.html' with may_upload=editable %}
+    </div>
+  </div>
+  {% if may.edit %}{% include 'crm/_record_dialogs.html' %}{% endif %}
+  {% if editable %}
+  <c-modal id="assign" title="Hand to somebody" size="sm"><form method="post" action="{% url 'crm:lead_assign' lead.pk %}" class="space-y-3">{% csrf_token %}<c-form-field :field="assign_form.owner"></c-form-field><div class="flex justify-end"><c-button type="submit">Assign</c-button></div></form></c-modal>
+  <c-modal id="lost" title="Close as lost" size="sm"><form method="post" action="{% url 'crm:lead_lost' lead.pk %}" class="space-y-3">{% csrf_token %}<c-form-field :field="lost_form.reason"></c-form-field><c-form-field :field="lost_form.note"></c-form-field><div class="flex justify-end"><c-button type="submit">Close the lead</c-button></div></form></c-modal>
+  <c-modal id="convert" title="Make it a deal"><form method="post" action="{% url 'crm:lead_convert' lead.pk %}" class="space-y-4">{% csrf_token %}
+    <c-radio-list :field="convert_form.account"></c-radio-list><c-radio-list :field="convert_form.contact"></c-radio-list>
+    <c-form-field :field="convert_form.deal_name"></c-form-field>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-3"><c-form-field :field="convert_form.amount" suffix="BDT"></c-form-field><c-form-field :field="convert_form.stage"></c-form-field></div>
+    <div class="flex justify-end"><c-button type="submit">Create the deal</c-button></div></form></c-modal>
+  {% endif %}
+  {% if may.delete %}<c-delete-dialog name="{{ lead }}" action="{% url 'crm:lead_delete' lead.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

@@ -29,6 +29,11 @@ TRACKED_MODEL_PATHS = [
     ("apps.attendance.models", "AttendancePolicy"),
     ("apps.backups.models", "GoogleDriveConfig"),
     ("apps.backups.models", "BackupRecord"),
+    *[("apps.crm.models", name) for name in (
+        "BusinessUnit", "UnitMember", "PipelineStage", "LeadSource", "LostReason", "Account", "Contact", "Lead",
+        "Opportunity", "Product", "ProductPrice", "Quotation", "FollowUp", "SiteSurvey", "AMCContract", "AMCVisit",
+        "ServiceTicket", "Attachment", "InboundKey",
+    )],
 ]
 
 

@@ -241,7 +241,7 @@ class LateArrivalDeductionTests(TestCase):
         resp = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": calc.pk}))
         self.assertContains(resp, "Late Days")
         self.assertContains(resp, "Late arrival (2 days)")
-        self.assertContains(resp, "2000.00")
+        self.assertContains(resp, "2,000")
 
         # PDF payslip
         pdf_bytes = generate_payslip_pdf(calc)

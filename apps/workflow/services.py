@@ -200,6 +200,10 @@ def record_action(instance, actor, action, note='', return_to_initiator=False):
                     delegated_by = mgr_del.manager.user
                     is_authorized = True
 
+            if not is_authorized and step.approver_permission and actor != locked_instance.initiated_by:
+                from apps.accounts.engine import PermissionEngine
+                is_authorized = PermissionEngine.evaluate(actor, step.approver_permission).allowed
+
             if not is_authorized:
                 from django.core.exceptions import PermissionDenied
                 raise PermissionDenied(f"User {actor} is not authorized for step {step.step_number}.")

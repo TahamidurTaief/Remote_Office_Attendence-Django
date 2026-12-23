@@ -134,9 +134,9 @@
         <div class="flex items-center justify-between text-2xs p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-850">
           <div class="flex items-center gap-1.5">
             <span class="w-1.5 h-1.5 rounded-full {% if s.check_out_time %}bg-slate-400{% else %}bg-green-500 animate-pulse{% endif %}"></span>
-            <span class="text-slate-600 dark:text-slate-400">In: {{ s.check_in_time|time:"H:i" }}</span>
+            <span class="text-slate-600 dark:text-slate-400">In: {{ s.check_in_time|ft_time }}</span>
             {% if s.check_out_time %}
-              <span class="text-slate-600 dark:text-slate-400">Out: {{ s.check_out_time|time:"H:i" }}</span>
+              <span class="text-slate-600 dark:text-slate-400">Out: {{ s.check_out_time|ft_time }}</span>
               <span class="text-slate-400">|</span>
               <span class="text-slate-600 dark:text-slate-400">{{ s.total_hours|default:"0.00" }} hrs</span>
             {% else %}
@@ -189,9 +189,9 @@
             <span class="w-1.5 h-1.5 rounded-full {% if att.status == 'on_time' %}bg-green-500{% elif att.status == 'late' %}bg-amber-500{% else %}bg-slate-400{% endif %}"></span>
             <span class="font-medium text-slate-700 dark:text-slate-300">{{ att.date|date:"b d" }}</span>
             <span class="text-slate-400">|</span>
-            <span class="text-slate-600 dark:text-slate-400">In: {{ att.check_in_time|time:"H:i" }}</span>
+            <span class="text-slate-600 dark:text-slate-400">In: {{ att.check_in_time|ft_time }}</span>
             {% if att.check_out_time %}
-              <span class="text-slate-600 dark:text-slate-400">Out: {{ att.check_out_time|time:"H:i" }}</span>
+              <span class="text-slate-600 dark:text-slate-400">Out: {{ att.check_out_time|ft_time }}</span>
             {% endif %}
           <div class="flex gap-1 items-center">
             {% if att.gps_quality == 'good' %}
@@ -279,11 +279,7 @@
               };
             }
 
-            if (window.confirmAction) {
-              window.confirmAction('Are you sure you want to check out?', performCheckout);
-            } else if (confirm('Are you sure you want to check out?')) {
-              performCheckout();
-            }
+            window.confirmAction('Check out now?', performCheckout);
           };
 
           function performCheckout() {
@@ -320,14 +316,14 @@
                       photo: photoBase64 || null
                     }).then(() => {
                       if (window.LocationTracker) window.LocationTracker.stopTracking();
-                      alert('Offline mode: Checked out locally. Will sync when online.');
+                      window.showToast('Offline mode: Checked out locally. Will sync when online.', 'error');
                       location.reload();
                     }).catch(err => {
                       if (window.showToast) window.showToast('Offline save failed: ' + err, 'error');
                       resetBtn();
                     });
                   } else {
-                    alert('Offline queueing not ready. Network needed.');
+                    window.showToast('Offline queueing not ready. Network needed.', 'error');
                     resetBtn();
                   }
                 };

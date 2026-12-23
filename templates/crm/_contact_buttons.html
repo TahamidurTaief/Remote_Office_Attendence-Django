@@ -1,0 +1,8 @@
+{% comment %} phone, email, log (bool): call, WhatsApp and mail in one tap. {% endcomment %}
+<div class="flex flex-wrap gap-2">
+  {% if phone_number %}
+  <a class="ft-btn ft-btn-secondary ft-btn-md" href="tel:{{ phone_number }}"><i data-lucide="phone" class="w-4 h-4"></i>{{ phone_number|phone }}</a>
+  <a class="ft-btn ft-btn-secondary ft-btn-md" href="https://wa.me/{{ phone_number|cut:'+' }}" rel="noopener noreferrer"><i data-lucide="message-circle" class="w-4 h-4"></i>WhatsApp</a>
+  {% endif %}
+  {% if email_address %}<a class="ft-btn ft-btn-secondary ft-btn-md" href="mailto:{{ email_address }}"><i data-lucide="mail" class="w-4 h-4"></i>Email</a>{% endif %}
+</div>

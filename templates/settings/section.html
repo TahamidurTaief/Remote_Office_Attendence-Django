@@ -1,4 +1,5 @@
 <c-settings-layout title="{{ section.title }}" subtitle="{{ section.description }}">
+  {% if section.key == 'crm' %}{% include 'crm/settings/_tabs.html' with tab='rules' %}{% endif %}
   <form method="post" class="space-y-4" x-data="ftDirtyForm">
     {% csrf_token %}
     {% if errors %}<c-alert variant="error" message="Nothing was saved. Correct the marked fields."></c-alert>{% endif %}

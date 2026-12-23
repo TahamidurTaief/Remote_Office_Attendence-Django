@@ -8,7 +8,7 @@
         selectedRun: '',
         openReport(urlTemplate) {
             if (!this.selectedRun) {
-                alert('Please select a Payroll Run / Period first.');
+                window.showToast('Please select a Payroll Run / Period first.', 'error');
                 return;
             }
             window.location.href = urlTemplate.replace('0', this.selectedRun);

@@ -1,6 +1,7 @@
 from functools import wraps
 from datetime import timedelta
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.shortcuts import render, redirect
 from django.http import JsonResponse
 from apps.accounts.models import SecurityPolicy, UserSession
@@ -42,12 +43,20 @@ def require_reauth(view_func):
                 needs_reauth = True
 
             if needs_reauth:
-                request.session['pending_reauth_target'] = request.path
+                target = request.path
+                if request.method not in ('GET', 'HEAD'):
+                    # An action cannot be repeated by a link: go back to the page that has its button.
+                    page = request.META.get('HTTP_REFERER', '')
+                    target = page if url_has_allowed_host_and_scheme(page, allowed_hosts={request.get_host()}) else '/'
+                request.session['pending_reauth_target'] = target
+                if 'application/json' in request.headers.get('Accept', ''):
+                    message = 'Confirm your password first: reload this page and try again.'
+                    return JsonResponse({'status': 'error', 'ok': False, 'message': message, 'error': message}, status=403)
                 if request.headers.get('HX-Request') == 'true':
-                    response = render(request, 'accounts/partials/reauth_modal.html', {'target_url': request.path})
+                    response = render(request, 'accounts/partials/reauth_modal.html', {'target_url': target})
                     response['HX-Trigger'] = 'open-reauth-modal'
                     return response
-                return render(request, 'accounts/reauth.html', {'target_url': request.path})
+                return render(request, 'accounts/reauth.html', {'target_url': target})
 
         return view_func(request, *args, **kwargs)
     return _wrapped_view

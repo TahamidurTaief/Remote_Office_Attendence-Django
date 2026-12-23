@@ -8,9 +8,9 @@
             </div>
         </div>
     </td>
-    <td><span class="text-xs" style="color:var(--text)">{{ req.attendance.date|date:"d/m/Y" }}</span></td>
-    <td><span class="text-xs font-mono" style="color:var(--text)">{{ req.attendance.check_in_time|time:"h:i A" }}</span></td>
-    <td><span class="text-xs font-mono font-semibold" style="color:var(--primary)">{{ req.check_out_time|time:"h:i A" }}</span></td>
+    <td><span class="text-xs" style="color:var(--text)">{{ req.attendance.date|ft_date }}</span></td>
+    <td><span class="text-xs font-mono" style="color:var(--text)">{{ req.attendance.check_in_time|ft_time }}</span></td>
+    <td><span class="text-xs font-mono font-semibold" style="color:var(--primary)">{{ req.check_out_time|ft_time }}</span></td>
     <td><span class="text-xs block max-w-xs truncate" style="color:var(--text-secondary)" title="{{ req.reason }}">{{ req.reason }}</span></td>
     <td>
         {% if req.status == 'approved' %}

@@ -1,8 +1,8 @@
 {% load ui_tags %}<c-vars id="" label="" icon="" is_active="" badge="" search=""></c-vars>
 {% comment %} c-sidebar-submenu — group of pages inside a c-sidebar-dropdown. {% endcomment %}
-<div x-show="matches($el.dataset.search)" data-search="{{ search|default:label }}">
+<div data-search="{{ search|default:label }}">
   <button type="button" data-nav-item tabindex="-1" @click="toggleNested('{{ id }}')"
-          class="ft-submenu-item w-full pl-2 pr-2 gap-2 {% if is_active %}has-active{% endif %}"
+          class="ft-submenu-item pl-2 pr-2 gap-2 {% if is_active %}has-active{% endif %}"
           :aria-expanded="isNestedOpen('{{ id }}').toString()" aria-controls="nested-{{ id }}">
     <i data-lucide="{{ icon }}" class="w-3.5 h-3.5 shrink-0 opacity-70"></i>
     <span class="ft-nav-label text-left">{{ label }}</span>

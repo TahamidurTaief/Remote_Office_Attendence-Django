@@ -156,6 +156,7 @@ class ActivityListView(LoginRequiredMixin, View):
         ("leave", "Leave"),
         ("expense", "Expense"),
         ("payroll", "Payroll"),
+        ("crm", "CRM"),
         ("branches", "Branches"),
         ("accounts", "Accounts & Auth"),
         ("workflow", "Workflow"),

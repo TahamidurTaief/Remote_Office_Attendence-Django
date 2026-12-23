@@ -1,0 +1,17 @@
+<li class="flex flex-wrap items-center gap-2 py-2.5 px-3 border-b last:border-b-0" style="border-color:var(--border)" id="followup-{{ item.pk }}">
+  <div class="flex-1 min-w-[140px]">
+    <p class="text-[13px] font-medium {% if item.status != 'open' %}line-through{% endif %}">{% if show_parent and item.parent %}<a class="ft-link" href="{{ item.get_absolute_url }}">{{ item.parent }}</a>: {% endif %}{{ item.title }}</p>
+    <p class="text-[12px] {% if item.is_overdue %}text-red-600 dark:text-red-400{% endif %}" {% if not item.is_overdue %}style="color:var(--text-muted)"{% endif %}>{{ item.due_at|ft_datetime }}{% if item.is_overdue %}, overdue{% endif %}{% if item.assignee %} · {{ item.assignee.get_full_name }}{% endif %}</p>
+  </div>
+  {% if may.edit %}
+  <form method="post" class="flex items-center gap-1.5" hx-target="#followup-{{ item.pk }}" hx-swap="outerHTML">{% csrf_token %}<input type="hidden" name="parent" value="{{ show_parent|yesno:'1,0' }}"><input type="hidden" name="next" value="{{ request.path }}">
+    {% if item.status == 'open' %}
+    <button class="ft-btn ft-btn-secondary ft-btn-sm min-h-[44px] sm:min-h-0" formaction="{% url 'crm:followup_action' item.pk 'postpone' %}" hx-post="{% url 'crm:followup_action' item.pk 'postpone' %}" name="days" value="1">+1 day</button>
+    <button class="ft-btn ft-btn-secondary ft-btn-sm min-h-[44px] sm:min-h-0" formaction="{% url 'crm:followup_action' item.pk 'done' %}" hx-post="{% url 'crm:followup_action' item.pk 'done' %}"><i data-lucide="check" class="w-3.5 h-3.5"></i>Done</button>
+    {% else %}
+    <span class="text-[12px]" style="color:var(--text-muted)">{{ item.get_status_display }}</span>
+    <button class="ft-btn ft-btn-ghost ft-btn-sm min-h-[44px] sm:min-h-0" formaction="{% url 'crm:followup_action' item.pk 'undo' %}" hx-post="{% url 'crm:followup_action' item.pk 'undo' %}">Undo</button>
+    {% endif %}
+  </form>
+  {% endif %}
+</li>

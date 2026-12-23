@@ -63,7 +63,7 @@ class StaffHomeRealDataTests(TestCase):
         self.assertEqual(resp.context["total_leave_left"], "0")
         self.assertEqual(resp.context["unread_notifications"], 0)
 
-        self.assertIn("৳0", html)
+        self.assertIn("৳ 0", html)
         self.assertIn("0d", html)
         self.assertIn("No tasks due today", html)
         self.assertIn("Good afternoon, Amina Khatun", html)
@@ -76,7 +76,7 @@ class StaffHomeRealDataTests(TestCase):
         self.assertNotIn("Rahim", html)
         self.assertNotIn("Synced just now", html)
         self.assertNotIn("/admin-panel/attendance/export/", html)
-        self.assertNotIn("min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444]", html)
+        self.assertRegex(html, r'data-notif-badge class="[^"]* hidden"></span>')
 
     def test_home_computes_real_expenses_tasks_leave_and_notifications(self):
         """home() aggregates this month's expenses, real tasks, paid positive leave, and unread notifications."""
@@ -158,7 +158,7 @@ class StaffHomeRealDataTests(TestCase):
         self.assertEqual(resp.context["unread_notifications"], 1)
 
         self.assertIn("4.5d", html)
-        self.assertIn("৳500", html)
+        self.assertIn("৳ 500", html)
         self.assertIn("1 of 6 tasks completed", html)
         self.assertIn("Due Task 1", html)
-        self.assertIn("min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444]", html)
+        self.assertRegex(html, r'data-notif-badge class="[^"]* flex">1</span>')

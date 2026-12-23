@@ -2,7 +2,7 @@
 
 <div class="p-4 max-w-3xl mx-auto space-y-4">
 
-    <c-page-header title="{% if object %}Edit Daily Progress Log: {{ object.date|date:'d/m/Y' }}{% else %}Add New Progress Log{% endif %}" subtitle="Project: {{ project.name }}" icon="clipboard-list">
+    <c-page-header title="{% if object %}Edit Daily Progress Log: {{ object.date|ft_date }}{% else %}Add New Progress Log{% endif %}" subtitle="Project: {{ project.name }}" icon="clipboard-list">
         <c-slot name="actions"><c-button href="{% url 'projects:project_detail' project.pk %}" variant="secondary" icon="arrow-left" label="Back to Project" ></c-button></c-slot>
     </c-page-header>
 

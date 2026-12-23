@@ -123,10 +123,13 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
         self.assertEqual(shell_html.count('id="ft-offline-banner"'), 1)
         self.assertIn('env(safe-area-inset-top', shell_html)
         self.assertIn('prefers-reduced-motion', shell_html)
-        self.assertIn('Offline. Data pore sync hobe', shell_html)
-        self.assertIn('Sync failed, retry', shell_html)
-        self.assertIn('FieldTrackDB.getPendingSyncItems', shell_html)
-        self.assertIn('SyncEngine.processQueue', shell_html)
+        self.assertIn('Offline. Your work is kept and sent later', shell_html)
+        self.assertIn('js/offline/banner', shell_html)
+        with open(os.path.join(settings.BASE_DIR, 'static', 'js', 'offline', 'banner.js'), encoding='utf-8') as f:
+            script = f.read()
+        for text in ('Offline. Your work is kept and sent later', 'Sync failed, retry',
+                     'FieldTrackDB.getPendingSyncItems', 'SyncEngine.processQueue'):
+            self.assertIn(text, script)
 
     def test_android_webview_ua_detect_and_bridge_js_present(self):
         webview_env_path = os.path.join(settings.BASE_DIR, 'static', 'js', 'webview_env.js')

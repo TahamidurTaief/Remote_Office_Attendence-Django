@@ -1,0 +1,20 @@
+<c-crm-page title="{{ ticket.title }}" subtitle="{{ ticket.number }}, {{ ticket.account.name }}" icon="ticket" back_href="{% url 'crm:ticket_list' %}" back_label="Tickets">
+  <c-slot name="actions"><c-badge variant="{{ tone }}" label="{{ ticket.get_status_display }}" size="md"></c-badge>
+    {% if may.edit or may.delete %}<c-more-menu>{% if may.edit %}<a class="ft-menu-item" href="{% url 'crm:ticket_edit' ticket.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}{% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}</c-more-menu>{% endif %}</c-slot>
+  {% if ticket.is_overdue %}<c-alert variant="danger" message="It should have been solved by {{ ticket.due_at|ft_datetime }}."></c-alert>{% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      <c-card title="Problem"><p class="text-[13px] whitespace-pre-line break-words py-1">{{ ticket.description|default:ticket.title }}</p></c-card>
+      {% if may.edit %}<form method="post" action="{% url 'crm:ticket_status' ticket.pk %}" class="ft-card p-4 space-y-3">{% csrf_token %}<h2 class="text-[14px] font-semibold">Update</h2>
+        <div class="sm:w-56"><label class="ft-label" for="ticket-status">Status</label><select class="ft-input" name="status" id="ticket-status">{% for key, label in statuses %}<option value="{{ key }}" {% if key == ticket.status %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+        <div><label class="ft-label" for="resolution">How was it solved?</label><textarea class="ft-input" name="resolution" id="resolution" rows="4" maxlength="5000">{{ ticket.resolution }}</textarea></div><c-button type="submit">Save</c-button></form>
+      {% elif ticket.resolution %}<c-card title="Solution"><p class="text-[13px] whitespace-pre-line py-1">{{ ticket.resolution }}</p></c-card>{% endif %}
+      {% include 'crm/_files.html' with may_upload=may.edit %}
+    </div>
+    <c-card title="Details"><div class="py-1 space-y-2">{% firstof ticket.contact.phone ticket.account.phone as number %}{% include 'crm/_contact_buttons.html' with phone_number=number email_address='' %}<dl>
+      {% if sees_customer %}{% include 'crm/_facts.html' with label='Customer' value=ticket.account.name href=ticket.account.get_absolute_url %}{% else %}{% include 'crm/_facts.html' with label='Customer' value=ticket.account.name %}{% endif %}
+      {% include 'crm/_facts.html' with label='Address' value=ticket.account.address %}{% if ticket.contract %}{% include 'crm/_facts.html' with label='Contract' value=ticket.contract.number href=ticket.contract.get_absolute_url %}{% endif %}
+      {% include 'crm/_facts.html' with label='Priority' value=ticket.get_priority_display %}{% include 'crm/_facts.html' with label='Engineer' value=ticket.engineer.get_full_name|default:'Nobody yet' %}{% include 'crm/_facts.html' with label='Opened' value=ticket.created_at|ft_datetime %}{% include 'crm/_facts.html' with label='Due' value=ticket.due_at|ft_datetime %}{% include 'crm/_facts.html' with label='Solved' value=ticket.resolved_at|ft_datetime %}</dl></div></c-card>
+  </div>
+  {% if may.delete %}<c-delete-dialog name="{{ ticket.number }}" action="{% url 'crm:ticket_delete' ticket.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

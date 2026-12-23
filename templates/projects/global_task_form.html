@@ -1,10 +1,10 @@
 <c-app-shell page_title="Create Global Task | FieldTrack" active_href="{{ request.path }}">
     <div class="p-4 max-w-3xl mx-auto space-y-4"
          x-data="{
-             mode: '{{ form.assignment_mode.value|default:'project' }}',
-             startDate: '{{ form.planned_start.value|date:'Y-m-d'|default:form.planned_start.value|default:'' }}',
-             finishDate: '{{ form.planned_finish.value|date:'Y-m-d'|default:form.planned_finish.value|default:'' }}',
-             duration: '{{ form.duration_days.value|default:'' }}',
+             mode: '{{ form.assignment_mode.value|default:'project'|escapejs }}',
+             startDate: '{{ form.planned_start.value|date:'Y-m-d'|default:form.planned_start.value|default:''|escapejs }}',
+             finishDate: '{{ form.planned_finish.value|date:'Y-m-d'|default:form.planned_finish.value|default:''|escapejs }}',
+             duration: '{{ form.duration_days.value|default:''|escapejs }}',
              isUpdating: false,
 
              init() {

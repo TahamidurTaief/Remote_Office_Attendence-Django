@@ -16,6 +16,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
+from fieldtrack.spreadsheets import save_workbook
 from apps.projects.models import Project, ProjectTask
 
 
@@ -56,7 +57,7 @@ class GanttExcelExportService:
 
         # Output to bytes
         stream = io.BytesIO()
-        wb.save(stream)
+        save_workbook(wb, stream)
         stream.seek(0)
         return stream.getvalue()
 

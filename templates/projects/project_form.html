@@ -196,7 +196,7 @@
             </div>
 
             {# ── Section 4: Schedule & Progress ────────────────────────── #}
-            <c-form-section title="Schedule &amp; Execution" subtitle="Planned dates, project milestone lifecycle, and initial progress">
+            <c-form-section title="Schedule & Execution" subtitle="Planned dates, project milestone lifecycle, and initial progress">
                 <c-input
                     name="start_date"
                     type="date"
@@ -344,7 +344,7 @@
                 </c-slot>
                 <c-slot name="actions">
                     <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="secondary" size="sm" icon="pencil" label="Edit"></c-button>
-                    <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete task \'{{ task.activity|escapejs }}\'?', () => $el.submit()) : $el.submit()">
+                    <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                         {% csrf_token %}
                         <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Delete"></c-button>
                     </form>
@@ -383,7 +383,7 @@
                     </td>
                     <td class="py-2.5 px-3 text-[11px] text-gray-500 font-mono whitespace-nowrap">
                         {% if task.planned_start %}
-                            {{ task.planned_start|date:"d/m/Y" }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|date:"d/m/Y" }}{% endif %}
+                            {{ task.planned_start|ft_date }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|ft_date }}{% endif %}
                         {% else %}
                             —
                         {% endif %}
@@ -394,7 +394,7 @@
                     <td class="py-2.5 px-3 text-right whitespace-nowrap">
                         <div class="flex items-center justify-end gap-1.5">
                             <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="secondary" size="sm" icon="pencil" label="Edit"></c-button>
-                            <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete task \'{{ task.activity|escapejs }}\'?', () => $el.submit()) : $el.submit()">
+                            <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                                 {% csrf_token %}
                                 <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Delete"></c-button>
                             </form>

@@ -71,10 +71,11 @@
       <div class="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-semibold shrink-0" aria-hidden="true">
         {{ request.user.display_name|default:"U"|make_list|first|upper }}
       </div>
-      <div class="flex-1 min-w-0" x-show="!collapsed">
+      <a href="{% if shell_type == 'staff' %}{% url 'staff:profile' %}{% else %}{% url 'settings:personal' %}{% endif %}" class="flex-1 min-w-0" x-show="!collapsed" title="Your account">
         <p class="text-[12px] font-medium truncate text-slate-800 dark:text-slate-100">{{ request.user.display_name|default:"Employee" }}</p>
         <p class="text-[12px] truncate text-slate-500">{% if shell_type == 'staff' %}Staff{% else %}{{ request.user.get_role_display|default:"Admin" }}{% endif %}</p>
-      </div>
+      </a>
+      <span class="md:hidden"><c-theme-toggle></c-theme-toggle></span>
       <a href="{% url 'accounts:logout' %}" x-show="!collapsed" class="ft-btn ft-btn-ghost ft-btn-sm w-8 h-8 p-0 flex items-center justify-center" aria-label="Log out" title="Log out">
         <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
       </a>

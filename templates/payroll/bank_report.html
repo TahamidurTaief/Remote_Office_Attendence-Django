@@ -25,7 +25,7 @@
                 </div>
                 <div class="text-right">
                     <div class="text-xs font-mono">Total Transfers: <strong>{{ totals.tot_count|default:0 }}</strong></div>
-                    <div class="text-xs font-mono font-bold text-emerald-600">BDT {{ totals.tot_bank|default:0|floatformat:2 }}</div>
+                    <div class="text-xs font-mono font-bold text-emerald-600">{{ totals.tot_bank|default:0|money }}</div>
                 </div>
             </div>
 
@@ -74,7 +74,7 @@
                     <tr class="bg-gray-50 dark:bg-gray-800 font-bold border-t" style="border-color:var(--border)">
                         <td colspan="7" class="text-center font-bold">TOTAL BANK PAYABLE</td>
                         <td class="text-right font-mono text-emerald-700 dark:text-emerald-300 font-bold text-sm">
-                            BDT {{ bank_total|default:0|floatformat:2 }}
+                            {{ bank_total|default:0|money }}
                         </td>
                     </tr>
                     {% endif %}
@@ -91,7 +91,7 @@
                 </div>
                 <div class="text-right">
                     <div class="text-xs font-mono">Total Transfers: <strong>{{ mfs_rows|length }}</strong></div>
-                    <div class="text-xs font-mono font-bold text-emerald-600">BDT {{ mfs_total|default:0|floatformat:2 }}</div>
+                    <div class="text-xs font-mono font-bold text-emerald-600">{{ mfs_total|default:0|money }}</div>
                 </div>
             </div>
 
@@ -125,7 +125,7 @@
                     <tr class="bg-gray-50 dark:bg-gray-800 font-bold border-t" style="border-color:var(--border)">
                         <td colspan="6" class="text-center font-bold">TOTAL MFS PAYABLE</td>
                         <td class="text-right font-mono text-emerald-700 dark:text-emerald-300 font-bold text-sm">
-                            BDT {{ mfs_total|default:0|floatformat:2 }}
+                            {{ mfs_total|default:0|money }}
                         </td>
                     </tr>
                 </c-slot>

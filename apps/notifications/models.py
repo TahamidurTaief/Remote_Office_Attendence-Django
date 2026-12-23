@@ -18,7 +18,15 @@ class Notification(models.Model):
         ('permission_changed', 'Permission Changed'),
         ('lifecycle_request', 'Lifecycle Transition Request'),
         ('lifecycle_reviewed', 'Lifecycle Request Reviewed'),
+        ('crm_leads', 'Leads'),
+        ('crm_followups', 'Follow-ups'),
+        ('crm_digest', 'Morning Summary'),
+        ('crm_quotes', 'Quotations'),
+        ('crm_service', 'AMC & Service'),
     ]
+    CRM_TYPES = ('crm_leads', 'crm_followups', 'crm_digest', 'crm_quotes', 'crm_service')
+    # What people without the notifications module see: their own work.
+    PERSONAL_TYPES = ('task_assigned', 'task_completed', 'task_delayed', 'schedule_event', *CRM_TYPES)
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
@@ -32,6 +40,7 @@ class Notification(models.Model):
     title = models.CharField(max_length=200)
     message = models.TextField(blank=True)
     notif_type = models.CharField(max_length=50, choices=NOTIF_TYPES)
+    link = models.CharField(max_length=255, blank=True, help_text='Local page this notification opens.')
     is_read = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -41,6 +50,18 @@ class Notification(models.Model):
     def __str__(self):
         recipient_name = self.recipient.email or self.recipient.phone or "Unknown"
         return f"{self.title} → {recipient_name}"
+
+    @property
+    def target_url(self):
+        """Page the recipient lands on, in the list, the feed and push messages alike."""
+        from django.urls import reverse
+        if self.link.startswith('/') and not self.link.startswith('//') and '\\' not in self.link:
+            return self.link
+        if self.notif_type == 'schedule_event':
+            return reverse('schedule:month_view')
+        if self.notif_type in ('task_assigned', 'task_completed', 'task_delayed'):
+            return reverse('staff:my_tasks')
+        return reverse('notifications:list')
 
 
 from django.contrib.contenttypes.models import ContentType

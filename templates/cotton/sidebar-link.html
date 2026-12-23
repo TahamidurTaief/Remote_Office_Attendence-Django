@@ -1,19 +1,9 @@
 {% load ui_tags %}<c-vars href="" label="" icon="" key="" pinned="" pinnable="" is_active="" badge="" search="" level="2"></c-vars>
-{% comment %} c-sidebar-link — one page in the sidebar. level 1 is a top-level page, 2 a page inside a dropdown. {% endcomment %}
-<div class="{% if level == '1' %}relative{% else %}ft-submenu-item w-full{% endif %} {% if is_active and level != '1' %}active{% endif %}"
-     x-show="matches($el.dataset.search)" data-search="{{ search|default:label }}">
-  <a href="{{ href }}" data-nav-item tabindex="-1" {% if is_active %}aria-current="page"{% endif %}
-     class="{% if level == '1' %}ft-nav-item {% if is_active %}active{% endif %}{% else %}ft-submenu-link{% endif %}"
-     {% if level == '1' %}:title="collapsed ? '{{ label|escapejs }}' : null"{% endif %}>
+{% comment %} c-sidebar-link — one page in the sidebar. level 1 is a top-level page, 2 a page inside a dropdown. sidebar.js adds the search filter to rows with data-search and the pin button to rows with data-pinnable. {% endcomment %}
+{% spaceless %}<div class="{% if level == '1' %}relative{% else %}ft-submenu-item{% if is_active %} active{% endif %}{% endif %}" data-search="{{ search|default:label }}"{% if pinnable %} data-pinnable="{{ key }}"{% if pinned %} data-is-pinned{% endif %}{% endif %}>
+  <a href="{{ href }}" data-nav-item{% if is_active %} aria-current="page"{% endif %} class="{% if level == '1' %}ft-nav-item{% if is_active %} active{% endif %}{% else %}ft-submenu-link{% endif %}"{% if level == '1' %} :title="collapsed ? $el.querySelector('.ft-nav-label').textContent : null"{% endif %}>
     <i data-lucide="{{ icon|default:'circle' }}" class="{% if level == '1' %}ft-icon{% else %}ft-submenu-icon{% endif %}"></i>
-    <span class="ft-nav-label {% if level == '1' %}font-semibold text-[13px]{% endif %}" {% if level == '1' %}x-show="!collapsed"{% endif %}>{{ label }}</span>
-    {% if badge %}<span class="ft-badge-pill" {% if level == '1' %}x-show="!collapsed"{% endif %}>{{ badge|cap_badge }}</span>{% endif %}
+    <span class="ft-nav-label"{% if level == '1' %} x-show="!collapsed"{% endif %}>{{ label }}</span>
+    {% if badge %}<span class="ft-badge-pill"{% if level == '1' %} x-show="!collapsed"{% endif %}>{{ badge|cap_badge }}</span>{% endif %}
   </a>
-  {% if pinnable %}
-  <button type="button" data-pin="{{ key }}" data-pinned="{{ pinned|yesno:'1,0' }}" tabindex="-1"
-          class="ft-pin-button {% if pinned %}is-pinned{% endif %}"
-          aria-label="{% if pinned %}Unpin{% else %}Pin{% endif %} {{ label }}" title="{% if pinned %}Unpin{% else %}Pin{% endif %} {{ label }}">
-    <i data-lucide="{% if pinned %}pin-off{% else %}pin{% endif %}" class="w-3.5 h-3.5"></i>
-  </button>
-  {% endif %}
-</div>
+</div>{% endspaceless %}

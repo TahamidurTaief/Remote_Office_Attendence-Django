@@ -1,0 +1,8 @@
+{% comment %} c-more-menu: secondary actions behind one button. Slot: elements with class ft-menu-item. Props: label, icon, text. {% endcomment %}
+<c-vars label="More actions" icon="more-horizontal" text="" />
+<div class="relative" x-data="{ open: false }" @click.outside="open = false" @keydown.escape="open = false">
+  <button type="button" class="ft-btn ft-btn-secondary ft-btn-md" @click="open = !open" :aria-expanded="open" aria-haspopup="true" aria-label="{{ label }}">
+    <i data-lucide="{{ icon }}" class="w-4 h-4"></i>{{ text }}
+  </button>
+  <div x-show="open" x-cloak class="ft-menu" @click="if ($event.target.closest('a, button')) open = false">{{ slot }}</div>
+</div>

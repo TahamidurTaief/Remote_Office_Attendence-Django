@@ -1,0 +1,2 @@
+{% comment %} One "label: value" line. {% endcomment %}
+{% if value or value == 0 %}<div class="flex gap-3 py-1.5 text-[13px]"><dt class="w-32 shrink-0" style="color:var(--text-muted)">{{ label }}</dt><dd class="min-w-0 break-words">{% if href %}<a class="ft-link" href="{{ href }}">{{ value }}</a>{% else %}{{ value }}{% endif %}</dd></div>{% endif %}

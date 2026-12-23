@@ -28,7 +28,7 @@
         <div class="py-2.5 flex items-center justify-between">
           <div>
             <h4 class="text-sm font-medium text-slate-800 dark:text-white">{{ req.leave_type.name }}</h4>
-            <p class="text-xs text-slate-500">{{ req.start_date|date:"M d" }} - {{ req.end_date|date:"M d, Y" }}</p>
+            <p class="text-xs text-slate-500">{{ req.start_date|date:"M d" }} - {{ req.end_date|ft_date }}</p>
           </div>
           <c-badge variant="{% if req.status == 'approved' %}success{% elif req.status == 'rejected' %}danger{% else %}warning{% endif %}">
             {{ req.get_status_display }}

@@ -81,7 +81,7 @@
           </div>
 
           <!-- Card Footer Actions -->
-          <div class="pt-3 border-t border-border flex items-center justify-between gap-2">
+          <div class="pt-3 border-t border-border flex flex-wrap items-center justify-between gap-1">
             <div class="flex items-center gap-1.5">
               {% if role.code != 'system_owner' %}
                 {% if role.code != 'super_admin' or is_superuser %}
@@ -112,13 +112,8 @@
               {% elif role.code == 'super_admin' and not is_superuser %}
                 <c-badge variant="neutral" icon="shield-alert" label="Superuser Only" size="sm"></c-badge>
               {% else %}
-                <c-button
-                  href="{% url 'admin_panel:role_edit' role.id %}"
-                  variant="ghost"
-                  size="sm"
-                  icon="edit-2"
-                  label=""
-                ></c-button>
+                {% if can_manage_roles %}<a href="{% url 'admin_panel:role_create' %}?copy={{ role.id }}" class="ft-btn ft-btn-ghost ft-btn-sm" title="Copy {{ role.name }}" aria-label="Copy {{ role.name }}"><i data-lucide="copy" class="w-3.5 h-3.5"></i></a>{% endif %}
+                <a href="{% url 'admin_panel:role_edit' role.id %}" class="ft-btn ft-btn-ghost ft-btn-sm" title="Edit {{ role.name }}" aria-label="Edit {{ role.name }}"><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></a>
 
                 {% if role.is_active %}
                   <c-button

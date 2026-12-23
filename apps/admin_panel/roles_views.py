@@ -4,7 +4,8 @@ from apps.accounts.mixins import AdminRequiredMixin
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, View
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib import messages
-from django.http import HttpResponse, JsonResponse
+from django.db import transaction
+from django.http import Http404, HttpResponse, JsonResponse
 from django.urls import reverse_lazy
 from django.template.defaulttags import register
 from django.db.models import Q
@@ -152,8 +153,46 @@ class DynamicRoleCreateView(RBACRoleAdminMixin, CreateView):
         kwargs['user'] = self.request.user
         return kwargs
 
+    def source_role(self):
+        """The role to copy permissions from (?copy=<id>), or None for an empty role."""
+        pk = self.request.POST.get('copy') or self.request.GET.get('copy')
+        if not pk:
+            return None
+        if not str(pk).isdigit():
+            raise Http404
+        role = get_object_or_404(Role, pk=pk)
+        if role.is_system_protected or role.code == 'system_owner':
+            raise PermissionDenied('The System Owner role cannot be copied.')
+        if role.code == 'super_admin' and not self.request.user.is_superuser:
+            raise PermissionDenied('Only a System Owner can copy the Super Admin role.')
+        return role
+
+    def get_initial(self):
+        initial = super().get_initial()
+        source = self.source_role()
+        if source:
+            initial.update(name=f'{source.name} copy'[:100], description=source.description)
+        return initial
+
+    def get_context_data(self, **kwargs):
+        return super().get_context_data(copy_from=self.source_role(), **kwargs)
+
     def form_valid(self, form):
-        response = super().form_valid(form)
+        source = self.source_role()
+        try:
+            with transaction.atomic():
+                response = super().form_valid(form)
+                if source:
+                    scopes = dict(source.role_permissions.values_list('permission__codename', 'data_scope'))
+                    # The service refuses anything the person copying does not hold themself.
+                    RolePermissionAssignmentService.sync_role_permissions(
+                        role=self.object, selections={code: True for code in scopes}, data_scopes=scopes,
+                        actor=self.request.user, request=self.request)
+        except PermissionDenied as error:
+            self.object = None
+            form.instance.pk = None
+            form.add_error(None, str(error))
+            return self.form_invalid(form)
         log_rbac_event(
             actor=self.request.user,
             action='role_created',
@@ -163,6 +202,8 @@ class DynamicRoleCreateView(RBACRoleAdminMixin, CreateView):
             after={'name': self.object.name, 'code': self.object.code, 'is_active': self.object.is_active}
         )
         messages.success(self.request, f"Role '{self.object.name}' created successfully.")
+        if source:
+            return redirect('admin_panel:role_matrix', pk=self.object.pk)
         return response
 
 
@@ -714,7 +755,30 @@ class UserPermissionsView(RBACRoleAdminMixin, DetailView):
         context['overrides'] = UserPermissionOverride.objects.filter(user=target).select_related('permission', 'permission__module', 'permission__action')
         context['all_permissions'] = Permission.objects.select_related('module', 'action').order_by('module__name', 'name')
         context['data_scope_choices'] = DataScope.choices
+        context['effective'] = self.effective_permissions(target)
         return context
+
+    @staticmethod
+    def effective_permissions(target):
+        """What the person can really do: the engine's own answer, after roles, overrides and status."""
+        scopes = dict(DataScope.choices)
+        modules, refused = {}, {}
+        for code, entry in PermissionEngine.get_user_resolved_permissions(target).items():
+            permission = entry['permission']
+            action = code.rsplit('.', 1)[-1]
+            kind = 'view' if action in ('view', 'export', 'approve') else 'edit'
+            result = PermissionEngine.evaluate(target, code, action_type=kind)
+            if result.allowed:
+                actions = modules.setdefault(permission.module.name, {})
+                actions.setdefault(scopes.get(result.data_scope, result.data_scope), []).append(permission.action.name)
+            else:
+                refused.setdefault(result.reason, []).append(code)
+        return {
+            'is_superuser': target.is_superuser, 'is_active': target.is_active,
+            'modules': [(name, sorted((scope, sorted(set(names))) for scope, names in by_scope.items()))
+                        for name, by_scope in sorted(modules.items())],
+            'refused': sorted((reason, len(codes)) for reason, codes in refused.items()),
+        }
 
     def post(self, request, pk):
         target = get_object_or_404(User, pk=pk)

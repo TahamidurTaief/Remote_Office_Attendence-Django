@@ -138,12 +138,12 @@
                   x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
                   x-cloak></span>
             <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
-              {% if row.check_in_time %}{{ row.check_in_time|date:"h:i A" }}{% else %}—{% endif %}
+              {% if row.check_in_time %}{{ row.check_in_time|ft_time }}{% else %}—{% endif %}
             </span>
           {% elif row.status_key == 'missed_checkout' %}
             {% if row.check_in_time %}{{ row.check_in_time|date:"M d, h:i A" }}{% else %}—{% endif %}
           {% else %}
-            {% if row.check_in_time %}{{ row.check_in_time|date:"h:i A" }}{% else %}—{% endif %}
+            {% if row.check_in_time %}{{ row.check_in_time|ft_time }}{% else %}—{% endif %}
           {% endif %}
         </td>
         <td class="text-xs font-semibold text-gray-900 dark:text-white">
@@ -164,10 +164,10 @@
                   x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.timestamp)"
                   x-cloak></span>
             <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp)">
-              {% if row.last_location_time %}{{ row.last_location_time|date:"h:i A" }}{% else %}—{% endif %}
+              {% if row.last_location_time %}{{ row.last_location_time|ft_time }}{% else %}—{% endif %}
             </span>
           {% else %}
-            {% if row.last_location_time %}{{ row.last_location_time|date:"h:i A" }}{% else %}—{% endif %}
+            {% if row.last_location_time %}{{ row.last_location_time|ft_time }}{% else %}—{% endif %}
           {% endif %}
         </td>
         <td>

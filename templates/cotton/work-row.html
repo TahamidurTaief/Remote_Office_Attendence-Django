@@ -1,0 +1,5 @@
+{% comment %} c-work-row: one linked line of a c-work-list. Props: href, title, meta, person, late. {% endcomment %}
+<c-vars href="" title="" meta="" person="" late="" />
+<li class="border-t" style="border-color:var(--border)"><a href="{{ href }}" class="flex items-center gap-3 px-3 py-2.5 min-h-[44px] hover:bg-[var(--surface-2)]">
+  <span class="flex-1 min-w-0"><span class="block text-[13px] font-medium truncate">{{ title }}</span><span class="block text-[12px] {% if late %}text-red-600 dark:text-red-400{% endif %}" {% if not late %}style="color:var(--text-muted)"{% endif %}>{{ meta }}</span></span>
+  <span class="text-[12px] shrink-0" style="color:var(--text-muted)">{{ person }}</span></a></li>

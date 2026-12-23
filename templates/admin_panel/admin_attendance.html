@@ -171,8 +171,8 @@
 
                     <!-- Time (In / Out) -->
                     <td>
-                        <div class="text-[11px] font-bold" style="color:var(--text)">{{ att.check_in_time|time:"h:i A"|default:"-" }}</div>
-                        <div class="text-[10px]" style="color:var(--text-muted)">{{ att.check_out_time|time:"h:i A"|default:"-" }}</div>
+                        <div class="text-[11px] font-bold" style="color:var(--text)">{{ att.check_in_time|ft_time|default:"-" }}</div>
+                        <div class="text-[10px]" style="color:var(--text-muted)">{{ att.check_out_time|ft_time|default:"-" }}</div>
                     </td>
 
                     <!-- Hours -->

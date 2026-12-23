@@ -21,7 +21,7 @@
             </c-info-field>
 
             <c-info-field label="DATE & SHIFT">
-                <div class="font-bold text-gray-900">{{ attendance.date|date:"d/m/Y" }}</div>
+                <div class="font-bold text-gray-900">{{ attendance.date|ft_date }}</div>
                 <div class="text-xs text-gray-500 font-normal mt-0.5 capitalize">{{ attendance.type }} duty</div>
             </c-info-field>
 
@@ -67,7 +67,7 @@
                 </c-slot>
                 {% if attendance.photo %}
                 <div class="group relative overflow-hidden rounded-xl border border-gray-150 shadow-sm cursor-zoom-in mt-3" 
-                     onclick="openPhotoModal('{{ attendance.photo.url }}', '{{ attendance.employee.full_name }} (Check-in)')">
+                     onclick="openPhotoModal('{{ attendance.photo.url|escapejs }}', '{{ attendance.employee.full_name|escapejs }} (Check-in)')">
                     <img src="{{ attendance.photo.url }}" 
                          class="w-full max-h-72 object-cover group-hover:scale-105 transition-all duration-300"
                          alt="Attendance photo">
@@ -81,9 +81,9 @@
                 <div class="mt-3 flex items-center justify-between p-2.5 bg-slate-50 rounded-xl border border-slate-100">
                     <span class="text-xs text-gray-600 flex items-center gap-1.5 font-medium">
                         <i data-lucide="clock" class="w-3.5 h-3.5 text-[#4285F4]"></i>
-                        Time: {{ attendance.check_in_time|time:"h:i A" }}
+                        Time: {{ attendance.check_in_time|ft_time }}
                     </span>
-                    <c-button size="sm" variant="ghost" icon="maximize-2" label="Expand" onclick="openPhotoModal('{{ attendance.photo.url }}', '{{ attendance.employee.full_name }} (Check-in)')" ></c-button>
+                    <c-button size="sm" variant="ghost" icon="maximize-2" label="Expand" onclick="openPhotoModal('{{ attendance.photo.url|escapejs }}', '{{ attendance.employee.full_name|escapejs }} (Check-in)')" ></c-button>
                 </div>
                 {% else %}
                 <div class="bg-slate-50 rounded-xl p-8 border border-dashed border-slate-200 text-center w-full mt-3 flex flex-col items-center justify-center">
@@ -129,7 +129,7 @@
                             <c-status-pill status="unknown" :label="loc.get_event_display" ></c-status-pill>
                             {% endif %}
                         </td>
-                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ loc.timestamp|time:"h:i A" }}</td>
+                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ loc.timestamp|ft_time }}</td>
                         <td class="px-6 py-2.5 whitespace-nowrap text-right text-sm">
                             {% if loc.latitude is not None and loc.longitude is not None %}
                             <c-button href="https://www.google.com/maps/dir/?api=1&destination={{ loc.latitude }},{{ loc.longitude }}"

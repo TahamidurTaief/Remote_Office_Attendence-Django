@@ -29,7 +29,7 @@
       {% if sec_prof.mfa_enabled %}
         {# ── MFA Enabled state ──────────────────────────────────────────────── #}
         <div class="space-y-4">
-          <c-alert variant="success" message="MFA enabled on {{ sec_prof.mfa_enabled_at|date:'d/m/Y g:i A'|default:'recently' }}. Your account requires a 6-digit code at each login."></c-alert>
+          <c-alert variant="success" message="MFA enabled on {{ sec_prof.mfa_enabled_at|ft_datetime|default:'recently' }}. Your account requires a 6-digit code at each login."></c-alert>
 
           {# Disable button — hidden if mfa_required by policy #}
           {% if mfa_required %}

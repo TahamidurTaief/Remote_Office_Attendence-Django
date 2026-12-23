@@ -38,7 +38,7 @@
                         {{ delegation.delegate_to.get_full_name }}
                     </td>
                     <td class="text-slate-600 dark:text-slate-300 font-mono text-[11px]">
-                        {{ delegation.start_date|date:"d M Y" }} to {{ delegation.end_date|date:"d M Y" }}
+                        {{ delegation.start_date|ft_date }} to {{ delegation.end_date|ft_date }}
                     </td>
                     <td class="text-slate-600 dark:text-slate-400 max-w-xs truncate">
                         {{ delegation.reason|default:"--" }}

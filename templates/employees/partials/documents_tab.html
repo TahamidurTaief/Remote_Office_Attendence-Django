@@ -38,20 +38,20 @@
                     <p class="text-xs text-gray-600 mt-0.5 font-medium">{{ doc.title }}</p>
                     {% endif %}
                     <p class="text-[11px] text-gray-400 mt-1">
-                        Uploaded by {{ doc.uploaded_by.get_full_name|default:doc.uploaded_by.email|default:"System" }} on {{ doc.uploaded_at|date:"M d, Y" }}
+                        Uploaded by {{ doc.uploaded_by.get_full_name|default:doc.uploaded_by.email|default:"System" }} on {{ doc.uploaded_at|ft_date }}
                     </p>
                     {% if doc.expiry_date %}
                     <div class="mt-1.5 flex items-center gap-1 text-[11px]">
                         {% if doc.is_expired %}
                         <span class="text-red-600 font-semibold flex items-center gap-1">
-                            <i data-lucide="alert-circle" class="w-3 h-3"></i> Expired on {{ doc.expiry_date|date:"M d, Y" }}
+                            <i data-lucide="alert-circle" class="w-3 h-3"></i> Expired on {{ doc.expiry_date|ft_date }}
                         </span>
                         {% elif doc.is_expiring_soon %}
                         <span class="text-amber-600 font-semibold flex items-center gap-1">
-                            <i data-lucide="clock" class="w-3 h-3"></i> Expiring soon: {{ doc.expiry_date|date:"M d, Y" }}
+                            <i data-lucide="clock" class="w-3 h-3"></i> Expiring soon: {{ doc.expiry_date|ft_date }}
                         </span>
                         {% else %}
-                        <span class="text-gray-500">Expires: {{ doc.expiry_date|date:"M d, Y" }}</span>
+                        <span class="text-gray-500">Expires: {{ doc.expiry_date|ft_date }}</span>
                         {% endif %}
                     </div>
                     {% endif %}

@@ -12,9 +12,11 @@ from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.http import JsonResponse
 from django.db.models import Q
 from django.contrib.sessions.models import Session
+from apps.audit.utils import get_trusted_client_ip as get_client_ip
 from apps.accounts.models import UserSession, TrustedDevice, CustomUser, PasswordResetOTP, UserLoginActivity, LoginProtection
 from apps.notifications.models import log_audit, AuditLog
 from django.utils.decorators import method_decorator
@@ -29,20 +31,6 @@ from apps.accounts.login_protection import (
 from apps.accounts.backends import get_identifier_query
 
 logger = logging.getLogger(__name__)
-
-
-def get_client_ip(request):
-    if not request or not hasattr(request, 'META'):
-        return ''
-    x_forwarded_for = request.META.get('HTTP_X_FORWARDED_FOR')
-    if x_forwarded_for:
-        parts = [ip.strip() for ip in x_forwarded_for.split(',') if ip.strip()]
-        if parts:
-            return parts[0]
-    x_real_ip = request.META.get('HTTP_X_REAL_IP')
-    if x_real_ip and x_real_ip.strip():
-        return x_real_ip.strip()
-    return request.META.get('REMOTE_ADDR') or ''
 
 
 def _get_trusted_device_hash(user_id, token):
@@ -1378,6 +1366,8 @@ class SecurityReauthView(LoginRequiredMixin, View):
     def post(self, request):
         credential = request.POST.get('reauth_credential', '').strip()
         target_url = request.POST.get('target_url') or request.session.get('pending_reauth_target') or '/'
+        if not url_has_allowed_host_and_scheme(target_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
+            target_url = '/'
         reauth_scope = request.POST.get('reauth_scope', '').strip()
         sec_prof = getattr(request.user, 'security_profile', None)
 

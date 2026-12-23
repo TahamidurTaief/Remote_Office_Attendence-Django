@@ -3,7 +3,7 @@
     {% for event in events %}
     <c-mobile-record-card
         title="{{ event.object_label|default:event.object_type }}"
-        subtitle="{{ event.created_at|date:'d/m/Y g:i A' }}">
+        subtitle="{{ event.created_at|ft_datetime }}">
         <c-slot name="meta">
             <div class="flex items-center gap-1.5 w-full justify-between">
                 <div class="flex items-center gap-1.5">
@@ -56,7 +56,7 @@
         {% for event in events %}
         <tr class="hover:bg-gray-50 dark:hover:bg-gray-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
             <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-300 font-mono whitespace-nowrap">
-                {{ event.created_at|date:"d/m/Y g:i A" }}
+                {{ event.created_at|ft_datetime }}
             </td>
             <td class="py-2.5 px-3 text-[12px] text-gray-900 dark:text-white font-medium">
                 <div class="flex items-center gap-2">

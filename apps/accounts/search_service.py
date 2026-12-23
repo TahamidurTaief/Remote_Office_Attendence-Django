@@ -1084,6 +1084,42 @@ class GlobalSearchService:
         return score
 
     @classmethod
+    def get_crm_results(cls, user, text: str) -> List[Dict]:
+        """Leads, customers, contacts, deals and quotations this person may open."""
+        from apps.crm.models import Account, Contact, Lead, Opportunity, Quotation
+        from apps.crm.phones import display_phone, phone_search_digits
+        from apps.crm.scoping import can, visible
+        from apps.tenants.context import get_user_tenant
+        text = text.strip()
+        tenant = get_user_tenant(user)
+        if len(text) < 2 or tenant is None:
+            return []
+        digits = phone_search_digits(text)
+        digits = digits if len(digits) >= 4 else ''
+
+        def matching(names, phone=''):
+            query = Q()
+            for name in names:
+                query |= Q(**{f'{name}__icontains': text})
+            return query | Q(**{f'{phone}__contains': digits}) if phone and digits else query
+
+        found = []
+        if can(user, 'crm.view'):
+            for row in visible(Lead, user, tenant).filter(matching(('name', 'company', 'email'), 'phone')).order_by('-created_at')[:5]:
+                found.append((row, str(row), 'user-plus', 'Leads', ' '.join(filter(None, [row.get_status_display(), display_phone(row.phone)]))))
+            for row in visible(Account, user, tenant).filter(matching(('name', 'email'), 'phone')).order_by('name')[:5]:
+                found.append((row, row.name, 'building-2', 'Customers', row.city or row.get_account_type_display()))
+            for row in visible(Contact, user, tenant).filter(matching(('name', 'email'), 'phones__number')).select_related('account').distinct().order_by('name')[:5]:
+                found.append((row, row.name, 'contact', 'Contacts', row.account.name if row.account else row.designation))
+            for row in visible(Opportunity, user, tenant).filter(matching(('name', 'account__name'))).select_related('stage').order_by('-created_at')[:5]:
+                found.append((row, row.name, 'target', 'Deals', row.stage.name))
+        if can(user, 'crm_crm_quotations.view'):
+            for row in visible(Quotation, user, tenant).filter(matching(('number', 'subject', 'account__name'))).select_related('account').order_by('-created_at')[:5]:
+                found.append((row, f'{row.label} {row.subject}', 'file-text', 'Quotations', row.account.name))
+        return [{'label': label, 'href': row.get_absolute_url(), 'icon': icon, 'group': group, 'description': hint, 'keywords': [], 'score': 60}
+                for row, label, icon, group, hint in found]
+
+    @classmethod
     def search(cls, user, query: str) -> List[Dict]:
         """
         Main entry point: returns sorted, deduplicated, permission-filtered search results.
@@ -1092,11 +1128,13 @@ class GlobalSearchService:
         if not user or not user.is_authenticated:
             return []
 
+        crm_items = cls.get_crm_results(user, clean_query)  # knows phone numbers in every spelling
+
         # Security protection: Raw account number / card / wallet numeric queries are rejected
         clean_digits = re.sub(r'\D', '', clean_query)
         if len(clean_digits) >= 8 and (len(clean_query.replace('-', '').replace(' ', '')) == len(clean_digits)):
             # Pure account number or card probe - reject to avoid sensitive audit or data leakage
-            return []
+            return crm_items
 
         # When query is empty, return default high-priority routes based on user's access
         if not clean_query:
@@ -1110,7 +1148,7 @@ class GlobalSearchService:
                     break
             return initial_items
 
-        candidates: List[Dict] = []
+        candidates: List[Dict] = crm_items
 
         # 1. Navigation catalog items
         catalog = cls.get_navigation_catalog(user)

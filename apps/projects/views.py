@@ -2484,7 +2484,7 @@ def task_approve_api(request, pk):
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
-        task = ProjectTask.objects.select_related('project', 'responsible_person__user').select_for_update().get(pk=pk)
+        task = ProjectTask.objects.select_related('project', 'responsible_person__user').select_for_update(of=('self',)).get(pk=pk)
 
         has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
 

@@ -151,8 +151,8 @@
                             </td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm font-medium text-gray-900">{{ att.employee.full_name }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.date }}</td>
-                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_in_time|time:"h:i A"|default:"-" }}</td>
-                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_out_time|time:"h:i A"|default:"-" }}</td>
+                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_in_time|ft_time|default:"-" }}</td>
+                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_out_time|ft_time|default:"-" }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.get_type_display }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.expired_at|date:"Y-m-d"|default:"-" }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm font-medium">

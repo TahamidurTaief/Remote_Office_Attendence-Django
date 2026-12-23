@@ -1,0 +1,62 @@
+<c-crm-page title="{{ deal.name }}" subtitle="{{ deal.account.name }}" icon="target" back_href="{% url 'crm:pipeline' %}?unit={{ deal.unit_id }}" back_label="Pipeline">
+  <c-slot name="actions">
+    {% if quote_may.add and deal.is_open %}<c-button href="{% url 'crm:quotation_add' %}?opportunity={{ deal.pk }}" icon="file-plus">New quotation</c-button>{% endif %}
+    {% if may.edit or may.delete %}<c-more-menu>
+      {% if may.edit %}<a class="ft-menu-item" href="{% url 'crm:opportunity_edit' deal.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}
+      {% if service_may.edit and deal.is_open %}<a class="ft-menu-item" href="{% url 'crm:survey_add' %}?opportunity={{ deal.pk }}"><i data-lucide="clipboard-list" class="w-4 h-4"></i>Plan a site survey</a>{% endif %}
+      {% if service_may.add and deal.stage.is_won %}<a class="ft-menu-item" href="{% url 'crm:contract_add' %}?opportunity={{ deal.pk }}"><i data-lucide="shield-check" class="w-4 h-4"></i>New AMC contract</a>{% endif %}
+      {% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}
+    </c-more-menu>{% endif %}
+  </c-slot>
+  <c-card title="Stage: {{ deal.stage.name }}">
+    <ol class="flex gap-1.5 overflow-x-auto py-2">
+      {% for item in stage_steps %}
+      <li class="shrink-0">
+        {% if item.stage.is_lost and may.edit and deal.is_open %}<button type="button" class="ft-btn ft-btn-secondary ft-btn-md" @click="$dispatch('open-modal', {id: 'lost'})">{{ item.stage.name }}</button>
+        {% elif item.stage.pk == deal.stage_id %}<span class="ft-btn ft-btn-primary ft-btn-md" aria-current="step">{{ item.stage.name }}</span>
+        {% elif may.edit and not item.stage.is_lost %}<form method="post" action="{% url 'crm:opportunity_move' deal.pk %}">{% csrf_token %}<input type="hidden" name="stage" value="{{ item.stage.pk }}"><button class="ft-btn ft-btn-secondary ft-btn-md" {% if item.missing %}title="Needs: {{ item.missing }}"{% endif %}>{{ item.stage.name }}{% if item.missing %}<i data-lucide="lock" class="w-3 h-3"></i><span class="sr-only">needs {{ item.missing }}</span>{% endif %}</button></form>
+        {% else %}<span class="ft-btn ft-btn-secondary ft-btn-md opacity-60">{{ item.stage.name }}</span>{% endif %}
+      </li>
+      {% endfor %}
+    </ol>
+    {% if next_missing %}<p class="text-[12px] pb-1" style="color:var(--text-muted)">{{ next_missing }}</p>{% endif %}
+    {% if deal.stage.is_lost %}<p class="text-[13px] pb-1">Lost: {{ deal.lost_reason.name }}{% if deal.lost_note %}. {{ deal.lost_note }}{% endif %}</p>{% endif %}
+  </c-card>
+  {% if project_form %}
+  <div id="project"><c-card title="Won. Hand it to the installation team"><form method="post" action="{% url 'crm:opportunity_project' deal.pk %}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end py-1">{% csrf_token %}
+    {% for field in project_form %}<c-form-field :field="field"></c-form-field>{% endfor %}{% if may.edit %}<c-button type="submit" icon="briefcase">Create project</c-button>{% endif %}</form></c-card></div>
+  {% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      <c-card title="{{ deal.contact.name|default:deal.account.name }}"><div class="space-y-3 py-1">
+        {% if may.edit %}<div class="flex flex-wrap gap-2"><c-button icon="phone-call" variant="secondary" @click="$dispatch('open-modal', {id: 'log-call'})">Log call</c-button><c-button variant="secondary" icon="sticky-note" @click="$dispatch('open-modal', {id: 'add-note'})">Add note</c-button></div>{% endif %}
+        {% firstof deal.contact.phone deal.account.phone as number %}{% firstof deal.contact.email deal.account.email as address %}
+        {% include 'crm/_contact_buttons.html' with phone_number=number email_address=address %}</div></c-card>
+      {% if quotations %}{% include 'crm/_brief.html' with title='Quotations' rows=quotations kind='quote' show_account=False %}{% endif %}
+      {% if surveys %}<c-card title="Site surveys"><ul class="py-1">{% for item in surveys %}<li class="py-1.5 text-[13px] flex justify-between gap-2"><a class="ft-link" href="{{ item.get_absolute_url }}">{{ item.scheduled_at|ft_datetime }}</a><span style="color:var(--text-muted)">{{ item.engineer.get_full_name|default:'No engineer' }}, {{ item.get_status_display|lower }}</span></li>{% endfor %}</ul></c-card>{% endif %}
+      {% if contracts %}{% include 'crm/_brief.html' with title='AMC contracts' rows=contracts kind='contract' show_account=False %}{% endif %}
+      {% if deal.requirement or details %}<c-card title="What they need"><p class="text-[13px] whitespace-pre-line break-words py-1">{{ deal.requirement }}</p><dl>{% for label, value in details %}{% include 'crm/_facts.html' %}{% endfor %}</dl></c-card>{% endif %}
+      {% include 'crm/_timeline.html' %}
+    </div>
+    <div class="space-y-4 min-w-0">
+      {% include 'crm/_followups_card.html' %}
+      <c-card title="Details"><dl class="py-1">
+        {% include 'crm/_facts.html' with label='Amount' value=deal.amount|money %}
+        {% if deal.is_open %}{% include 'crm/_facts.html' with label='Chance' value=deal.probability|stringformat:'s%%' %}{% endif %}
+        {% include 'crm/_facts.html' with label='Expected close' value=deal.expected_close|ft_date %}
+        {% include 'crm/_facts.html' with label='Next step' value=deal.next_step %}
+        {% include 'crm/_facts.html' with label='Owner' value=deal.owner.get_full_name|default:'Nobody yet' %}
+        {% include 'crm/_facts.html' with label='Customer' value=deal.account.name href=deal.account.get_absolute_url %}
+        {% if deal.contact %}{% include 'crm/_facts.html' with label='Contact' value=deal.contact.name href=deal.contact.get_absolute_url %}{% endif %}
+        {% include 'crm/_facts.html' with label='Business unit' value=deal.unit.name %}
+        {% include 'crm/_facts.html' with label='Source' value=deal.source.name %}
+        {% if deal.lead %}{% include 'crm/_facts.html' with label='From lead' value=deal.lead href=deal.lead.get_absolute_url %}{% endif %}
+        {% if deal.project %}{% url 'projects:project_detail' deal.project_id as project_url %}{% include 'crm/_facts.html' with label='Project' value=deal.project.name href=project_url %}{% endif %}
+      </dl></c-card>
+      {% include 'crm/_files.html' with may_upload=may.edit %}
+    </div>
+  </div>
+  {% if may.edit %}{% include 'crm/_record_dialogs.html' %}
+  <c-modal id="lost" title="Why was it lost?" size="sm"><form method="post" action="{% url 'crm:opportunity_move' deal.pk %}" class="space-y-3">{% csrf_token %}<input type="hidden" name="stage" value="{{ lost_stage }}"><c-form-field :field="lost_form.reason"></c-form-field><c-form-field :field="lost_form.note"></c-form-field><div class="flex justify-end"><c-button type="submit">Close as lost</c-button></div></form></c-modal>{% endif %}
+  {% if may.delete %}<c-delete-dialog name="{{ deal.name }}" action="{% url 'crm:opportunity_delete' deal.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

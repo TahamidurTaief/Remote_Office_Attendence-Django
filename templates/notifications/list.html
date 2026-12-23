@@ -29,22 +29,10 @@
         {% if notifs %}
         <c-notification-panel title="All Activity" unread_count="{{ unread_count }}">
             {% for notif in notifs %}
-            {% if request.user.is_superuser or 'notifications.view' in request.user.resolved_permissions %}
-                {% if notif.notif_type == 'schedule_event' %}
-                    {% url 'schedule:month_view' as item_redirect_url %}
-                {% elif notif.employee %}
-                    {% url 'employees:employee_detail' notif.employee.pk as item_redirect_url %}
-                {% else %}
-                    {% url 'notifications:list' as item_redirect_url %}
-                {% endif %}
+            {% if notif.employee and not notif.link and 'notifications.view' in request.user.resolved_permissions %}
+                {% url 'employees:employee_detail' notif.employee.pk as item_redirect_url %}
             {% else %}
-                {% if notif.notif_type == 'task_assigned' or notif.notif_type == 'task_completed' or notif.notif_type == 'task_delayed' %}
-                    {% url 'staff:my_tasks' as item_redirect_url %}
-                {% elif notif.notif_type == 'schedule_event' %}
-                    {% url 'schedule:month_view' as item_redirect_url %}
-                {% else %}
-                    {% url 'notifications:list' as item_redirect_url %}
-                {% endif %}
+                {% firstof notif.target_url as item_redirect_url %}
             {% endif %}
             <a href="{{ item_redirect_url }}" class="p-3 flex items-start gap-3 hover:bg-opacity-50 transition-colors block text-decoration-none" style="background: {% if not notif.is_read %}var(--surface){% else %}var(--surface-2){% endif %}">
                 <c-avatar src="{% if notif.employee and notif.employee.profile_photo %}{{ notif.employee.profile_photo.url }}{% endif %}" initials="{% if notif.employee %}{{ notif.employee.full_name|make_list|first|upper }}{% else %}N{% endif %}" size="sm" ></c-avatar>
@@ -57,7 +45,7 @@
                     {% endif %}
                     <p class="text-[10px] mt-1" style="color:var(--text-muted)">{{ notif.created_at|timesince }} ago</p>
                 </div>
-                <c-badge variant="neutral" label="{{ notif.notif_type }}" ></c-badge>
+                <c-badge variant="neutral" label="{{ notif.get_notif_type_display }}" ></c-badge>
             </a>
             {% endfor %}
         </c-notification-panel>

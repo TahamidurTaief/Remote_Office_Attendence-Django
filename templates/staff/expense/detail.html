@@ -25,7 +25,7 @@
                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-lg text-xs font-semibold bg-blue-50 text-blue-600 uppercase">
                     {{ expense.category }}
                 </span>
-                <div class="text-3xl font-black text-gray-900 mt-1">BDT {{ expense.amount }}</div>
+                <div class="text-3xl font-black text-gray-900 mt-1">{{ expense.amount|money }}</div>
             </div>
             
             <div>
@@ -66,7 +66,7 @@
             
             <div>
                 <p class="text-xs font-bold text-gray-400 uppercase tracking-wider">Date Submitted</p>
-                <p class="text-sm font-semibold text-gray-800 mt-1">{{ expense.requested_at|date:"d M Y, h:i A" }}</p>
+                <p class="text-sm font-semibold text-gray-800 mt-1">{{ expense.requested_at|ft_datetime }}</p>
             </div>
 
             {% if expense.project %}
@@ -128,7 +128,7 @@
                 <div class="relative">
                     <span class="absolute -left-[25px] mt-0.5 bg-amber-500 w-2.5 h-2.5 rounded-full border-2 border-white ring-4 ring-amber-50"></span>
                     <p class="font-bold text-gray-800">Returned for Correction by {{ event.returned_by.email }}</p>
-                    <p class="text-[10px] text-gray-400">{{ event.created_at|date:"d M Y, h:i A" }}</p>
+                    <p class="text-[10px] text-gray-400">{{ event.created_at|ft_datetime }}</p>
                     <div class="mt-2 bg-amber-50/30 border border-amber-100 rounded-xl p-3 text-amber-900 space-y-2">
                         <p class="italic text-xs">"{{ event.reason }}"</p>
                         {% if event.fields_to_correct %}
@@ -142,7 +142,7 @@
                         </div>
                         {% endif %}
                         {% if event.due_date %}
-                        <p class="text-[10px] text-amber-700 font-semibold">Due Date: {{ event.due_date|date:"d M Y" }}</p>
+                        <p class="text-[10px] text-amber-700 font-semibold">Due Date: {{ event.due_date|ft_date }}</p>
                         {% endif %}
                         {% if event.attachment %}
                         <a href="{{ event.attachment.url }}" target="_blank" class="inline-flex items-center gap-1 text-[10px] text-amber-700 font-bold hover:underline">
@@ -158,11 +158,11 @@
                 <div class="relative">
                     <span class="absolute -left-[25px] mt-0.5 bg-gray-400 w-2.5 h-2.5 rounded-full border-2 border-white ring-4 ring-gray-50"></span>
                     <p class="font-bold text-gray-800">Edited & Resubmitted by {{ hist.updated_by.email|default:"Employee" }}</p>
-                    <p class="text-[10px] text-gray-400">{{ hist.changed_at|date:"d M Y, h:i A" }}</p>
+                    <p class="text-[10px] text-gray-400">{{ hist.changed_at|ft_datetime }}</p>
                     <div class="mt-2 bg-gray-50/50 border border-gray-100 rounded-xl p-3 text-gray-600">
                         <p class="text-[10px] font-semibold text-gray-500 uppercase tracking-wider mb-1">Previous Values Preserved:</p>
                         <ul class="list-disc pl-4 space-y-1 text-xs text-gray-700">
-                            <li><span class="font-medium text-gray-500">Amount:</span> BDT {{ hist.amount }}</li>
+                            <li><span class="font-medium text-gray-500">Amount:</span> {{ hist.amount|money }}</li>
                             <li><span class="font-medium text-gray-500">Category:</span> {{ hist.category.name|default:"Uncategorized" }}</li>
                             <li><span class="font-medium text-gray-500">Description:</span> {{ hist.description|truncatechars:100 }}</li>
                         </ul>
@@ -174,7 +174,7 @@
                 <div class="relative">
                     <span class="absolute -left-[25px] mt-0.5 bg-green-500 w-2.5 h-2.5 rounded-full border-2 border-white ring-4 ring-green-50"></span>
                     <p class="font-bold text-gray-800">Claim Created & Submitted</p>
-                    <p class="text-[10px] text-gray-400">{{ expense.requested_at|date:"d M Y, h:i A" }}</p>
+                    <p class="text-[10px] text-gray-400">{{ expense.requested_at|ft_datetime }}</p>
                 </div>
             </div>
         </div>

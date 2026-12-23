@@ -1,0 +1,16 @@
+<c-crm-page title="AMC & Service" subtitle="Visits, surveys and tickets" icon="wrench">
+  <c-slot name="actions">{% if may.add %}<c-button href="{% url 'crm:ticket_add' %}" icon="plus">New ticket</c-button>{% endif %}
+    <c-more-menu><a class="ft-menu-item" href="{% url 'crm:contract_list' %}"><i data-lucide="shield-check" class="w-4 h-4"></i>All contracts</a><a class="ft-menu-item" href="{% url 'crm:ticket_list' %}"><i data-lucide="ticket" class="w-4 h-4"></i>All tickets</a>{% if may.add %}<a class="ft-menu-item" href="{% url 'crm:contract_add' %}"><i data-lucide="plus" class="w-4 h-4"></i>New contract</a>{% endif %}</c-more-menu></c-slot>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <a href="{% url 'crm:ticket_list' %}"><c-kpi-widget label="Open tickets" value="{{ counts.tickets }}" icon="ticket"></c-kpi-widget></a>
+    <a href="{% url 'crm:ticket_list' %}?tab=late"><c-kpi-widget label="Overdue tickets" value="{{ counts.late_tickets }}" icon="alarm-clock" color="{% if counts.late_tickets %}danger{% else %}accent{% endif %}"></c-kpi-widget></a>
+    <c-kpi-widget label="Overdue visits" value="{{ counts.late_visits }}" icon="calendar-x" color="{% if counts.late_visits %}danger{% else %}accent{% endif %}"></c-kpi-widget>
+    <a href="{% url 'crm:contract_list' %}"><c-kpi-widget label="Active contracts" value="{{ counts.contracts }}" icon="shield-check" color="accent"></c-kpi-widget></a>
+  </div>
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 items-start">
+    <c-work-list title="Visits in the next two weeks" empty="No visits planned.">{% for item in visits %}<c-work-row href="{{ item.get_absolute_url }}" title="{{ item.contract.account.name }}" meta="{{ item.due_date|ft_date }}{% if item.is_overdue %}, overdue{% endif %}" person="{{ item.engineer.get_full_name|default:'No engineer' }}" late="{{ item.is_overdue|yesno:'1,' }}"></c-work-row>{% endfor %}</c-work-list>
+    <c-work-list title="Open tickets" empty="No open tickets.">{% for item in tickets %}<c-work-row href="{{ item.get_absolute_url }}" title="{{ item.title }}" meta="{{ item.account.name }}, due {{ item.due_at|ft_datetime }}" person="{{ item.engineer.get_full_name|default:'No engineer' }}" late="{{ item.is_overdue|yesno:'1,' }}"></c-work-row>{% endfor %}</c-work-list>
+    <c-work-list title="Site surveys" empty="No surveys planned.">{% for item in surveys %}<c-work-row href="{{ item.get_absolute_url }}" title="{{ item.opportunity.account.name }}" meta="{{ item.scheduled_at|ft_datetime }}" person="{{ item.engineer.get_full_name|default:'No engineer' }}"></c-work-row>{% endfor %}</c-work-list>
+    <c-work-list title="Contracts to renew" empty="Nothing ends in the next 60 days.">{% for item in renewals %}<c-work-row href="{{ item.get_absolute_url }}" title="{{ item.account.name }}" meta="{{ item.number }} ends {{ item.end_date|ft_date }}" person="{{ item.value|money }}"></c-work-row>{% endfor %}</c-work-list>
+  </div>
+</c-crm-page>

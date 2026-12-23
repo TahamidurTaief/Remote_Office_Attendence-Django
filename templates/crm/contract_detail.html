@@ -1,0 +1,26 @@
+<c-crm-page title="{{ contract.number }}" subtitle="{{ contract.title }}" icon="shield-check" back_href="{% url 'crm:contract_list' %}" back_label="Contracts">
+  <c-slot name="actions"><c-badge variant="{{ tone }}" label="{{ contract.get_status_display }}" size="md"></c-badge>
+    {% if renewed_to %}<c-button href="{{ renewed_to.get_absolute_url }}" variant="secondary">Open {{ renewed_to.number }}</c-button>
+    {% elif may.edit and contract.status != 'cancelled' %}<c-button icon="refresh-cw" @click="$dispatch('open-modal', {id: 'renew'})">Renew</c-button>{% endif %}
+    <c-more-menu>{% if may.add %}<a class="ft-menu-item" href="{% url 'crm:ticket_add' %}?contract={{ contract.pk }}"><i data-lucide="ticket" class="w-4 h-4"></i>New ticket</a>{% endif %}
+      {% if may.edit and contract.status == 'active' %}<a class="ft-menu-item" href="{% url 'crm:contract_edit' contract.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}
+      {% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}</c-more-menu></c-slot>
+  {% if contract.status == 'active' and contract.days_left <= 60 %}<c-alert variant="warning" message="Ends in {{ contract.days_left }} days. Offer the renewal."></c-alert>{% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      <div class="ft-card overflow-hidden"><h2 class="p-3 text-[14px] font-semibold">Visits</h2>{% if visits %}<table class="ft-records"><thead><tr><th>Visit</th><th>Due</th><th>Engineer</th><th>Status</th></tr></thead><tbody>{% for visit, visit_tone in visits %}<tr><td class="wide"><a class="title" href="{{ visit.get_absolute_url }}">Visit {{ visit.sequence }}</a></td><td data-label="Due"><span class="{% if visit.is_overdue %}text-red-600 dark:text-red-400{% endif %}">{{ visit.due_date|ft_date }}{% if visit.is_overdue %}, overdue{% endif %}</span></td><td data-label="Engineer">{{ visit.engineer.get_full_name|default:'Nobody yet' }}</td><td data-label="Status"><c-badge variant="{{ visit_tone }}" label="{{ visit.get_status_display }}"></c-badge></td></tr>{% endfor %}</tbody></table>{% else %}<p class="px-3 pb-3 text-[13px]" style="color:var(--text-muted)">This contract has no planned visits.</p>{% endif %}</div>
+      {% if tickets %}<c-card title="Tickets"><ul class="py-1">{% for item, item_tone in tickets %}<li class="flex justify-between gap-2 py-1.5 text-[13px]"><a class="ft-link" href="{{ item.get_absolute_url }}">{{ item }}</a><c-badge variant="{{ item_tone }}" label="{{ item.get_status_display }}"></c-badge></li>{% endfor %}</ul></c-card>{% endif %}
+    </div>
+    <c-card title="Details"><dl class="py-1">
+      {% if sees_customer %}{% include 'crm/_facts.html' with label='Customer' value=contract.account.name href=contract.account.get_absolute_url %}{% else %}{% include 'crm/_facts.html' with label='Customer' value=contract.account.name %}{% endif %}
+      {% include 'crm/_facts.html' with label='Address' value=contract.account.address %}{% include 'crm/_facts.html' with label='Phone' value=contract.account.phone|phone %}
+      {% include 'crm/_facts.html' with label='From' value=contract.start_date|ft_date %}{% include 'crm/_facts.html' with label='Until' value=contract.end_date|ft_date %}
+      {% include 'crm/_facts.html' with label='Value' value=contract.value|money %}{% include 'crm/_facts.html' with label='Visits per year' value=contract.visits_per_year %}
+      {% include 'crm/_facts.html' with label='Response within' value=contract.sla_hours|stringformat:'s hours' %}
+      {% include 'crm/_facts.html' with label='Engineer' value=contract.engineer.get_full_name %}{% include 'crm/_facts.html' with label='Owner' value=contract.owner.get_full_name %}
+      {% if contract.renewed_from %}{% include 'crm/_facts.html' with label='Renews' value=contract.renewed_from.number href=contract.renewed_from.get_absolute_url %}{% endif %}
+      {% include 'crm/_facts.html' with label='Equipment' value=contract.equipment %}</dl></c-card>
+  </div>
+  {% if may.edit %}<c-modal id="renew" title="Renew {{ contract.number }}" size="sm"><form method="post" action="{% url 'crm:contract_renew' contract.pk %}" class="space-y-4">{% csrf_token %}<p class="text-[13px]">A new contract of the same length, value and number of visits starts the day after this one ends. You can change it afterwards.</p><div class="flex justify-end"><c-button type="submit">Renew</c-button></div></form></c-modal>{% endif %}
+  {% if may.delete %}<c-delete-dialog name="{{ contract.number }}" action="{% url 'crm:contract_delete' contract.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

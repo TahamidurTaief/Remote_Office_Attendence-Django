@@ -1247,7 +1247,7 @@ class MyPayslipsLinkingTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(len(cm.output), 1)
         self.assertContains(resp, "Your account is not linked to an employee record. Contact HR.")
-        self.assertNotContains(resp, "75000")
+        self.assertNotContains(resp, "75,000")
         self.assertNotContains(resp, "November 2026")
         print("\n[UNLINKED MY PAYSLIPS EXAMPLE] Your account is not linked to an employee record. Contact HR.")
 
@@ -1256,7 +1256,7 @@ class MyPayslipsLinkingTests(TestCase):
         resp_linked = self.client.get(reverse("payroll:my_payslips"))
         self.assertEqual(resp_linked.status_code, 200)
         self.assertContains(resp_linked, "November 2026")
-        self.assertContains(resp_linked, "75000")
+        self.assertContains(resp_linked, "75,000")
 
     def test_2_mismatched_master_and_profile_uses_master_and_logs_warning(self):
         from django.urls import reverse
@@ -1288,8 +1288,8 @@ class MyPayslipsLinkingTests(TestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(any("mismatched employee links" in msg for msg in cm.output))
-        self.assertContains(resp, "45000")
-        self.assertNotContains(resp, "99000")
+        self.assertContains(resp, "45,000")
+        self.assertNotContains(resp, "99,000")
 
 
 class PayrollSyncSummaryTests(TestCase):
@@ -1480,7 +1480,7 @@ class PayrollSyncSummaryTests(TestCase):
         self.client.force_login(self.admin)
         resp = self.client.get(reverse("payroll:payslip_detail", kwargs={"pk": calc.pk}))
         self.assertEqual(resp.status_code, 200)
-        self.assertContains(resp, "Carried forward: BDT 2000.00")
+        self.assertContains(resp, "Carried forward: ৳ 2,000")
 
 
 class PayrollSyncSummaryMigrationTests(TransactionTestCase):
@@ -2222,7 +2222,7 @@ class CarryForwardNextMonthTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertContains(resp, "Pending Carry-Forward")
         self.assertContains(resp, "CF-4")
-        self.assertContains(resp, "BDT 2000.00")
+        self.assertContains(resp, "৳ 2,000")
 
     def test_carry_consumed_only_when_locked_or_disbursed_and_review_resync_not_doubled(self):
         m, p = self._make_emp("CF-5", gross=Decimal("25000.00"))

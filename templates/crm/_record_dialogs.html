@@ -1,0 +1,29 @@
+{% comment %} Log a call, write a note, plan a follow-up. Needs record, kind, outcomes, followup_form. {% endcomment %}
+<c-modal id="log-call" title="Log a call" size="sm">
+  <form method="post" action="{% url 'crm:log_call' kind record.pk %}" class="space-y-3">{% csrf_token %}
+    <p class="text-[13px]">How did it go? One tap saves it.</p>
+    <div class="grid grid-cols-2 gap-2">
+      {% for key, label in outcomes %}<button name="outcome" value="{{ key }}" class="ft-btn ft-btn-md min-h-[48px] {% if key == 'connected' %}ft-btn-primary{% else %}ft-btn-secondary{% endif %}">{{ label }}</button>{% endfor %}
+    </div>
+    <details><summary class="text-[12px] ft-link cursor-pointer min-h-[44px] sm:min-h-0 flex items-center">Add a note or choose the next call</summary>
+      <div class="space-y-3 pt-2">
+        <div><label class="ft-label" for="call-note">Note</label><textarea class="ft-input" id="call-note" name="note" rows="3" maxlength="4000"></textarea></div>
+        <div><label class="ft-label" for="call-next">Call again on</label><input class="ft-input" type="datetime-local" id="call-next" name="followup_at"></div>
+      </div>
+    </details>
+    {% if kind == 'lead' %}<p class="ft-help-text">An unanswered call plans the next try by itself.</p>{% endif %}
+  </form>
+</c-modal>
+<c-modal id="add-note" title="Add to the timeline" size="sm">
+  <form method="post" action="{% url 'crm:log_activity' kind record.pk %}" class="space-y-3">{% csrf_token %}
+    <div><label class="ft-label" for="note-kind">What</label><select class="ft-input" id="note-kind" name="kind">{% for key, label in activity_kinds %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+    <div><label class="ft-label" for="note-body">What happened?</label><textarea class="ft-input" id="note-body" name="body" rows="4" maxlength="4000" required></textarea></div>
+    <div class="flex justify-end"><c-button type="submit">Save</c-button></div>
+  </form>
+</c-modal>
+<c-modal id="plan" title="Plan a follow-up" size="sm">
+  <form method="post" action="{% url 'crm:plan_followup' kind record.pk %}" class="space-y-3">{% csrf_token %}
+    {% for field in followup_form %}<c-form-field :field="field"></c-form-field>{% endfor %}
+    <div class="flex justify-end"><c-button type="submit">Plan it</c-button></div>
+  </form>
+</c-modal>

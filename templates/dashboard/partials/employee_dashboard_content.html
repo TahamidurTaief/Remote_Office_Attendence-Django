@@ -42,7 +42,7 @@
       <div class="flex flex-wrap gap-2">
         {% for doc in my_expiring_documents %}
         <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-750 dark:text-rose-300 text-2xs font-mono font-bold">
-          {{ doc.get_document_type_display }}: {{ doc.expiry_date|date:"M d, Y" }}
+          {{ doc.get_document_type_display }}: {{ doc.expiry_date|ft_date }}
         </span>
         {% endfor %}
       </div>

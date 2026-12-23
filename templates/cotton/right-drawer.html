@@ -10,22 +10,7 @@
    Close via: $dispatch('close-drawer')
 {% endcomment %}
 
-<div x-data="{
-       open: false,
-       init() {
-         window.addEventListener('open-drawer', e => {
-           if (e.detail && e.detail.id === '{{ id }}') {
-             this.open = true;
-             this.$nextTick(() => { if(window.lucide) lucide.createIcons(); });
-           }
-         });
-         window.addEventListener('close-drawer', e => {
-           if (!e.detail || e.detail.id === '{{ id }}' || !e.detail.id) {
-             this.open = false;
-           }
-         });
-       }
-     }"
+<div x-data="ftDrawer('{{ id }}')"
      id="drawer-{{ id }}">
 
   {# Backdrop #}

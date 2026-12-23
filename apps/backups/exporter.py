@@ -54,6 +54,7 @@ BUSINESS_APP_LABELS = (
     "leave",
     "projects",
     "schedule",
+    "crm",
     "expense",
     "workflow",
     "payroll",
@@ -104,6 +105,14 @@ EXCLUDED_MODELS: dict[str, dict[str, str]] = {
     "notifications.WebPushSubscription": {
         "category": "external_service_credentials",
         "reason": "Contains browser push subscription endpoints and p256dh/auth keys.",
+    },
+    "crm.InboundKey": {
+        "category": "external_service_credentials",
+        "reason": "Signing keys of websites belong to one server; create new ones after a restore.",
+    },
+    "crm.InboundRequest": {
+        "category": "ephemeral_security_state",
+        "reason": "Replay protection of the inbound API.",
     },
     "tenants.JobRun": {
         "category": "transient_runtime",

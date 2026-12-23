@@ -22,7 +22,7 @@
           New Field Visit
         </h1>
         <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-          {{ today|date:"d M Y" }}
+          {{ today|ft_date }}
         </p>
       </div>
     </div>
@@ -317,7 +317,7 @@
                 {{ v.visit_title|default:"Field Visit" }}
               </p>
               <p class="text-[10px] text-slate-400 font-medium truncate">
-                {% if v.client_name %}{{ v.client_name }} &bull; {% endif %}{{ v.date|date:"M d, Y" }} {{ v.check_in_time|time:"h:i A" }}
+                {% if v.client_name %}{{ v.client_name }} &bull; {% endif %}{{ v.date|ft_date }} {{ v.check_in_time|ft_time }}
               </p>
             </div>
           </div>

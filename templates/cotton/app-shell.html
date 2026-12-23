@@ -70,6 +70,7 @@
   <script defer src="{% static 'vendor/alpine-collapse.min.js' %}"></script>
   <script defer src="{% static 'js/app_shell.js' %}"></script>
   <script defer src="{% static 'js/components.js' %}"></script>
+  <script defer src="{% static 'js/password.js' %}"></script>
   <script defer src="{% static 'js/sidebar.js' %}"></script>
   <script defer src="{% static 'js/ai_chatbot.js' %}"></script>
   <script defer src="{% static 'vendor/alpine.min.js' %}"></script>
@@ -152,51 +153,7 @@
     <div id="ft-mobile-app-header"
          class="md:hidden sticky top-0 z-40 bg-white dark:bg-slate-900 border-b px-4 pt-[calc(env(safe-area-inset-top,0px)+0.75rem)] pb-3 flex items-center justify-between gap-3 transition-shadow duration-150 ease-out select-none"
          :class="scrolled ? 'shadow-sm border-slate-200 dark:border-slate-700' : 'border-slate-100 dark:border-slate-800'"
-         x-data="{
-           scrolled: false,
-           isSubpage: (function() {
-             const p = window.location.pathname;
-             const roots = ['/', '/dashboard/', '/dashboard', '/staff/home/', '/staff/home', '/login/', '/accounts/login/'];
-             return !roots.includes(p);
-           })(),
-           init() {
-             const checkScroll = () => {
-               const mainEl = document.querySelector('#ft-main-content main');
-               this.scrolled = (window.scrollY > 4) || (mainEl ? mainEl.scrollTop > 4 : false);
-             };
-             window.addEventListener('scroll', checkScroll, { passive: true });
-             const mainEl = document.querySelector('#ft-main-content main');
-             if (mainEl) mainEl.addEventListener('scroll', checkScroll, { passive: true });
-             checkScroll();
-           },
-           goBack() {
-             const fallbackUrl = ('{{ shell_type }}' === 'staff' ? '/staff/home/' : '/dashboard/');
-             const hasSameOriginReferrer = (function() {
-               if (!document.referrer) return false;
-               try {
-                 return new URL(document.referrer).origin === window.location.origin;
-               } catch (e) {
-                 return false;
-               }
-             })();
-             if (window.history.length > 1 && hasSameOriginReferrer) {
-               let navigated = false;
-               const onLeave = () => { navigated = true; };
-               window.addEventListener('pagehide', onLeave, { once: true });
-               if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
-               window.history.back();
-               setTimeout(() => {
-                 window.removeEventListener('pagehide', onLeave);
-                 if (!navigated) {
-                   window.location.replace(fallbackUrl);
-                 }
-               }, 300);
-             } else {
-               if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
-               window.location.replace(fallbackUrl);
-             }
-           }
-         }">
+         x-data="ftMobileHeader('{% if shell_type == 'staff' %}/staff/home/{% else %}/dashboard/{% endif %}')">
       <div class="flex items-center gap-3 min-w-0">
         {# Top-Left Back Button for all subpages #}
         <template x-if="isSubpage">
@@ -209,8 +166,8 @@
           </button>
         </template>
 
-        {# If on root dashboard, show hamburger menu for sidebar drawer #}
-        <template x-if="!isSubpage">
+        {# The menu: on every page of the admin shell, in the staff shell on the home page #}
+        <template x-if="{% if shell_type == 'staff' %}!isSubpage{% else %}true{% endif %}">
           <button type="button"
                   @click="$dispatch('toggle-mobile-sidebar')"
                   class="p-1 -ml-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-90 transition-all flex items-center justify-center shrink-0"
@@ -227,25 +184,25 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" @click="$dispatch('open-command-palette')" aria-label="Search" title="Search"
+                class="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full text-slate-800 dark:text-white">
+          <i data-lucide="search" class="w-5 h-5"></i>
+        </button>
         <button type="button"
                 data-notification-permission-trigger
-                @click="$dispatch('open-drawer-notifications')"
+                @click="$dispatch('open-drawer', {id: 'notifications-drawer'}); $dispatch('open-drawer-notifications')"
                 class="p-2 -mr-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-95 transition-all relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full"
                 title="Notifications"
                 aria-label="Notifications">
           <i data-lucide="bell" class="w-6 h-6 stroke-[1.8]"></i>
-          {% if unread_notifications and unread_notifications|add:0 > 0 %}
-            <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
-              {{ unread_notifications }}
-            </span>
-          {% endif %}
+          <span data-notif-badge class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-red-500 text-white text-[10px] font-bold items-center justify-center {% if unread_notifications and unread_notifications|stringformat:'s' != '0' %}flex{% else %}hidden{% endif %}">{% if unread_notifications|stringformat:'s' != '0' %}{{ unread_notifications }}{% endif %}</span>
         </button>
       </div>
     </div>
 
     {# ── Topbar (fixed & uniform across every page, hidden on mobile for staff app view) ── #}
-    <div class="{% if shell_type == 'staff' %}hidden md:block{% endif %}">
+    <div class="hidden md:block">
       <c-topbar shell_type="{{ shell_type|default:'admin' }}"></c-topbar>
     </div>
 
@@ -296,35 +253,13 @@
   </div>
 
   {# ── Global Toast Notifications ──────────────────────────────────── #}
-  <div x-data="{
-         toasts: [],
-         addToast(msg, type, redirectUrl) {
-           const id = Date.now() + Math.random();
-           this.toasts.push({ id, message: msg, type, redirectUrl });
-           this.$nextTick(() => { if(window.lucide) lucide.createIcons(); });
-           setTimeout(() => this.removeToast(id), 4500);
-         },
-         removeToast(id) { this.toasts = this.toasts.filter(t => t.id !== id); },
-         handleToastClick(toast) {
-           this.removeToast(toast.id);
-           if (toast.redirectUrl && typeof toast.redirectUrl === 'string') {
-             if (toast.redirectUrl.startsWith('/') && !toast.redirectUrl.startsWith('//') && !toast.redirectUrl.includes('\\')) {
-               window.location.href = toast.redirectUrl;
-             }
-           }
-         }
-       }"
+  <div x-data="ftToasts"
        @new-toast.window="addToast($event.detail.message, $event.detail.type, $event.detail.redirectUrl)"
        class="fixed right-4 z-[80] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
        style="top: calc(1rem + env(safe-area-inset-top, 0px))">
     <template x-for="toast in toasts" :key="toast.id">
       <div x-show="true"
-           x-transition:enter="transition ease-out duration-250"
-           x-transition:enter-start="opacity-0 translate-y-2 scale-95"
-           x-transition:enter-end="opacity-100 translate-y-0 scale-100"
-           x-transition:leave="transition ease-in duration-200"
-           x-transition:leave-start="opacity-100"
-           x-transition:leave-end="opacity-0 scale-95"
+           x-transition.duration.200ms
            @click="handleToastClick(toast)"
            class="pointer-events-auto cursor-pointer px-4 py-3 rounded-card border flex items-center gap-3"
            :class="{
@@ -334,10 +269,7 @@
              'bg-primary-50 border-primary-200 text-primary-800': toast.type==='info',
            }"
            style="box-shadow: var(--shadow-dropdown)">
-        <template x-if="toast.type==='success'"><i data-lucide="check-circle" class="w-4 h-4 shrink-0 text-accent-600"></i></template>
-        <template x-if="toast.type==='error'"><i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-red-600"></i></template>
-        <template x-if="toast.type==='warning'"><i data-lucide="alert-circle" class="w-4 h-4 shrink-0 text-amber-600"></i></template>
-        <template x-if="toast.type==='info'"><i data-lucide="info" class="w-4 h-4 shrink-0 text-primary-600"></i></template>
+        <span class="shrink-0" x-html="`<i data-lucide='${{success: 'check-circle', error: 'alert-triangle', warning: 'alert-circle'}[toast.type] || 'info'}' class='w-4 h-4'></i>`"></span>
         <span class="text-[12px] font-semibold truncate flex-1" x-text="toast.message"></span>
         <button @click.stop="removeToast(toast.id)" class="opacity-50 hover:opacity-100 transition-opacity">
           <i data-lucide="x" class="w-3.5 h-3.5"></i>
@@ -347,21 +279,7 @@
   </div>
 
   {# ── Global Confirm Modal ─────────────────────────────────────────── #}
-  <div x-data="{
-         open: false,
-         message: '',
-         onConfirmCb: null,
-         init() {
-           window.addEventListener('open-confirm-modal', e => {
-             this.message = e.detail.message;
-             this.onConfirmCb = () => { e.detail.onConfirm(); this.close(); };
-             this.open = true;
-           });
-         },
-         close() {
-           this.open = false;
-         }
-       }"
+  <div x-data="ftConfirm"
        x-show="open"
        x-cloak
        x-transition.opacity
@@ -423,20 +341,6 @@
 
   {# ── Global HTMX Loaded Modal Container & Dispatcher ──────────────── #}
   <div id="modal-container"></div>
-  <script>
-    document.body.addEventListener('htmx:afterSwap', function (evt) {
-        var container = document.getElementById('modal-container');
-        if (!container || !evt.target || !container.contains(evt.target)) return;
-        if (window.Alpine) {
-            Alpine.initTree(container);
-        }
-        var modal = container.querySelector('[id^="modal-"]');
-        if (modal) {
-            var modalId = modal.id.slice('modal-'.length);
-            window.dispatchEvent(new CustomEvent('open-modal', { detail: { id: modalId } }));
-        }
-    });
-  </script>
 
   {% if request.user.is_authenticated %}
   <script defer src="{% static 'js/notification_poller.js' %}?v=1.3"

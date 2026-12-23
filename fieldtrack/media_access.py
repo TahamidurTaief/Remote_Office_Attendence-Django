@@ -11,6 +11,7 @@ from django.db.models import Q
 from django.http import FileResponse, Http404, HttpResponseForbidden
 from django.views.static import serve
 
+from apps.audit.utils import get_trusted_client_ip
 from apps.accounts.engine import PermissionEngine
 from apps.accounts.models import DataScope
 
@@ -29,6 +30,7 @@ PRIVATE_MEDIA_PREFIXES = (
     'attendance_corrections/',
     'expenses/',
     'projects/task_attachments/',
+    'crm/',
 )
 
 _UNSAFE_FILENAME_RE = re.compile(r'[\r\n\x00-\x1f\x7f"\\/:*?<>|]+')
@@ -240,18 +242,6 @@ def user_can_download_document(user, doc):
     return True
 
 
-def _get_client_ip(request):
-    xff = request.META.get('HTTP_X_FORWARDED_FOR')
-    if xff:
-        first = xff.split(',')[0].strip()
-        if first:
-            return first
-    xri = request.META.get('HTTP_X_REAL_IP')
-    if xri and xri.strip():
-        return xri.strip()
-    return request.META.get('REMOTE_ADDR') or ''
-
-
 def _serve_employee_document(request, clean_path):
     from apps.employees.models import DocumentDownloadLog, EmployeeDocument
     from apps.notifications.models import log_audit
@@ -287,7 +277,7 @@ def _serve_employee_document(request, clean_path):
     DocumentDownloadLog.objects.create(
         document=doc,
         downloaded_by=request.user,
-        ip_address=_get_client_ip(request),
+        ip_address=get_trusted_client_ip(request),
     )
     log_audit(
         actor=request.user,
@@ -405,6 +395,24 @@ def _serve_expense_media(request, clean_path):
         file_field.open('rb'),
         filename=sanitize_download_filename(file_field.name),
     )
+
+
+def _serve_crm_media(request, clean_path):
+    """Customer files and signatures: only for people who may open the record they belong to."""
+    from apps.crm.models import AMCVisit
+    from apps.crm.scoping import visible, visible_attachments
+    from apps.tenants.services import CompanyConfigurationService
+
+    tenant = CompanyConfigurationService.get_canonical_tenant(request) if request.user.is_authenticated else None
+    if tenant is None:
+        raise Http404("File not found.")
+    attachment = visible_attachments(request.user, tenant).filter(file=clean_path).first()
+    known = attachment or visible(AMCVisit, request.user, tenant).filter(signature=clean_path).first()
+    if known is None or not default_storage.exists(clean_path):
+        raise Http404("File not found.")
+    name = attachment.name if attachment else 'signature.png'
+    return stream_private_file(default_storage.open(clean_path), filename=sanitize_download_filename(name), as_attachment=True,
+                               content_type=mimetypes.guess_type(clean_path)[0])
 
 
 def _serve_project_media(request, clean_path):
@@ -561,6 +569,8 @@ def _serve_media(request, path):
         return _serve_expense_media(request, clean_path)
     if clean_path.startswith('projects/task_attachments/'):
         return _serve_project_media(request, clean_path)
+    if clean_path.startswith('crm/'):
+        return _serve_crm_media(request, clean_path)
 
     if private_asset is not None:
         from apps.audit.media_service import MediaService

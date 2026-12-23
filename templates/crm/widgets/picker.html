@@ -1,0 +1,16 @@
+<div class="relative" x-data="crmPicker('{{ widget.url }}', '{{ widget.value|default_if_none:''|escapejs }}', '{{ widget.text|escapejs }}')" @click.outside="open && leave()">
+  <input type="hidden" name="{{ widget.name }}" x-ref="value" :value="id" value="{{ widget.value|default_if_none:'' }}" data-picker="{{ widget.kind }}">
+  <input type="text" id="{{ widget.attrs.id }}" class="ft-input" autocomplete="off" role="combobox" :aria-expanded="open" aria-autocomplete="list"
+         placeholder="Type to search" value="{{ widget.text }}" x-model="query" {% if widget.attrs.disabled %}disabled{% endif %}
+         {% if widget.attrs|length and widget.attrs.required %}required{% endif %}
+         @focus="load()" @input.debounce.250ms="load()" @keydown.down.prevent="move(1)" @keydown.up.prevent="move(-1)"
+         @keydown.enter="if (open && index >= 0) { $event.preventDefault(); choose(items[index]) }" @keydown.tab="leave()" @keydown.escape.stop="leave()">
+  <div x-show="open" x-cloak class="ft-menu left-0 max-h-64 overflow-y-auto" role="listbox">
+    <template x-for="(item, position) in items" :key="item.id">
+      <button type="button" class="ft-menu-item" role="option" :aria-selected="position === index" @click="choose(item)">
+        <span class="min-w-0"><span class="block truncate" x-text="item.text"></span><span class="block text-[11px]" style="color:var(--text-muted)" x-text="item.hint"></span></span>
+      </button>
+    </template>
+    <p x-show="!items.length" class="px-3 py-2 text-[12px]" style="color:var(--text-muted)" x-text="failed ? 'Search is not available. Check the connection.' : 'Nothing found.'"></p>
+  </div>
+</div>

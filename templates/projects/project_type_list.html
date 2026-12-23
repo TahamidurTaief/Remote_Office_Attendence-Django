@@ -43,7 +43,7 @@
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-1">
                             <c-button hx-get="{% url 'projects:project_type_edit' type.pk %}" hx-target="#drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="pencil" title="Edit" ></c-button>
-                            <form action="{% url 'projects:project_type_delete' type.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project type?', () => $el.submit())">
+                            <form action="{% url 'projects:project_type_delete' type.pk %}" method="POST" class="inline" data-confirm="Delete the project type “{{ type.name }}”?">
                                 {% csrf_token %}
                                 <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete" ></c-button>
                             </form>

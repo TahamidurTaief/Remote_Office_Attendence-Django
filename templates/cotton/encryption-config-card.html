@@ -97,7 +97,7 @@
 
             {# Rotate — destructive, guarded with confirm #}
             <form method="POST" action="{% url 'backups:manage_encryption' %}"
-                  @submit.prevent="if(confirm('⚠ Rotating the key means existing encrypted backups CANNOT be decrypted with the new key. Proceed?')) $el.submit()">
+                  data-confirm="Change the backup key? Backups made until now cannot be opened with the new key.">
                 {% csrf_token %}
                 <input type="hidden" name="action" value="rotate">
                 <button type="submit"

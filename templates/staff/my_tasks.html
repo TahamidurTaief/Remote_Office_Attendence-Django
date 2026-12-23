@@ -23,7 +23,7 @@
         .then(res => res.json())
         .then(data => {
             if (data.error) {
-                alert(data.error);
+                window.showToast(data.error, 'error');
                 this.showModal = false;
             } else {
                 this.detailedTask = data;
@@ -39,7 +39,7 @@
             }
         })
         .catch(err => {
-            alert('Failed to load task details.');
+            window.showToast('Failed to load task details.', 'error');
             this.showModal = false;
         })
         .finally(() => {
@@ -76,11 +76,11 @@
                     if (el) el.scrollTop = el.scrollHeight;
                 });
             } else {
-                alert(data.error || 'Failed to submit reply.');
+                window.showToast(data.error || 'Failed to submit reply.', 'error');
             }
         })
         .catch(err => {
-            alert('Error submitting reply.');
+            window.showToast('Error submitting reply.', 'error');
         })
         .finally(() => {
             this.submittingReply = false;
@@ -117,7 +117,7 @@
         })
         .then(data => {
             if (data.success) {
-                window.showToast ? window.showToast('Task marked as completed!', 'success') : alert('Task marked as completed!');
+                window.showToast('Task marked as completed!', 'success');
                 this.closeModal();
                 setTimeout(() => {
                     window.location.reload();
@@ -125,7 +125,7 @@
             }
         })
         .catch(err => {
-            alert(err.message);
+            window.showToast(err.message, 'error');
         })
         .finally(() => {
             this.submittingCompletion = false;
@@ -206,7 +206,7 @@
                     {% endif %}
                 </div>
                 <div class="text-[11px] text-slate-400">
-                    Due: {{ task.planned_finish|date:"d M Y"|default:"—" }}
+                    Due: {{ task.planned_finish|ft_date|default:"—" }}
                 </div>
             </div>
 
@@ -279,7 +279,7 @@
                                 {% endif %}
                             </td>
                             <td class="px-4 py-3.5 whitespace-nowrap text-xs font-medium" style="color:var(--text-secondary)">
-                                {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
+                                {{ task.planned_finish|ft_date|default:"—" }}
                             </td>
                             <td class="px-4 py-3.5 whitespace-nowrap">
                                 <div class="flex flex-col">
@@ -482,8 +482,7 @@
 
                             <template x-if="detailedTask.attachments[activeFileIndex]">
                                 <div class="border rounded-xl flex flex-col p-3 space-y-3" style="background:var(--surface-2); border-color:var(--border)">
-                                    <div @click="window.open(detailedTask.attachments[activeFileIndex].url, '_blank')" 
-                                         class="cursor-pointer border rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[180px] max-h-[300px] transition-colors group relative" style="background:var(--surface); border-color:var(--border)"
+                                    <a :href="detailedTask.attachments[activeFileIndex].url" target="_blank" rel="noopener" :aria-label="'Open ' + (detailedTask.attachments[activeFileIndex].name || 'file')" class="cursor-pointer border rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[180px] max-h-[300px] transition-colors group relative" style="background:var(--surface); border-color:var(--border)"
                                          title="Click to open in new tab">
                                         <template x-if="detailedTask.attachments[activeFileIndex].is_image">
                                             <img :src="detailedTask.attachments[activeFileIndex].url" class="max-w-full max-h-[260px] object-contain rounded-md shadow-sm">
@@ -499,7 +498,7 @@
                                                 </div>
                                             </div>
                                         </template>
-                                    </div>
+                                    </a>
                                 </div>
                             </template>
                         </div>

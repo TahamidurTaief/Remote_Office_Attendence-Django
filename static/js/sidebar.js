@@ -17,6 +17,9 @@ document.addEventListener('alpine:init', () => {
       this.syncMain();
       if (this.collapsed) this.openGroupBeforeCollapse = this.openGroup;
       const nav = this.$el.querySelector('#ft-sidebar-nav');
+      this.drawPins();
+      this.$el.querySelectorAll('[data-search]').forEach((row) => Alpine.bind(row, { 'x-show': () => this.matches(row.dataset.search) }));
+      nav.querySelectorAll('[data-nav-item]').forEach((item) => { item.tabIndex = -1; });
       this.$nextTick(() => {
         const current = nav.querySelector('[aria-current="page"]') || nav.querySelector('[data-nav-item]');
         if (current) current.tabIndex = 0;
@@ -28,6 +31,24 @@ document.addEventListener('alpine:init', () => {
       this.$el.addEventListener('click', (event) => {
         const pin = event.target.closest('[data-pin]');
         if (pin) this.togglePin(pin);
+      });
+    },
+
+    // Drawn here because fifty of them would make every page 18 KB larger.
+    drawPins() {
+      this.$el.querySelectorAll('[data-pinnable]').forEach((row) => {
+        const pinned = 'isPinned' in row.dataset;
+        const button = document.createElement('button');
+        const text = `${pinned ? 'Unpin' : 'Pin'} ${row.querySelector('.ft-nav-label').textContent.trim()}`;
+        button.type = 'button';
+        button.tabIndex = -1;
+        button.className = `ft-pin-button${pinned ? ' is-pinned' : ''}`;
+        button.dataset.pin = row.dataset.pinnable;
+        button.dataset.pinned = pinned ? '1' : '0';
+        button.title = text;
+        button.setAttribute('aria-label', text);
+        button.innerHTML = `<i data-lucide="${pinned ? 'pin-off' : 'pin'}" class="w-3.5 h-3.5"></i>`;
+        row.append(button);
       });
     },
 

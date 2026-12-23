@@ -1,0 +1,32 @@
+<c-crm-page title="CRM" subtitle="What needs you now" icon="target">
+  <c-slot name="actions">{% if may.add %}<c-button href="{% url 'crm:lead_add' %}" icon="plus">New lead</c-button>{% endif %}</c-slot>
+  <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <a href="{% url 'crm:lead_list' %}?tab=response"><c-kpi-widget label="Late first calls" value="{{ late_count }}" icon="alarm-clock" color="{% if late_count %}danger{% else %}accent{% endif %}"></c-kpi-widget></a>
+    <a href="{% url 'crm:followups' %}{% if mine_only %}?who=me{% endif %}"><c-kpi-widget label="Follow-ups today" value="{{ followup_count }}" icon="phone-call" color="warning"></c-kpi-widget></a>
+    <a href="{% url 'crm:pipeline' %}"><c-kpi-widget label="{{ totals.count }} open deals" value="{{ totals.amount|default:0|money }}" icon="kanban"></c-kpi-widget></a>
+    <a href="{% url 'crm:pipeline' %}"><c-kpi-widget label="Won this month ({{ won.count }})" value="{{ won.amount|default:0|money }}" icon="trophy" color="accent"></c-kpi-widget></a>
+  </div>
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-2 items-start">
+    <div class="ft-card min-w-0">
+      <div class="flex items-center justify-between p-3"><h2 class="text-[14px] font-semibold">Leads to call</h2><a class="ft-link text-[12px] py-2" href="{% url 'crm:lead_list' %}">All {{ open_leads }} open leads</a></div>
+      {% for group in lead_groups %}{% for lead in group.rows %}
+      <div class="flex items-center gap-2 px-3 py-2.5 border-t" style="border-color:var(--border)">
+        <div class="flex-1 min-w-0 break-words"><a class="ft-link text-[13px] font-medium" href="{{ lead.get_absolute_url }}">{{ lead }}</a>
+          <p class="text-[12px] {% if group.late %}text-red-600 dark:text-red-400{% endif %}" {% if not group.late %}style="color:var(--text-muted)"{% endif %}>{{ lead.unit.name }}{% if lead.response_due_at %} · {% if group.late %}was due{% else %}due{% endif %} {{ lead.response_due_at|ft_datetime }}{% else %} · nobody assigned{% endif %}</p></div>
+        {% if lead.phone %}<a class="ft-btn ft-btn-secondary ft-btn-md" href="tel:{{ lead.phone }}" aria-label="Call {{ lead.name }}"><i data-lucide="phone" class="w-4 h-4"></i></a>{% endif %}
+      </div>
+      {% endfor %}{% endfor %}
+      {% if not late_leads and not new_leads %}<p class="px-3 pb-4 text-[13px]" style="color:var(--text-muted)">Every new lead got an answer.</p>{% endif %}
+      {% if unassigned %}<p class="px-3 py-2.5 border-t text-[12px]" style="border-color:var(--border)"><a class="ft-link" href="{% url 'crm:lead_list' %}?tab=unassigned">{{ unassigned }} lead(s) without an owner</a></p>{% endif %}
+    </div>
+    <div class="ft-card min-w-0">
+      <div class="flex items-center justify-between p-3"><h2 class="text-[14px] font-semibold">{% if mine_only %}Your follow-ups{% else %}Follow-ups{% endif %}</h2><a class="ft-link text-[12px] py-2" href="{% url 'crm:followups' %}">All follow-ups</a></div>
+      {% if followups %}<ul class="border-t" style="border-color:var(--border)">{% for item in followups %}{% include 'crm/_followup.html' with show_parent=True %}{% endfor %}</ul>
+      {% else %}<p class="px-3 pb-4 text-[13px]" style="color:var(--text-muted)">Nothing due today.</p>{% endif %}
+    </div>
+    {% if approvals %}{% include 'crm/_brief.html' with title='Discounts to approve' rows=approvals kind='quote' %}{% endif %}
+    {% if expiring %}{% include 'crm/_brief.html' with title='Quotations about to expire' rows=expiring kind='quote' %}{% endif %}
+    {% if closing %}{% include 'crm/_brief.html' with title='Deals expected to close' rows=closing kind='deal' %}{% endif %}
+    {% if renewals %}{% include 'crm/_brief.html' with title='Contracts to renew' rows=renewals kind='contract' %}{% endif %}
+  </div>
+</c-crm-page>

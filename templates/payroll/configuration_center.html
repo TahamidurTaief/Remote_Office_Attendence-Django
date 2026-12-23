@@ -28,7 +28,7 @@
             })
             .catch(err => {
                 this.simulating = false;
-                alert('Simulation request failed.');
+                window.showToast('Simulation request failed.', 'error');
             });
         }
     }">
@@ -179,7 +179,7 @@
                 <!-- Form Actions Footer -->
                 <c-card padding="sm">
                     <div class="flex items-center justify-between">
-                        <span class="text-xs text-gray-500">Last updated: {{ config.updated_at|date:"d M Y, H:i" }}</span>
+                        <span class="text-xs text-gray-500">Last updated: {{ config.updated_at|ft_datetime }}</span>
                         <div class="flex items-center gap-2">
                             <c-button type="submit" variant="primary" icon="check" label="Save & Apply Configuration"></c-button>
                         </div>
@@ -226,7 +226,7 @@
                             </td>
                             <td>
                                 <div class="text-xs text-gray-900 dark:text-white">{{ v.created_by.email|default:"System" }}</div>
-                                <div class="text-[11px] text-gray-500">{{ v.created_at|date:"d M Y, H:i" }}</div>
+                                <div class="text-[11px] text-gray-500">{{ v.created_at|ft_datetime }}</div>
                             </td>
                         </tr>
                         {% empty %}

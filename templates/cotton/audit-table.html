@@ -37,7 +37,7 @@
             <tr class="hover:bg-slate-50/50 transition-colors">
                 <td class="whitespace-nowrap font-medium text-slate-700 text-xs">
                     {% if forloop.first %}
-                    {{ log.timestamp|date:"M d, Y H:i:s" }}
+                    {{ log.timestamp|ft_datetime }}
                     {% endif %}
                 </td>
                 <td class="text-xs font-mono font-semibold text-slate-800">

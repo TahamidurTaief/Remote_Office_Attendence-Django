@@ -1,4 +1,4 @@
-<c-app-shell page_title="Employee Master (SSOT) | FieldTrack" active_href="{% url 'employees:employee_list' %}">
+<c-app-shell page_title="Employees | FieldTrack" active_href="{% url 'employees:employee_list' %}">
     <c-slot name="sidebar">
         <c-sidebar active_href="{% url 'employees:employee_list' %}" ></c-sidebar>
     </c-slot>
@@ -7,7 +7,7 @@
     <c-command-palette></c-command-palette>
 
     <div class="p-4 lg:p-6 w-full space-y-4" x-data="{ showImport: false, exportDropdown: false, format: 'csv' }">
-        <c-page-header title="Employee Master Directory"></c-page-header>
+        <c-page-header title="Employees"></c-page-header>
         <!-- Action Bar -->
         <div class="flex flex-wrap items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800/80">
             <div class="flex items-center gap-2">
@@ -27,10 +27,7 @@
                         <a href="{% url 'employees:employee_export_csv' %}" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                             <i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i> Export CSV
                         </a>
-                        <a href="#" onclick="alert('JSON format export ready soon')" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
-                            <i data-lucide="code" class="w-3.5 h-3.5 text-slate-400"></i> Export JSON
-                        </a>
-                        <a href="#" onclick="alert('Excel format export ready soon')" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
+                        <a href="{% url 'employees:employee_export_csv' %}?format=xlsx" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                             <i data-lucide="file-spreadsheet" class="w-3.5 h-3.5 text-slate-400"></i> Export Excel
                         </a>
                     </div>

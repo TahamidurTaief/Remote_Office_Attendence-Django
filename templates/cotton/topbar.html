@@ -175,22 +175,4 @@
     </div>
   </div>
 
-  {# ── Clock script (only runs once from the topbar) ──── #}
-  <script>
-    (function() {
-      function updateClock() {
-        var now = new Date();
-        var d = document.getElementById('ft-nav-date');
-        var t = document.getElementById('ft-nav-time');
-        if (d) {
-          d.textContent = now.toLocaleDateString('en-GB', { timeZone: 'Asia/Dhaka', day: '2-digit', month: 'short', year: 'numeric' });
-        }
-        if (t) {
-          t.textContent = now.toLocaleTimeString('en-US', { timeZone: 'Asia/Dhaka', hour: '2-digit', minute: '2-digit', hour12: true });
-        }
-      }
-      updateClock();
-      setInterval(updateClock, 15000);
-    })();
-  </script>
 </header>

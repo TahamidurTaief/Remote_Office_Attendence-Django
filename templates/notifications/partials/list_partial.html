@@ -27,22 +27,10 @@
   {# Notifications list content #}
   <div class="flex-1 overflow-y-auto divide-y" style="border-color:var(--border-subtle)">
     {% for notif in notifs %}
-      {% if request.user.is_superuser or 'notifications.view' in request.user.resolved_permissions %}
-        {% if notif.notif_type == 'schedule_event' %}
-          {% url 'schedule:month_view' as item_redirect_url %}
-        {% elif notif.employee %}
-          {% url 'employees:employee_detail' notif.employee.pk as item_redirect_url %}
-        {% else %}
-          {% url 'notifications:list' as item_redirect_url %}
-        {% endif %}
+      {% if notif.employee and not notif.link and 'notifications.view' in request.user.resolved_permissions %}
+        {% url 'employees:employee_detail' notif.employee.pk as item_redirect_url %}
       {% else %}
-        {% if notif.notif_type == 'task_assigned' or notif.notif_type == 'task_completed' or notif.notif_type == 'task_delayed' %}
-          {% url 'staff:my_tasks' as item_redirect_url %}
-        {% elif notif.notif_type == 'schedule_event' %}
-          {% url 'schedule:month_view' as item_redirect_url %}
-        {% else %}
-          {% url 'notifications:list' as item_redirect_url %}
-        {% endif %}
+        {% firstof notif.target_url as item_redirect_url %}
       {% endif %}
 
       <div class="p-3.5 flex items-start gap-3 transition-colors hover:bg-[var(--surface-2)] relative {% if not notif.is_read %}bg-[rgba(11,95,165,0.02)]{% endif %}">

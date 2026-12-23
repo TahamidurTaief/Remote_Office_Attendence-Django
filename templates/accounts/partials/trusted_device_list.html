@@ -15,9 +15,9 @@
                 {{ device.device_name|truncatechars:60|default:"Unknown Device" }}
               </div>
               <div class="text-[11px] flex items-center gap-2 mt-0.5" style="color:var(--text-muted)">
-                <span>Added {{ device.created_at|date:"d/m/Y" }}</span>
+                <span>Added {{ device.created_at|ft_date }}</span>
                 <span class="opacity-40">·</span>
-                <span>Expires {{ device.expire_at|date:"d/m/Y" }}</span>
+                <span>Expires {{ device.expire_at|ft_date }}</span>
               </div>
             </div>
           </div>
