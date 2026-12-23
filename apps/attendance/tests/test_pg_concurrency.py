@@ -131,7 +131,7 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
         shared_uuid = uuid.uuid4()
         payload = {
             "latitude": 23.8103,
-            "longitude": 90.4125,
+            "longitude": 90.4125, "accuracy": 15,
             "session_id": att.id,
             "sync_uuid": shared_uuid,
         }
@@ -167,7 +167,7 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
                     self.user,
                     {
                         "latitude": 23.8103,
-                        "longitude": 90.4125,
+                        "longitude": 90.4125, "accuracy": 15,
                         "session_id": y_att.id,
                         "client_event_time": overnight_out.isoformat(),
                     },
@@ -175,7 +175,7 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
                 ),
                 lambda: AttendanceTransactionService.check_in(
                     self.user,
-                    {"latitude": 23.8103, "longitude": 90.4125, "type": "office"},
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "type": "office"},
                     validate_photo=False,
                 ),
             ])
@@ -204,10 +204,10 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
         with patch("apps.attendance.transaction_service.notify_admins"):
             results, errors = self._run_concurrent([
                 lambda: AttendanceTransactionService.check_out(
-                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "sync_uuid": uuid.uuid4()}, validate_photo=False
+                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "sync_uuid": uuid.uuid4()}, validate_photo=False
                 ),
                 lambda: AttendanceTransactionService.check_out(
-                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "sync_uuid": uuid.uuid4()}, validate_photo=False
+                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "sync_uuid": uuid.uuid4()}, validate_photo=False
                 ),
             ])
 
@@ -224,10 +224,10 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
         with patch("apps.attendance.transaction_service.notify_admins"):
             results, errors = self._run_concurrent([
                 lambda: AttendanceTransactionService.check_in(
-                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "sync_uuid": uuid.uuid4()}, validate_photo=False
+                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "sync_uuid": uuid.uuid4()}, validate_photo=False
                 ),
                 lambda: AttendanceTransactionService.check_in(
-                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "sync_uuid": uuid.uuid4()}, validate_photo=False
+                    self.user, {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "sync_uuid": uuid.uuid4()}, validate_photo=False
                 ),
             ])
 
