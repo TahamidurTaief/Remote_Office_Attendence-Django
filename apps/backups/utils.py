@@ -14,6 +14,18 @@ from .encryption import encrypt_file
 BACKUP_DIR = os.path.join(settings.BASE_DIR, "backups", "files")
 
 
+def remove_backup_files(file_path):
+    """Delete a backup and the database copy that lies beside it (.sqlite3 or, on PostgreSQL, .sql)."""
+    if not file_path:
+        return
+    paths = {file_path}
+    if file_path.endswith(".json"):
+        paths |= {file_path[:-len(".json")] + suffix for suffix in (".sqlite3", ".sql")}
+    for path in paths:
+        if os.path.exists(path):
+            os.remove(path)
+
+
 def ensure_backup_dir():
     os.makedirs(BACKUP_DIR, exist_ok=True)
 
@@ -251,7 +263,10 @@ def _backup_postgresql(db_filepath, timeout=300):
         cmd.extend(["--username", str(settings_dict["USER"])])
     cmd.append(str(db_name))
 
+    # Nothing else from our environment: it holds the application's own secrets.
     proc_env = {"PATH": os.environ.get("PATH", "")}
+    if os.name == "nt":  # Windows cannot open a network connection without it
+        proc_env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "")
     if settings_dict.get("PASSWORD"):
         proc_env["PGPASSWORD"] = str(settings_dict["PASSWORD"])
 
@@ -432,6 +447,8 @@ def create_backup(backup_type="manual", created_by=None):
         return backup
 
     except Exception as e:
+        # A failed run must not leave staff data behind, least of all unencrypted.
+        remove_backup_files(filepath)
         backup.status = "failed"
         backup.error_message = str(e)
         backup.save(update_fields=["status", "error_message"])
@@ -453,11 +470,7 @@ def cleanup_old_backups(keep_count=7):
     ).order_by("-created_at")[keep_count:]
 
     for backup in old_backups:
-        if backup.file_path and os.path.exists(backup.file_path):
-            os.remove(backup.file_path)
-            db_filepath = backup.file_path.replace(".json", ".sqlite3")
-            if os.path.exists(db_filepath):
-                os.remove(db_filepath)
+        remove_backup_files(backup.file_path)
         backup.file_path = ""
         backup.file_size = 0
         backup.save(update_fields=["file_path", "file_size"])

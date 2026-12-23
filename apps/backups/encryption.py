@@ -17,8 +17,8 @@ Key hierarchy
 Rules
 ─────
   • The raw MEK is NEVER written to disk or logged.
-  • Rotating Django SECRET_KEY invalidates all wrapped MEKs (existing backups
-    become unreadable without the old key — admin is warned in the UI).
+  • After changing SECRET_KEY run ``manage.py rotate_secret_key``. Until then the
+    wrapped MEK, and with it every encrypted backup, cannot be opened.
   • If encryption_enabled is False, utils.py writes plaintext as before.
 """
 
@@ -36,20 +36,14 @@ _KEK_SALT = b"fieldtrack-backup-kek"
 _KEK_ITERATIONS = 200_000
 
 
-def _derive_kek() -> bytes:
-    """
-    Derive a 32-byte Key-Encryption-Key from Django's SECRET_KEY.
-    Returns raw bytes suitable for use as a Fernet key (after url-safe-b64 encoding).
-    """
-    secret = settings.SECRET_KEY
-    if isinstance(secret, str):
-        secret = secret.encode("utf-8")
-    dk = hashlib.pbkdf2_hmac("sha256", secret, _KEK_SALT, _KEK_ITERATIONS, dklen=32)
-    return base64.urlsafe_b64encode(dk)  # Fernet needs url-safe-base64 encoded 32 bytes
+def fernet_for(secret: str) -> Fernet:
+    """Fernet for the 32-byte Key-Encryption-Key derived from a Django SECRET_KEY."""
+    dk = hashlib.pbkdf2_hmac("sha256", str(secret).encode("utf-8"), _KEK_SALT, _KEK_ITERATIONS, dklen=32)
+    return Fernet(base64.urlsafe_b64encode(dk))
 
 
 def _kek_fernet() -> Fernet:
-    return Fernet(_derive_kek())
+    return fernet_for(settings.SECRET_KEY)
 
 
 # ── MEK management ────────────────────────────────────────────────────────────
