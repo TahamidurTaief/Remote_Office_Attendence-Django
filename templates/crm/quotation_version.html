@@ -1,0 +1,6 @@
+<c-crm-page title="{{ quote.number }}, version {{ version.version }}" subtitle="As sent on {{ version.created_at|ft_datetime }}. It cannot be changed." icon="file-text" back_href="{{ quote.get_absolute_url }}" back_label="{{ quote.label }}">
+  {% if changes is not None %}<c-card title="Changed since version {{ version.version|add:'-1' }}">{% if changes %}<div class="overflow-x-auto"><table class="ft-records"><thead><tr><th>What</th><th>Before</th><th>Now</th></tr></thead><tbody>{% for what, before, now_value in changes %}<tr><td class="wide">{{ what }}</td><td data-label="Before" class="whitespace-pre-line">{{ before }}</td><td data-label="Now" class="whitespace-pre-line">{{ now_value }}</td></tr>{% endfor %}</tbody></table></div>{% else %}<p class="text-[13px] py-1">Nothing.</p>{% endif %}</c-card>{% endif %}
+  <c-card title="{{ snapshot.subject }}"><dl class="py-1">{% include 'crm/_facts.html' with label='Customer' value=snapshot.account %}{% include 'crm/_facts.html' with label='Contact' value=snapshot.contact %}{% include 'crm/_facts.html' with label='Valid until' value=snapshot.valid_until %}</dl></c-card>
+  {% include 'crm/_quote_lines.html' with quote=snapshot lines=snapshot.lines %}
+  {% if snapshot.terms %}<c-card title="Terms"><p class="text-[13px] whitespace-pre-line py-1">{{ snapshot.terms }}</p></c-card>{% endif %}
+</c-crm-page>

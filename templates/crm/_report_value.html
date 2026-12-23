@@ -1,0 +1,1 @@
+{% if value is None %}{% elif kind == 'money' %}{{ value|money }}{% elif kind == 'percent' %}{{ value|trim_zeros }}%{% elif kind == 'hours' %}{{ value|trim_zeros }} h{% elif kind == 'days' %}{{ value|trim_zeros }} days{% else %}{{ value }}{% endif %}

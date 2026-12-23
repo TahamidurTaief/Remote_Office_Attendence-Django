@@ -1,0 +1,42 @@
+<c-crm-page title="{{ account.name }}" subtitle="{{ account.get_account_type_display }}{% if account.city %}, {{ account.city }}{% endif %}" icon="building-2" back_href="{% url 'crm:account_list' %}" back_label="Accounts">
+  <c-slot name="actions">
+    {% if account.credit_status != 'ok' %}<c-badge variant="{{ credit_tone }}" label="Credit: {{ account.get_credit_status_display }}" size="md"></c-badge>{% endif %}
+    {% if may.add %}<c-button href="{% url 'crm:opportunity_add' %}?account={{ account.pk }}" icon="plus">New deal</c-button>{% endif %}
+    {% if may.edit or may.delete %}<c-more-menu>
+      {% if may.edit %}<a class="ft-menu-item" href="{% url 'crm:account_edit' account.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}
+      {% if may.add %}<a class="ft-menu-item" href="{% url 'crm:contact_add' %}?account={{ account.pk }}"><i data-lucide="user-plus" class="w-4 h-4"></i>Add a contact</a>{% endif %}
+      {% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}
+    </c-more-menu>{% endif %}
+  </c-slot>
+  <div class="grid grid-cols-2 gap-3 sm:max-w-lg"><c-kpi-widget label="Won so far" value="{{ won|money }}" icon="trophy" color="accent"></c-kpi-widget><c-kpi-widget label="Open deals" value="{{ open_value|money }}" icon="target"></c-kpi-widget></div>
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      <c-card title="Get in touch"><div class="space-y-3 py-1">{% if may.edit %}<div class="flex flex-wrap gap-2"><c-button icon="phone-call" variant="secondary" @click="$dispatch('open-modal', {id: 'log-call'})">Log call</c-button><c-button variant="secondary" icon="sticky-note" @click="$dispatch('open-modal', {id: 'add-note'})">Add note</c-button></div>{% endif %}
+        {% include 'crm/_contact_buttons.html' with phone_number=account.phone email_address=account.email %}</div></c-card>
+      {% if deals %}{% include 'crm/_brief.html' with title='Deals' rows=deals kind='deal' show_account=False %}{% endif %}
+      {% if quotations %}{% include 'crm/_brief.html' with title='Quotations' rows=quotations kind='quote' show_account=False %}{% endif %}
+      {% if contracts %}{% include 'crm/_brief.html' with title='AMC contracts' rows=contracts kind='contract' show_account=False %}{% endif %}
+      {% if tickets %}<c-card title="Service tickets"><ul class="py-1">{% for item in tickets %}<li class="py-1.5 text-[13px] flex justify-between gap-2"><a class="ft-link" href="{{ item.get_absolute_url }}">{{ item }}</a><span style="color:var(--text-muted)">{{ item.get_status_display }}</span></li>{% endfor %}</ul></c-card>{% endif %}
+      {% include 'crm/_timeline.html' %}
+    </div>
+    <div class="space-y-4 min-w-0">
+      <c-card title="People"><ul class="py-1">{% for person in contacts %}<li class="py-1.5"><a class="ft-link text-[13px] font-medium" href="{{ person.get_absolute_url }}">{{ person.name }}</a>{% if person.is_decision_maker %} <c-badge variant="primary" label="Decision maker"></c-badge>{% endif %}<p class="text-[12px]" style="color:var(--text-muted)">{{ person.designation }}{% if person.phone %} <a class="ft-link" href="tel:{{ person.phone }}">{{ person.phone|phone }}</a>{% endif %}</p></li>{% empty %}<li class="text-[13px] py-1" style="color:var(--text-muted)">Nobody added yet.</li>{% endfor %}</ul></c-card>
+      {% include 'crm/_followups_card.html' %}
+      <c-card title="Details"><dl class="py-1">
+        {% include 'crm/_facts.html' with label='Owner' value=account.owner.get_full_name|default:'Nobody yet' %}
+        {% include 'crm/_facts.html' with label='Sector' value=account.sector %}
+        {% include 'crm/_facts.html' with label='Address' value=account.address %}
+        {% include 'crm/_facts.html' with label='Region' value=account.region %}
+        {% include 'crm/_facts.html' with label='Website' value=account.website href=account.website %}
+        {% include 'crm/_facts.html' with label='TIN' value=account.tin %}{% include 'crm/_facts.html' with label='BIN' value=account.bin %}
+        {% if account.parent %}{% include 'crm/_facts.html' with label='Parent company' value=account.parent.name href=account.parent.get_absolute_url %}{% endif %}
+        {% for child in children %}{% include 'crm/_facts.html' with label='Branch company' value=child.name href=child.get_absolute_url %}{% endfor %}
+        {% for item in leads %}{% include 'crm/_facts.html' with label='From lead' value=item href=item.get_absolute_url %}{% endfor %}
+        {% include 'crm/_facts.html' with label='Notes' value=account.notes %}
+      </dl></c-card>
+      {% include 'crm/_files.html' with may_upload=may.edit %}
+    </div>
+  </div>
+  {% if may.edit %}{% include 'crm/_record_dialogs.html' %}{% endif %}
+  {% if may.delete %}<c-delete-dialog name="{{ account.name }}" action="{% url 'crm:account_delete' account.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

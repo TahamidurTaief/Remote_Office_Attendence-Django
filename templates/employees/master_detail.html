@@ -85,7 +85,7 @@
                 <c-profile-card :employee="employee" ></c-profile-card>
             </div>
  
-            <div class="lg:col-span-3 space-y-6" x-data="{ tab: '{{ active_tab|default:'identity' }}' }">
+            <div class="lg:col-span-3 space-y-6" x-data="{ tab: '{{ active_tab|default:'identity'|escapejs }}' }">
                 <c-card padding="lg">
                     <div class="border-b border-gray-200 dark:border-gray-700 mb-6">
                         <nav class="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-3">
@@ -120,35 +120,35 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                             <c-info-field label="First Name" :value="employee.first_name"></c-info-field>
                             <c-info-field label="Last Name" :value="employee.last_name"></c-info-field>
-                            <c-info-field label="Date of Birth" value='{{ employee.dob|date:"M d, Y"|default:"" }}'></c-info-field>
-                            <c-info-field label="Gender" :value="employee.gender|default:''" extra_class="capitalize"></c-info-field>
-                            <c-info-field label="National ID Reference" :value="employee.national_id|default:''"></c-info-field>
-                            <c-info-field label="Created Date" value='{{ employee.created_at|date:"M d, Y H:i" }}'></c-info-field>
+                            <c-info-field label="Date of Birth" value='{{ employee.dob|ft_date|default:"" }}'></c-info-field>
+                            <c-info-field label="Gender" value="{{ employee.gender|default:'' }}" extra_class="capitalize"></c-info-field>
+                            <c-info-field label="National ID Reference" value="{{ employee.national_id|default:'' }}"></c-info-field>
+                            <c-info-field label="Created Date" value='{{ employee.created_at|ft_datetime }}'></c-info-field>
                         </div>
                     </div>
  
                     <!-- Contact Tab -->
                     <div x-show="tab === 'contact'" x-cloak class="space-y-4">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                            <c-info-field label="Phone Number" :value="employee.phone|default:''"></c-info-field>
-                            <c-info-field label="Personal Email" :value="employee.personal_email|default:''"></c-info-field>
-                            <c-info-field label="Address" :value="employee.address|default:''" extra_class="sm:col-span-2"></c-info-field>
-                            <c-info-field label="Emergency Contact Name" :value="employee.emergency_contact_name|default:''"></c-info-field>
-                            <c-info-field label="Emergency Contact Relation" :value="employee.emergency_contact_relation|default:''"></c-info-field>
-                            <c-info-field label="Emergency Contact Phone" :value="employee.emergency_contact_phone|default:''"></c-info-field>
-                            <c-info-field label="Emergency Contact Address" :value="employee.emergency_contact_address|default:''" extra_class="sm:col-span-2"></c-info-field>
+                            <c-info-field label="Phone Number" value="{{ employee.phone|default:'' }}"></c-info-field>
+                            <c-info-field label="Personal Email" value="{{ employee.personal_email|default:'' }}"></c-info-field>
+                            <c-info-field label="Address" value="{{ employee.address|default:'' }}" extra_class="sm:col-span-2"></c-info-field>
+                            <c-info-field label="Emergency Contact Name" value="{{ employee.emergency_contact_name|default:'' }}"></c-info-field>
+                            <c-info-field label="Emergency Contact Relation" value="{{ employee.emergency_contact_relation|default:'' }}"></c-info-field>
+                            <c-info-field label="Emergency Contact Phone" value="{{ employee.emergency_contact_phone|default:'' }}"></c-info-field>
+                            <c-info-field label="Emergency Contact Address" value="{{ employee.emergency_contact_address|default:'' }}" extra_class="sm:col-span-2"></c-info-field>
                         </div>
                     </div>
  
                     <!-- Organization Tab -->
                     <div x-show="tab === 'organization'" x-cloak class="space-y-4">
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
-                            <c-info-field label="Branch" :value="employee.branch.name|default:''"></c-info-field>
-                            <c-info-field label="Department" :value="employee.department.name|default:''"></c-info-field>
-                            <c-info-field label="Designation" :value="employee.designation.name|default:''"></c-info-field>
-                            <c-info-field label="Employment Type" :value="employee.get_employment_type_display|default:''" extra_class="capitalize"></c-info-field>
-                            <c-info-field label="Work Shift" :value="employee.shift|default:''"></c-info-field>
-                            <c-info-field label="Weekly Holiday Policy" :value="employee.weekly_holiday_policy|default:''"></c-info-field>
+                            <c-info-field label="Branch" value="{{ employee.branch.name|default:'' }}"></c-info-field>
+                            <c-info-field label="Department" value="{{ employee.department.name|default:'' }}"></c-info-field>
+                            <c-info-field label="Designation" value="{{ employee.designation.name|default:'' }}"></c-info-field>
+                            <c-info-field label="Employment Type" value="{{ employee.get_employment_type_display|default:'' }}" extra_class="capitalize"></c-info-field>
+                            <c-info-field label="Work Shift" value="{{ employee.shift|default:'' }}"></c-info-field>
+                            <c-info-field label="Weekly Holiday Policy" value="{{ employee.weekly_holiday_policy|default:'' }}"></c-info-field>
                             <c-info-field label="Reporting Manager">
                                 {% if employee.reporting_manager %}
                                 <a href="{% url 'employees:employee_detail' employee.reporting_manager.pk %}" class="text-indigo-600 dark:text-indigo-400 hover:underline font-medium">
@@ -177,23 +177,23 @@
                         <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">
                             <c-info-field label="Gross Salary">
                                 {% if active_salary_assignment %}
-                                    <span class="font-mono font-bold">BDT {{ active_salary_assignment.gross_salary }}</span>
+                                    <span class="font-mono font-bold">{{ active_salary_assignment.gross_salary|money }}</span>
                                 {% else %}
                                     <span class="text-slate-400 italic">Not Set</span>
                                 {% endif %}
                             </c-info-field>
-                            <c-info-field label="Salary Structure" :value="active_salary_assignment.salary_structure.name|default:''"></c-info-field>
+                            <c-info-field label="Salary Structure" value="{{ active_salary_assignment.salary_structure.name|default:'' }}"></c-info-field>
                             <c-info-field label="Effective Dates">
                                 {% if active_salary_assignment %}
-                                    <span>{{ active_salary_assignment.effective_from|date:'M d, Y' }} – {% if active_salary_assignment.effective_to %}{{ active_salary_assignment.effective_to|date:'M d, Y' }}{% else %}Present{% endif %}</span>
+                                    <span>{{ active_salary_assignment.effective_from|ft_date }} – {% if active_salary_assignment.effective_to %}{{ active_salary_assignment.effective_to|ft_date }}{% else %}Present{% endif %}</span>
                                 {% else %}
                                     <span class="text-slate-400 italic">Not Set</span>
                                 {% endif %}
                             </c-info-field>
-                            <c-info-field label="Bank Name" :value="employee.bank_name|default:''"></c-info-field>
-                            <c-info-field label="Payment Destination" :value="employee.payment_destination.masked_account|default:''" extra_class="font-mono"></c-info-field>
-                            <c-info-field label="Payment Method" :value="employee.get_payment_method_display|default:''" extra_class="capitalize"></c-info-field>
-                            <c-info-field label="Tax Profile" :value="employee.tax_profile|default:''"></c-info-field>
+                            <c-info-field label="Bank Name" value="{{ employee.bank_name|default:'' }}"></c-info-field>
+                            <c-info-field label="Payment Destination" value="{{ employee.payment_destination.masked_account|default:'' }}" extra_class="font-mono"></c-info-field>
+                            <c-info-field label="Payment Method" value="{{ employee.get_payment_method_display|default:'' }}" extra_class="capitalize"></c-info-field>
+                            <c-info-field label="Tax Profile" value="{{ employee.tax_profile|default:'' }}"></c-info-field>
                             <c-info-field label="Provident Fund (PF)">
                                 {% if employee.pf_enabled %}
                                     <c-badge variant="success" size="sm" label="Enabled"></c-badge>
@@ -201,7 +201,7 @@
                                     <c-badge variant="neutral" size="sm" label="Disabled"></c-badge>
                                 {% endif %}
                             </c-info-field>
-                            <c-info-field label="Overtime Policy" :value="employee.overtime_policy|default:''"></c-info-field>
+                            <c-info-field label="Overtime Policy" value="{{ employee.overtime_policy|default:'' }}"></c-info-field>
                         </div>
                     </div>
                     {% endif %}
@@ -211,7 +211,7 @@
                     <div x-show="tab === 'history'" x-cloak class="space-y-4">
                         <c-timeline>
                             {% for hist in employee.employment_history.all %}
-                            <c-timeline-item title="{{ hist.field_changed|title }} Update" time="{{ hist.effective_date|date:'M d, Y' }}">
+                            <c-timeline-item title="{{ hist.field_changed|title }} Update" time="{{ hist.effective_date|ft_date }}">
                                 <div class="text-xs text-slate-600 dark:text-slate-400 mt-1">
                                     <div><span class="font-medium text-slate-800 dark:text-slate-200">From:</span> {{ hist.old_value|default:"(empty)" }} → <span class="font-medium text-slate-800 dark:text-slate-200">To:</span> {{ hist.new_value }}</div>
                                     {% if hist.reason %}<div class="text-slate-500 dark:text-slate-400 italic mt-1 font-medium">Reason: {{ hist.reason }}</div>{% endif %}

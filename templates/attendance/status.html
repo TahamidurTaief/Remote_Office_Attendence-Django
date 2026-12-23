@@ -110,7 +110,7 @@
             </div>
             <p class="text-[12px] text-gray-500 dark:text-gray-400 mt-1">
               {% if active_session %}
-                Session started at {{ active_session.check_in_time|date:"h:i A" }} ({{ active_session.get_type_display }})
+                Session started at {{ active_session.check_in_time|ft_time }} ({{ active_session.get_type_display }})
               {% else %}
                 No active attendance session running right now.
               {% endif %}
@@ -153,11 +153,11 @@
           {% for session in sessions_today %}
           <tr>
             <td class="font-medium text-gray-900 dark:text-white">
-              {{ session.check_in_time|date:"h:i A" }}
+              {{ session.check_in_time|ft_time }}
             </td>
             <td>
               {% if session.check_out_time %}
-                {{ session.check_out_time|date:"h:i A" }}
+                {{ session.check_out_time|ft_time }}
               {% else %}
                 <c-badge variant="success" label="In Progress" ></c-badge>
               {% endif %}
@@ -205,7 +205,7 @@
           {% for loc in recent_locations %}
           <tr>
             <td class="text-[12px] text-gray-600 dark:text-gray-300">
-              {{ loc.timestamp|date:"h:i:s A" }}
+              {{ loc.timestamp|ft_time }}
             </td>
             <td class="font-mono text-[11px]">
               {{ loc.latitude|floatformat:4 }}, {{ loc.longitude|floatformat:4 }}

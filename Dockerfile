@@ -70,6 +70,6 @@ EXPOSE 8000
 
 # Coolify / Docker Healthcheck (start-period=90s gives ample time for first-boot migrations)
 HEALTHCHECK --interval=15s --timeout=5s --start-period=90s --retries=5 \
-    CMD curl -f http://localhost:${PORT:-8000}/login/ || exit 1
+    CMD curl -fsS -H 'X-Forwarded-Proto: https' -o /dev/null http://localhost:${PORT:-8000}/login/ || exit 1
 
 ENTRYPOINT ["/app/docker-entrypoint.sh"]

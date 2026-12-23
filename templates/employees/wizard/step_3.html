@@ -8,7 +8,7 @@
   hx-indicator="#wizard-global-loader"
   hx-disabled-elt="#wizard-stepper-banner button, #wizard-step-container button"
   x-data="{ 
-    paymentType: '{{ form.payment_method.value|default:'bank' }}',
+    paymentType: '{{ form.payment_method.value|default:'bank'|escapejs }}',
     hasSecondary: {% if form.has_secondary.value or form.payment_method.value == 'split' %}true{% else %}false{% endif %}
   }"
   class="space-y-6"

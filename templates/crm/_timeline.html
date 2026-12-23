@@ -1,0 +1,18 @@
+<c-card title="Timeline">
+  {% if timeline %}
+  <ol class="space-y-3 py-1">
+    {% for item in timeline %}
+    <li class="flex gap-3">
+      <span class="w-7 h-7 rounded-full shrink-0 flex items-center justify-center" style="background:var(--surface-2);color:var(--text-muted)" aria-hidden="true">
+        <i data-lucide="{% if item.kind == 'call' %}phone{% elif item.kind == 'whatsapp' %}message-circle{% elif item.kind == 'email' %}mail{% elif item.kind == 'meeting' %}users{% elif item.kind == 'visit' %}map-pin{% elif item.kind == 'note' %}sticky-note{% else %}activity{% endif %}" class="w-3.5 h-3.5"></i></span>
+      <div class="min-w-0 flex-1">
+        <p class="text-[13px] break-words">{{ item.summary }}</p>
+        {% if item.body %}<p class="text-[12px] mt-0.5 whitespace-pre-line break-words" style="color:var(--text-muted)">{{ item.body|truncatechars:600 }}</p>{% endif %}
+        <p class="text-[11px] mt-0.5" style="color:var(--text-muted)">{{ item.happened_at|ft_datetime }} · {{ item.actor_name }}</p>
+      </div>
+    </li>
+    {% endfor %}
+  </ol>
+  {% if timeline_total > 30 %}<p class="text-[12px] mt-3" style="color:var(--text-muted)">The latest 30 of {{ timeline_total }} entries. The activity log has all of them.</p>{% endif %}
+  {% else %}<p class="text-[13px] py-3" style="color:var(--text-muted)">Nothing happened yet.</p>{% endif %}
+</c-card>

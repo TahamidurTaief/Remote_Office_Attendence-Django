@@ -2,7 +2,7 @@
 <div class="block sm:hidden space-y-2.5">
     {% for log in progress_logs %}
     <c-mobile-record-card
-        title="{{ log.date|date:'d M Y' }}"
+        title="{{ log.date|ft_date }}"
         subtitle="Supervisor: {{ log.supervisor_name|default:'—' }}"
         status="{% if log.delay_reason %}Delayed{% else %}Logged{% endif %}">
         <c-slot name="meta">
@@ -31,7 +31,7 @@
             </c-slot>
             {% for log in progress_logs %}
             <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ log.date|date:"d/m/Y" }}</td>
+                <td class="py-2.5 px-3 text-[11px] font-mono text-gray-600 dark:text-gray-300 whitespace-nowrap">{{ log.date|ft_date }}</td>
                 <td class="py-2.5 px-3 text-[12px] font-medium text-gray-800 dark:text-gray-200">{{ log.supervisor_name|default:"—" }}</td>
                 <td class="py-2.5 px-3 text-[12px] text-center font-mono">{% if log.manpower_count is not None %}{{ log.manpower_count }}{% else %}—{% endif %}</td>
                 <td class="py-2.5 px-3 text-[11px] text-gray-600 dark:text-gray-300">{{ log.planned_work|default:"—" }}</td>

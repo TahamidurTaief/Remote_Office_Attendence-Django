@@ -228,14 +228,7 @@
         <button
           type="button"
           @click="(() => {
-            const uppers = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
-            const lowers = 'abcdefghijkmnopqrstuvwxyz';
-            const nums = '23456789';
-            const specs = '!@#$%^&*';
-            const all = uppers + lowers + nums + specs;
-            let pass = uppers[Math.floor(Math.random()*uppers.length)] + lowers[Math.floor(Math.random()*lowers.length)] + nums[Math.floor(Math.random()*nums.length)] + specs[Math.floor(Math.random()*specs.length)];
-            for (let i=pass.length; i<12; i++) pass += all[Math.floor(Math.random()*all.length)];
-            pass = pass.split('').sort(() => 0.5 - Math.random()).join('');
+            const pass = window.ftPassword();
             window.dispatchEvent(new CustomEvent('password-generated', { detail: pass }));
             $dispatch('close-modal', { id: 'wizard-shortcuts-modal' });
           })()"

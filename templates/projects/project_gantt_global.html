@@ -28,7 +28,7 @@
                     </div>
 
                     <div class="flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
-                        <span>{{ project.start_date|date:"d M Y"|default:"—" }} &ndash; {{ project.completion_date|date:"d M Y"|default:"—" }}</span>
+                        <span>{{ project.start_date|ft_date|default:"—" }} &ndash; {{ project.completion_date|ft_date|default:"—" }}</span>
                         <span class="font-mono font-medium">{{ project.task_count }} task{{ project.task_count|pluralize }}</span>
                     </div>
 

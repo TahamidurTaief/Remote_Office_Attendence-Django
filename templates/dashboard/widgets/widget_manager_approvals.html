@@ -47,7 +47,7 @@
             <div class="py-2 flex items-center justify-between">
               <div>
                 <p class="text-sm font-medium text-slate-800 dark:text-white">{{ exp.employee.full_name }}</p>
-                <span class="text-xs text-slate-500">৳{{ exp.amount }} - {{ exp.title|default:exp.category }}</span>
+                <span class="text-xs text-slate-500">{{ exp.amount|money }} - {{ exp.title|default:exp.category }}</span>
               </div>
               <a href="{% url 'expense:admin_expense_list' %}" class="ft-btn ft-btn-ghost ft-btn-xs text-primary font-semibold">
                 Review

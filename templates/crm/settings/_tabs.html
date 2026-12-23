@@ -1,0 +1,6 @@
+<nav class="flex overflow-x-auto scrollbar-hide border-b" style="border-color:var(--border)" aria-label="CRM settings">
+  <a class="ft-tab" href="{% url 'settings:crm' %}" {% if tab == 'rules' %}aria-current="page"{% endif %}>Rules</a>
+  <a class="ft-tab" href="{% url 'settings:crm_units' %}" {% if tab == 'units' %}aria-current="page"{% endif %}>Business units</a>
+  <a class="ft-tab" href="{% url 'settings:crm_lists' %}" {% if tab == 'lists' %}aria-current="page"{% endif %}>Sources and reasons</a>
+  <a class="ft-tab" href="{% url 'settings:integrations' %}" {% if tab == 'keys' %}aria-current="page"{% endif %}>Website keys</a>
+</nav>

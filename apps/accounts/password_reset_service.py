@@ -15,6 +15,7 @@ from django.db.models import F
 from django.template.loader import render_to_string
 from django.utils import timezone
 
+from apps.audit.utils import get_trusted_client_ip
 from apps.accounts.models import CustomUser, LoginProtection, PasswordResetOTP, UserSession
 from apps.accounts.backends import get_identifier_query
 from apps.notifications.models import log_audit
@@ -57,12 +58,7 @@ def _assert_schema_ready():
 
 
 def _client_ip(request):
-    xff = request.META.get("HTTP_X_FORWARDED_FOR")
-    if xff:
-        first = xff.split(",")[0].strip()
-        if first:
-            return first
-    return request.META.get("REMOTE_ADDR") or "0.0.0.0"
+    return get_trusted_client_ip(request) or "0.0.0.0"
 
 
 def _ensure_session_key(request):

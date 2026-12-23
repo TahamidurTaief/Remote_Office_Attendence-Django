@@ -1,0 +1,9 @@
+{% comment %} c-radio-list: radio buttons of a bound field, one per line. Props: field. {% endcomment %}
+<c-vars field="" />
+<fieldset>
+  <legend class="ft-label">{{ field.label }}</legend>
+  {% for option in field %}
+  <label class="flex items-center gap-2.5 min-h-[44px] sm:min-h-[30px] text-[13px] cursor-pointer" for="{{ option.id_for_label }}">{{ option.tag }}<span>{{ option.choice_label }}</span></label>
+  {% endfor %}
+  {% for error in field.errors %}<p class="ft-error-text">{{ error }}</p>{% endfor %}
+</fieldset>

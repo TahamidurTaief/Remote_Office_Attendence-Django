@@ -1,5 +1,14 @@
+{{ calendar_data|json_script:"calendar-data" }}
 <div class="space-y-4"
      x-data="{
+        calendarData: JSON.parse(document.getElementById('calendar-data').textContent),
+        eventsFor(date) {
+            return (this.calendarData.days[date] || []).map(e => ({
+                ...e, date_str: date,
+                is_holiday: e.source_type.endsWith('_holiday'), is_gov_holiday: e.source_type === 'gov_holiday',
+                color_classes: this.calendarData.styles[e.style][0], dot_color_class: this.calendarData.styles[e.style][1]
+            }));
+        },
         visibleSources: ['gov_holiday', 'office_holiday', 'manual_event', 'task_deadline', 'leave', 'progress_log'],
         modalTitle: '',
         modalMode: 'day_list',
@@ -72,38 +81,7 @@
                         date_str: '{{ day.date_str }}',
                         date_formatted: '{{ day.date_formatted|escapejs }}',
                         has_holiday: {{ day.has_holiday|yesno:'true,false' }},
-                        all_events: [
-                            {% for event in day.all_events %}
-                            {
-                                id: '{{ event.id }}',
-                                title: '{{ event.title|escapejs }}',
-                                raw_title: '{{ event.raw_title|escapejs }}',
-                                source_type: '{{ event.source_type }}',
-                                is_holiday: {{ event.is_holiday|yesno:'true,false' }},
-                                is_gov_holiday: {{ event.is_gov_holiday|yesno:'true,false' }},
-                                category_label: '{{ event.category_label|escapejs }}',
-                                edit_url: '{{ event.edit_url }}',
-                                time_str: '{{ event.time_str|escapejs }}',
-                                color_classes: '{{ event.color_classes }}',
-                                dot_color_class: '{{ event.dot_color_class }}',
-                                description: '{{ event.description|escapejs }}',
-                                date_str: '{{ event.date_str }}',
-                                assigned_employees: '{{ event.assigned_employees|escapejs }}',
-                                project_name: '{{ event.project_name|escapejs }}',
-                                project_url: '{{ event.project_url }}',
-                                responsible_person: '{{ event.responsible_person|escapejs }}',
-                                status: '{{ event.status|escapejs }}',
-                                planned_dates: '{{ event.planned_dates|escapejs }}',
-                                employee_name: '{{ event.employee_name|escapejs }}',
-                                leave_type: '{{ event.leave_type|escapejs }}',
-                                date_range: '{{ event.date_range|escapejs }}',
-                                supervisor_name: '{{ event.supervisor_name|escapejs }}',
-                                planned_work: '{{ event.planned_work|escapejs }}',
-                                completed_work: '{{ event.completed_work|escapejs }}',
-                                manpower_count: '{{ event.manpower_count }}'
-                            }{% if not forloop.last %},{% endif %}
-                            {% endfor %}
-                        ]
+                        all_events: eventsFor('{{ day.date_str }}')
                     },
                     get visibleItems() {
                         return this.dayData.all_events.filter(e => visibleSources.includes(e.source_type));
@@ -174,38 +152,7 @@
                 dayData: {
                     date_str: '{{ day.date_str }}',
                     date_formatted: '{{ day.date_formatted|escapejs }}',
-                    all_events: [
-                        {% for event in day.all_events %}
-                        {
-                            id: '{{ event.id }}',
-                            title: '{{ event.title|escapejs }}',
-                            raw_title: '{{ event.raw_title|escapejs }}',
-                            source_type: '{{ event.source_type }}',
-                            is_holiday: {{ event.is_holiday|yesno:'true,false' }},
-                            is_gov_holiday: {{ event.is_gov_holiday|yesno:'true,false' }},
-                            category_label: '{{ event.category_label|escapejs }}',
-                            edit_url: '{{ event.edit_url }}',
-                            time_str: '{{ event.time_str|escapejs }}',
-                            color_classes: '{{ event.color_classes }}',
-                            dot_color_class: '{{ event.dot_color_class }}',
-                            description: '{{ event.description|escapejs }}',
-                            date_str: '{{ event.date_str }}',
-                            assigned_employees: '{{ event.assigned_employees|escapejs }}',
-                            project_name: '{{ event.project_name|escapejs }}',
-                            project_url: '{{ event.project_url }}',
-                            responsible_person: '{{ event.responsible_person|escapejs }}',
-                            status: '{{ event.status|escapejs }}',
-                            planned_dates: '{{ event.planned_dates|escapejs }}',
-                            employee_name: '{{ event.employee_name|escapejs }}',
-                            leave_type: '{{ event.leave_type|escapejs }}',
-                            date_range: '{{ event.date_range|escapejs }}',
-                            supervisor_name: '{{ event.supervisor_name|escapejs }}',
-                            planned_work: '{{ event.planned_work|escapejs }}',
-                            completed_work: '{{ event.completed_work|escapejs }}',
-                            manpower_count: '{{ event.manpower_count }}'
-                        }{% if not forloop.last %},{% endif %}
-                        {% endfor %}
-                    ]
+                    all_events: eventsFor('{{ day.date_str }}')
                 },
                 get visibleItems() {
                     return this.dayData.all_events.filter(e => visibleSources.includes(e.source_type));

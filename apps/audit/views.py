@@ -156,6 +156,7 @@ class ActivityListView(LoginRequiredMixin, View):
         ("leave", "Leave"),
         ("expense", "Expense"),
         ("payroll", "Payroll"),
+        ("crm", "CRM"),
         ("branches", "Branches"),
         ("accounts", "Accounts & Auth"),
         ("workflow", "Workflow"),
@@ -267,29 +268,34 @@ class AuditEventDetailView(LoginRequiredMixin, View):
         return render(request, self.template_name, {'event': event})
 
 
+def render_sidebar(request):
+    """Sidebar on its own, highlighting the page the request came from."""
+    from urllib.parse import urlparse
+    from apps.accounts.navigation import view_name_for_path
+
+    path = urlparse(request.META.get("HTTP_REFERER", "")).path or "/"
+    request.nav_view_name = view_name_for_path(path)
+    return render(request, "cotton/sidebar.html", {"shell_type": "admin"})
+
+
 class PinMenuView(LoginRequiredMixin, View):
     def post(self, request):
         from django.http import HttpResponse
         from apps.audit.models import PinnedMenuItem
-        from apps.audit.menu_registry import PINNABLE_MENUS, can_view_menu
+        from apps.accounts.navigation import pinnable_items, user_can_open
 
         menu_key = request.POST.get("menu_key")
-        if not menu_key or menu_key not in PINNABLE_MENUS:
+        item = pinnable_items().get(menu_key)
+        if item is None:
             return HttpResponse("Invalid menu key.", status=400)
-        
-        if not can_view_menu(request.user, menu_key):
+
+        if not user_can_open(request.user, item):
             return HttpResponse("Unauthorized.", status=403)
             
         PinnedMenuItem.objects.get_or_create(user=request.user, menu_key=menu_key)
         
         if request.headers.get("HX-Request"):
-            from urllib.parse import urlparse
-            referer = request.META.get("HTTP_REFERER", "")
-            ref_path = urlparse(referer).path if referer else "/"
-            response = render(request, "cotton/sidebar.html", {
-                "active_href": ref_path,
-                "path": ref_path,
-            })
+            response = render_sidebar(request)
             response["HX-Trigger"] = "pinned-updated"
             return response
             
@@ -308,13 +314,7 @@ class UnpinMenuView(LoginRequiredMixin, View):
         PinnedMenuItem.objects.filter(user=request.user, menu_key=menu_key).delete()
         
         if request.headers.get("HX-Request"):
-            from urllib.parse import urlparse
-            referer = request.META.get("HTTP_REFERER", "")
-            ref_path = urlparse(referer).path if referer else "/"
-            response = render(request, "cotton/sidebar.html", {
-                "active_href": ref_path,
-                "path": ref_path,
-            })
+            response = render_sidebar(request)
             response["HX-Trigger"] = "pinned-updated"
             return response
             
@@ -323,13 +323,7 @@ class UnpinMenuView(LoginRequiredMixin, View):
 
 class SidebarPartialView(LoginRequiredMixin, View):
     def get(self, request):
-        from urllib.parse import urlparse
-        referer = request.META.get("HTTP_REFERER", "")
-        ref_path = urlparse(referer).path if referer else "/"
-        return render(request, "cotton/sidebar.html", {
-            "active_href": ref_path,
-            "path": ref_path,
-        })
+        return render_sidebar(request)
 
 
 class SecureMediaView(LoginRequiredMixin, View):

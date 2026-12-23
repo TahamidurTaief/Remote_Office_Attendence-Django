@@ -31,7 +31,7 @@
                     <c-badge variant="warning" label="DRAFT – not final"></c-badge>
                 </div>
                 {% endif %}
-                <div class="text-[11px] text-gray-400 font-mono">Period: {{ run.period_start|date:"d M Y" }} to {{ run.period_end|date:"d M Y" }}</div>
+                <div class="text-[11px] text-gray-400 font-mono">Period: {{ run.period_start|ft_date }} to {{ run.period_end|ft_date }}</div>
                 {% if is_prorated %}
                 <div class="inline-block mt-1 px-2.5 py-0.5 bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200 rounded-full text-[11px] font-semibold">
                     Prorated: {{ employed_days }}/{{ total_period_days }} days
@@ -49,7 +49,7 @@
                 </div>
                 <div class="space-y-1.5">
                     <div class="flex"><span class="w-28 text-gray-400 font-medium">Branch:</span><span style="color:var(--text)">{{ employee.branch.name|default:"Head Office" }}</span></div>
-                    <div class="flex"><span class="w-28 text-gray-400 font-medium">Joining Date:</span><span style="color:var(--text)">{{ employee.joined_date|date:"d M Y"|default:"N/A" }}</span></div>
+                    <div class="flex"><span class="w-28 text-gray-400 font-medium">Joining Date:</span><span style="color:var(--text)">{{ employee.joined_date|ft_date|default:"N/A" }}</span></div>
                     <div class="flex"><span class="w-28 text-gray-400 font-medium">Payment Mode:</span><span class="capitalize font-semibold" style="color:var(--text)">{{ calc.get_payment_mode_display }}</span></div>
                     <div class="flex"><span class="w-28 text-gray-400 font-medium">Bank Account:</span><span class="font-mono" style="color:var(--text)">{{ employee.bank_account|default:"N/A" }} ({{ employee.bank_name|default:"City Bank Ltd." }})</span></div>
                 </div>
@@ -85,7 +85,7 @@
                 </div>
             </div>
 
-            <c-salary-segments :calc="calc" />
+            <c-salary-segments :calc="calc"></c-salary-segments>
 
             <!-- Earnings vs Deductions Grid -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6 my-4">
@@ -96,20 +96,20 @@
                         {% for comp in earnings %}
                         <div class="flex justify-between items-center">
                             <span style="color:var(--text)">{{ comp.name|default:comp.code }}</span>
-                            <span class="font-mono font-medium" style="color:var(--text)">BDT {{ comp.amount|floatformat:2 }}</span>
+                            <span class="font-mono font-medium" style="color:var(--text)">{{ comp.amount|money }}</span>
                         </div>
                         {% endfor %}
 
                         {% if calc.ot_amount > 0 %}
                         <div class="flex justify-between items-center text-emerald-600">
                             <span>Overtime Pay ({{ calc.ot_hours|floatformat:1 }} hrs)</span>
-                            <span class="font-mono font-medium">+ BDT {{ calc.ot_amount|floatformat:2 }}</span>
+                            <span class="font-mono font-medium">+ {{ calc.ot_amount|money }}</span>
                         </div>
                         {% endif %}
                     </div>
                     <div class="border-t pt-2 mt-4 flex justify-between items-center font-bold text-xs" style="border-color:var(--border)">
                         <span style="color:var(--text)">Total Earnings</span>
-                        <span class="text-emerald-600 font-mono text-sm">BDT {{ calc.total_earnings|floatformat:2 }}</span>
+                        <span class="text-emerald-600 font-mono text-sm">{{ calc.total_earnings|money }}</span>
                     </div>
                 </div>
 
@@ -120,34 +120,34 @@
                         {% for comp in deductions %}
                         <div class="flex justify-between items-center">
                             <span style="color:var(--text)">{{ comp.name|default:comp.code }}</span>
-                            <span class="font-mono font-medium text-rose-600">- BDT {{ comp.amount|floatformat:2 }}</span>
+                            <span class="font-mono font-medium text-rose-600">- {{ comp.amount|money }}</span>
                         </div>
                         {% endfor %}
 
                         {% if calc.absence_deduction > 0 %}
                         <div class="flex justify-between items-center text-rose-600">
                             <span>Absence Deduction ({{ calc.unpaid_absent_days }} days)</span>
-                            <span class="font-mono font-medium">- BDT {{ calc.absence_deduction|floatformat:2 }}</span>
+                            <span class="font-mono font-medium">- {{ calc.absence_deduction|money }}</span>
                         </div>
                         {% endif %}
 
                         {% if calc.late_deduction > 0 %}
                         <div class="flex justify-between items-center text-rose-600">
                             <span>{{ calc.late_deduction_line_label }}</span>
-                            <span class="font-mono font-medium">- BDT {{ calc.late_deduction|floatformat:2 }}</span>
+                            <span class="font-mono font-medium">- {{ calc.late_deduction|money }}</span>
                         </div>
                         {% endif %}
 
                         {% if calc.other_deduction > 0 %}
                         <div class="flex justify-between items-center text-rose-600">
                             <span>Other Deductions</span>
-                            <span class="font-mono font-medium">- BDT {{ calc.other_deduction|floatformat:2 }}</span>
+                            <span class="font-mono font-medium">- {{ calc.other_deduction|money }}</span>
                         </div>
                         {% endif %}
                     </div>
                     <div class="border-t pt-2 mt-4 flex justify-between items-center font-bold text-xs" style="border-color:var(--border)">
                         <span style="color:var(--text)">Total Deductions</span>
-                        <span class="text-rose-600 font-mono text-sm">BDT {{ calc.total_deductions|floatformat:2 }}</span>
+                        <span class="text-rose-600 font-mono text-sm">{{ calc.total_deductions|money }}</span>
                     </div>
                 </div>
             </div>
@@ -158,9 +158,9 @@
                     <span class="text-xs font-bold text-emerald-800 dark:text-emerald-200 uppercase tracking-wider">Net Payable Amount</span>
                     <div class="text-xs text-emerald-700 dark:text-emerald-400 mt-0.5">
                         {% if calc.payment_mode == 'split' %}
-                            Disbursed as Bank: BDT {{ calc.bank_payable|floatformat:2 }}{% if calc.mfs_payable > 0 %} | MFS: BDT {{ calc.mfs_payable|floatformat:2 }}{% endif %}{% if calc.cash_payable > 0 or calc.mfs_payable == 0 %} | Cash: BDT {{ calc.cash_payable|floatformat:2 }}{% endif %}
+                            Disbursed as Bank: {{ calc.bank_payable|money }}{% if calc.mfs_payable > 0 %} | MFS: {{ calc.mfs_payable|money }}{% endif %}{% if calc.cash_payable > 0 or calc.mfs_payable == 0 %} | Cash: {{ calc.cash_payable|money }}{% endif %}
                         {% elif calc.payment_mode == 'mfs' %}
-                            Disbursed via 100% MFS Transfer (BDT {{ calc.mfs_payable|floatformat:2 }})
+                            Disbursed via 100% MFS Transfer ({{ calc.mfs_payable|money }})
                         {% elif calc.payment_mode == 'bank' %}
                             Disbursed via 100% Direct Bank Transfer
                         {% else %}
@@ -170,11 +170,11 @@
                 </div>
                 <div class="text-right">
                     <div class="text-2xl font-black text-emerald-700 dark:text-emerald-300 font-mono">
-                        BDT {{ calc.net_payable|floatformat:2 }}
+                        {{ calc.net_payable|money }}
                     </div>
                     {% if calc.carry_forward_amount > 0 %}
                     <div class="text-xs font-semibold text-amber-700 dark:text-amber-300 mt-0.5 font-mono">
-                        Carried forward: BDT {{ calc.carry_forward_amount|floatformat:2 }}
+                        Carried forward: {{ calc.carry_forward_amount|money }}
                     </div>
                     {% endif %}
                 </div>

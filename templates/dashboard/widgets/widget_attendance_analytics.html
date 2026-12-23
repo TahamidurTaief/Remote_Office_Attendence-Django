@@ -1,8 +1,8 @@
-{% load static %}
+{% load static ui_tags %}
 <div id="attendance-analytics-section"
      class="space-y-4"
      x-data="{
-       range: '{{ analytics_range|default:"7" }}',
+       range: '{{ analytics_range|default:"7"|escapejs }}',
        showTables: false,
        activeTab: 'attendance'
      }">
@@ -16,7 +16,7 @@
         <div>
           <h3 class="font-bold text-sm text-slate-800 dark:text-white">Unified Analytics</h3>
           <p class="text-2xs text-slate-500">
-            {{ analytics_start_date|date:"d M Y" }} – {{ analytics_end_date|date:"d M Y" }}
+            {{ analytics_start_date|ft_date }} – {{ analytics_end_date|ft_date }}
             ({{ analytics_num_days }} day{{ analytics_num_days|pluralize }}, {{ analytics_employee_count }} scoped employee{{ analytics_employee_count|pluralize }})
           </p>
         </div>
@@ -266,27 +266,11 @@
       <!-- Accessible Table Fallback for Charts -->
       <div x-show="showTables" x-cloak class="mb-5 p-3 rounded-xl bg-slate-50 dark:bg-slate-900/40 border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <h4 class="text-xs font-bold text-slate-700 dark:text-slate-200 mb-2">Trend Data Table</h4>
-        <table class="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr class="border-b border-slate-200 dark:border-slate-700 text-slate-500">
-              <th class="py-1.5 px-2">Date</th>
-              <th class="py-1.5 px-2">Present (incl. Late)</th>
-              <th class="py-1.5 px-2">Late (subset)</th>
-              <th class="py-1.5 px-2">Absent</th>
-              <th class="py-1.5 px-2">On Leave</th>
-              <th class="py-1.5 px-2">Pending</th>
-            </tr>
-          </thead>
+        <table class="ft-records">
+          <thead><tr><th>Date</th><th>Present (incl. Late)</th><th>Late (subset)</th><th>Absent</th><th>On Leave</th><th>Pending</th></tr></thead>
           <tbody>
             {% for d in analytics_summary.daily_series %}
-              <tr class="border-b border-slate-100 dark:border-slate-800">
-                <td class="py-1 px-2">{{ d.date|date:"Y-m-d" }}</td>
-                <td class="py-1 px-2">{{ d.present }}</td>
-                <td class="py-1 px-2">{{ d.late }}</td>
-                <td class="py-1 px-2">{{ d.absent }}</td>
-                <td class="py-1 px-2">{{ d.on_leave }}</td>
-                <td class="py-1 px-2">{{ d.pending }}</td>
-              </tr>
+            <tr><td class="wide">{{ d.date|ft_date }}</td><td data-label="Present">{{ d.present }}</td><td data-label="Late">{{ d.late }}</td><td data-label="Absent">{{ d.absent }}</td><td data-label="On leave">{{ d.on_leave }}</td><td data-label="Pending">{{ d.pending }}</td></tr>
             {% endfor %}
           </tbody>
         </table>
@@ -294,44 +278,12 @@
 
       <!-- Paginated Employee Detail Table -->
       <div class="overflow-x-auto border border-slate-100 dark:border-slate-800 rounded-xl">
-        <table class="w-full text-left text-xs border-collapse">
-          <thead>
-            <tr class="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-200 dark:border-slate-800 text-slate-500 uppercase text-3xs font-bold">
-              <th class="py-2.5 px-3">Employee</th>
-              <th class="py-2.5 px-3">Branch / Dept</th>
-              <th class="py-2.5 px-3">Present / Eligible</th>
-              <th class="py-2.5 px-3">Late (Subset)</th>
-              <th class="py-2.5 px-3">Absent</th>
-              <th class="py-2.5 px-3">On Leave</th>
-              <th class="py-2.5 px-3">Mode (O / F / M)</th>
-              <th class="py-2.5 px-3">Missing CO</th>
-              <th class="py-2.5 px-3">Rate</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+        <table class="ft-records">
+          <thead><tr><th>Employee</th><th>Branch / Dept</th><th>Present / Eligible</th><th>Late (Subset)</th><th>Absent</th><th>On Leave</th><th>Mode (O / F / M)</th><th>Missing CO</th><th>Rate</th></tr></thead>
+          <tbody>
             {% for row in analytics_page_obj %}
-              <tr class="text-slate-700 dark:text-slate-300 hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
-                <td class="py-2 px-3 font-semibold">
-                  {% if analytics_can_view_reports %}
-                    <a href="{% url 'admin_panel:reports_employee_month' row.employee.id analytics_end_date.year analytics_end_date.month %}"
-                       class="text-sky-600 hover:underline">
-                      {{ row.employee.full_name }}
-                    </a>
-                  {% else %}
-                    {{ row.employee.full_name }}
-                  {% endif %}
-                </td>
-                <td class="py-2 px-3 text-slate-500">{{ row.branch_name }} · {{ row.dept_name }}</td>
-                <td class="py-2 px-3 font-mono">{{ row.present }} / {{ row.eligible }}</td>
-                <td class="py-2 px-3 font-mono text-amber-600">{{ row.late }}</td>
-                <td class="py-2 px-3 font-mono text-rose-600">{{ row.absent }}</td>
-                <td class="py-2 px-3 font-mono text-blue-600">{{ row.on_leave }}</td>
-                <td class="py-2 px-3 font-mono">{{ row.office_only }} / {{ row.field_only }} / {{ row.mixed }}</td>
-                <td class="py-2 px-3 font-mono text-orange-600">{{ row.missing_checkout }}</td>
-                <td class="py-2 px-3 font-bold">
-                  {% if row.rate is not None %}{{ row.rate }}%{% else %}Unavailable{% endif %}
-                </td>
-              </tr>
+            <tr><td class="wide">{% if analytics_can_view_reports %}<a class="title" href="{% url 'admin_panel:reports_employee_month' row.employee.id analytics_end_date.year analytics_end_date.month %}">{{ row.employee.full_name }}</a>{% else %}<strong>{{ row.employee.full_name }}</strong>{% endif %}</td>
+              <td data-label="Branch / dept">{{ row.branch_name }} · {{ row.dept_name }}</td><td data-label="Present">{{ row.present }} / {{ row.eligible }}</td><td data-label="Late">{{ row.late }}</td><td data-label="Absent">{{ row.absent }}</td><td data-label="On leave">{{ row.on_leave }}</td><td data-label="Mode (O / F / M)">{{ row.office_only }} / {{ row.field_only }} / {{ row.mixed }}</td><td data-label="Missing checkout">{{ row.missing_checkout }}</td><td data-label="Rate"><strong>{% if row.rate is not None %}{{ row.rate }}%{% else %}Unavailable{% endif %}</strong></td></tr>
             {% endfor %}
           </tbody>
         </table>

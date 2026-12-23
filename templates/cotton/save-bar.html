@@ -1,0 +1,10 @@
+{% comment %} c-save-bar: sticky Save / Discard for a form with x-data="ftDirtyForm". {% endcomment %}
+<c-vars label="Save changes" cancel_href="" always="" />
+<div {% if not always %}x-show="dirty" x-cloak{% endif %}
+     class="sticky bottom-0 z-20 flex flex-wrap items-center gap-2 p-3 rounded-card border shadow-lg"
+     style="background:var(--surface);border-color:var(--border)">
+  <p class="text-[12px] mr-auto" style="color:var(--text-muted)" role="status" x-text="dirty ? 'You have unsaved changes.' : ''"></p>
+  {% if cancel_href %}<c-button variant="secondary" href="{{ cancel_href }}">Cancel</c-button>
+  {% else %}<c-button variant="secondary" @click="discard()">Discard</c-button>{% endif %}
+  <c-button type="submit" icon="check">{{ label }}</c-button>
+</div>

@@ -35,8 +35,10 @@ def notification_list(request):
     ).select_related('employee')
 
     is_admin = request.user.is_superuser or PermissionEngine.evaluate(request.user, 'notifications.view').allowed
+    seen = set(notifs.filter(notif_type__in=Notification.CRM_TYPES).order_by().values_list('notif_type', flat=True).distinct())
+    crm_tabs = [choice for choice in Notification.NOTIF_TYPES if choice[0] in seen]
     if not is_admin:
-        allowed_types = ['task_assigned', 'task_completed', 'task_delayed', 'schedule_event', 'missing']
+        allowed_types = [*Notification.PERSONAL_TYPES, 'missing']
         notifs = notifs.filter(notif_type__in=allowed_types)
         unread_count = Notification.objects.filter(
             recipient=request.user, is_read=False, notif_type__in=allowed_types
@@ -49,6 +51,7 @@ def notification_list(request):
             ('task_assigned', 'Task Assigned'),
             ('task_completed', 'Task Completed'),
             ('task_delayed', 'Task Delayed'),
+            *crm_tabs,
         ]
     else:
         unread_count = Notification.objects.filter(
@@ -68,6 +71,7 @@ def notification_list(request):
             ('task_delayed', 'Task Delayed'),
             ('role_changed', 'Role/Group Changed'),
             ('permission_changed', 'Permission Changed'),
+            *crm_tabs,
         ]
 
     from django.core.paginator import Paginator, EmptyPage, PageNotAnInteger
@@ -118,7 +122,7 @@ def _get_unread_count(user):
     is_admin = user.is_superuser or PermissionEngine.evaluate(user, 'notifications.view').allowed
     if not is_admin:
         count_query = count_query.filter(
-            notif_type__in=['task_assigned', 'task_completed', 'task_delayed', 'schedule_event']
+            notif_type__in=Notification.PERSONAL_TYPES
         )
     return count_query.count()
 
@@ -167,9 +171,7 @@ def _safe_internal_redirect(path):
 
 @login_required
 def notification_feed(request):
-    from django.urls import reverse
-
-    allowed_types = ['schedule_event', 'task_assigned', 'task_completed', 'task_delayed', 'missing']
+    allowed_types = [*Notification.PERSONAL_TYPES, 'missing']
     notifs = Notification.objects.filter(
         recipient=request.user,
         notif_type__in=allowed_types
@@ -208,13 +210,11 @@ def notification_feed(request):
 
     results = []
     for n in batch:
-        if n.notif_type == 'schedule_event':
-            redirect_url = reverse('schedule:month_view')
-        elif n.notif_type == 'missing':
+        if n.notif_type == 'missing':
             msg_lower = (n.message or '').lower()
             redirect_url = '/attendance/forgot-checkout/' if 'correction' in msg_lower else '/staff/check-in/'
         else:
-            redirect_url = reverse('staff:my_tasks')
+            redirect_url = n.target_url
 
         item_payload = {
             'id': n.id,

@@ -80,7 +80,7 @@
                                     </a>
                                     {% endif %}
                                     {% if can_delete_branch and branch.is_active %}
-                                    <form action="{% url 'branches:branch_delete' branch.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Deactivate this branch?', () => $el.submit())">
+                                    <form action="{% url 'branches:branch_delete' branch.pk %}" method="POST" class="inline" data-confirm="Switch off the branch “{{ branch.name }}”?">
                                         {% csrf_token %}
                                         <button type="submit" class="ft-btn ft-btn-ghost ft-btn-sm p-1 text-red-500 hover:text-red-600" title="Deactivate">
                                             <i data-lucide="power" class="w-3.5 h-3.5"></i>

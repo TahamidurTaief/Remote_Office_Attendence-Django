@@ -8,8 +8,8 @@
              isEdit: {% if is_edit %}true{% else %}false{% endif %},
              structureName: '{{ structure.name|default:""|escapejs }}',
              isActive: {% if structure %}{% if structure.is_active %}true{% else %}false{% endif %}{% else %}true{% endif %},
-             availableComponents: {{ components_json|safe }},
-             initialRows: {{ existing_components_json|safe }}
+             availableComponents: {{ components_json }},
+             initialRows: {{ existing_components_json }}
          })"
          @keydown.window.ctrl.s.prevent="submitForm()"
          @keydown.window.meta.s.prevent="submitForm()">
@@ -767,15 +767,15 @@
 
                 submitForm() {
                     if (!this.structureName.trim()) {
-                        alert("Please enter a structure name.");
+                        window.showToast("Please enter a structure name.", 'error');
                         return;
                     }
                     if (!this.isEarningBalanced) {
-                        alert("Earning percentages must total exactly 100.00%. Currently: " + this.earningPctTotal + "%.");
+                        window.showToast("Earning percentages must total exactly 100.00%. Currently: " + this.earningPctTotal + "%.", 'error');
                         return;
                     }
                     if (this.hasDuplicates) {
-                        alert("Please resolve duplicate salary components before saving.");
+                        window.showToast("Please resolve duplicate salary components before saving.", 'error');
                         return;
                     }
                     document.getElementById('salary-structure-form').submit();

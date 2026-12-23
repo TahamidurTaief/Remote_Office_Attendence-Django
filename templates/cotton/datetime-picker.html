@@ -111,7 +111,7 @@
 
   init() {
     const now = new Date();
-    const initVal = '{{ value|default:'' }}';
+    const initVal = '{{ value|default:''|escapejs }}';
     if (initVal) {
       const d = new Date(initVal);
       if (!isNaN(d)) {

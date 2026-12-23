@@ -21,7 +21,7 @@
             <div class="p-4 border-b flex items-center justify-between" style="border-color:var(--border)">
                 <div>
                     <h3 class="font-bold text-base" style="color:var(--text)">SIGNTECH COMMUNICATIONS</h3>
-                    <div class="text-xs text-gray-500">Monthly Payroll Register &bull; Period: {{ run.period_start|date:"d M Y" }} - {{ run.period_end|date:"d M Y" }}</div>
+                    <div class="text-xs text-gray-500">Monthly Payroll Register &bull; Period: {{ run.period_start|ft_date }} - {{ run.period_end|ft_date }}</div>
                 </div>
                 <div>
                     <span class="text-xs font-mono font-semibold">Status: {{ run.get_status_display }}</span>

@@ -356,7 +356,7 @@
                       {% if r.employee.profile_photo %}
                         <c-avatar :src="r.employee.profile_photo.url" size="xs" ></c-avatar>
                       {% else %}
-                        <c-avatar :initials="r.employee.full_name|make_list|first" size="xs" ></c-avatar>
+                        <c-avatar initials="{{ r.employee.full_name|make_list|first }}" size="xs" ></c-avatar>
                       {% endif %}
                       <span>{{ r.employee.full_name }}</span>
                     </div>
@@ -364,10 +364,10 @@
                   <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-mono">{{ r.employee.employee_id }}</td>
                   <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">{{ r.date|date:'Y-m-d' }}</td>
                   <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 font-medium text-slate-700 dark:text-slate-300">
-                    {% if r.check_in_time %}{{ r.check_in_time|time:'H:i' }}{% else %}-{% endif %}
+                    {% if r.check_in_time %}{{ r.check_in_time|ft_time }}{% else %}-{% endif %}
                   </td>
                   <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 font-medium text-slate-700 dark:text-slate-300">
-                    {% if r.check_out_time %}{{ r.check_out_time|time:'H:i' }}{% else %}-{% endif %}
+                    {% if r.check_out_time %}{{ r.check_out_time|ft_time }}{% else %}-{% endif %}
                   </td>
                   <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-right font-semibold text-slate-800 dark:text-slate-200">
                     {% if r.total_hours %}{{ r.total_hours }} hrs{% else %}-{% endif %}
@@ -428,7 +428,7 @@
       });
       const tsvString = tsv.join('\n');
       navigator.clipboard.writeText(tsvString).then(() => {
-        alert('Copied attendance data in TSV format! You can now paste directly into Google Sheets or Excel.');
+        window.showToast('Copied attendance data in TSV format! You can now paste directly into Google Sheets or Excel.', 'success');
       }).catch(err => {
         console.error('Failed to copy TSV: ', err);
       });

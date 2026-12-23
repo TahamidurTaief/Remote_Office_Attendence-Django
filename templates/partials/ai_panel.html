@@ -1,0 +1,264 @@
+{% load static %}
+{# Chat window of c-ai-chatbot, loaded when it is opened for the first time. #}
+  {# ── Full Messenger Modal (Teleported to Body, Dynamic Position) ── #}
+  <template x-teleport="body">
+    <div x-show="open && !minimized"
+         x-transition:enter="transition ease-out duration-250"
+         x-transition:enter-start="opacity-0 scale-95"
+         x-transition:enter-end="opacity-100 scale-100"
+         x-transition:leave="transition ease-in duration-150"
+         x-transition:leave-start="opacity-100 scale-100"
+         x-transition:leave-end="opacity-0 scale-95"
+         class="fixed max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-1.5rem)] bg-white dark:bg-slate-800 rounded-xl border border-slate-200 dark:border-slate-700 shadow-2xl flex flex-col overflow-hidden z-[100]"
+         :style="getModalStyle()"
+         @click.outside="if (!isDragging) open = false"
+         x-cloak>
+
+    {# Modal Header with Reset, Minimize & Close Buttons #}
+    <div class="px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex items-center justify-between shrink-0">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="w-6 h-6 rounded-lg bg-orange-500/10 border border-orange-500/20 flex items-center justify-center p-0.5 shrink-0 overflow-hidden">
+          <img src="{% static 'icons/ai_icon.png' %}"
+               alt="AI"
+               width="24"
+               height="24"
+               loading="eager"
+               draggable="false"
+               class="w-full h-full object-cover rounded-md pointer-events-none">
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <h3 class="text-[12px] font-bold text-slate-800 dark:text-slate-100 truncate">TaiefLab AI</h3>
+            <span class="px-1.5 py-0.5 text-[9px] font-semibold rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">Active</span>
+          </div>
+          <p class="text-[10px] text-slate-400">Fast &bull; Concise Operational Intelligence</p>
+        </div>
+      </div>
+
+      {# Header Action Controls: Reset Position, Minimize (-) & Close (X) #}
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button"
+                @click="resetPosition()"
+                class="w-7 h-7 p-0 flex items-center justify-center text-slate-400 hover:text-orange-500 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 rounded-lg transition-colors"
+                title="Reset button position to default bottom-right">
+          <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button"
+                @click="minimized = true"
+                class="w-7 h-7 p-0 flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/50 dark:hover:bg-slate-700/50 rounded-lg transition-colors"
+                title="Minimize">
+          <i data-lucide="minus" class="w-3.5 h-3.5"></i>
+        </button>
+        <button type="button"
+                @click="open = false; minimized = false;"
+                class="w-7 h-7 p-0 flex items-center justify-center text-slate-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30 rounded-lg transition-colors"
+                title="Close TaiefLab AI">
+          <i data-lucide="x" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+
+    {# Chat History Scroll Body #}
+    <div id="ai-chat-messages"
+         class="flex-1 overflow-y-auto p-3 space-y-2 text-[12px] bg-[#f8fafc] dark:bg-slate-900/40 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+      
+      <div class="max-w-[85%] px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100 leading-relaxed shadow-sm">
+        Ask about attendance, leave, tasks{% if sees_crm %}, leads, deals{% endif %} or your schedule. The conversation ends when you leave the page.
+      </div>
+
+      {# Live Typing Indicator #}
+      <div x-show="loading"
+           x-transition:enter="transition ease-out duration-150"
+           x-transition:enter-start="opacity-0 translate-y-1"
+           x-transition:enter-end="opacity-100 translate-y-0"
+           class="flex flex-col gap-1 items-start my-1"
+           x-cloak>
+        <div class="px-3 py-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 text-slate-700 dark:text-slate-200">
+          <div class="flex items-center gap-1">
+            <span class="w-1.5 h-1.5 rounded-full bg-orange-500 animate-bounce" style="animation-delay: 0ms"></span>
+            <span class="w-1.5 h-1.5 rounded-full bg-orange-500 animate-bounce" style="animation-delay: 150ms"></span>
+            <span class="w-1.5 h-1.5 rounded-full bg-orange-500 animate-bounce" style="animation-delay: 300ms"></span>
+          </div>
+          <span class="text-[11px] text-slate-400 font-medium ml-1">Looking it up</span>
+        </div>
+      </div>
+
+    </div>
+
+    {# Chat Input Form (HTMX powered with Multilingual Voice Recognition & Waveform) #}
+    <div class="p-2.5 bg-white dark:bg-slate-800 border-t border-slate-200 dark:border-slate-700 shrink-0">
+      
+      {# Language Switcher Pill (Bangla, English, Hindi) #}
+      <div class="flex items-center justify-between px-0.5 pb-2">
+        <div class="inline-flex items-center gap-1 bg-slate-100 dark:bg-slate-700/60 p-0.5 rounded-lg text-[10px]">
+          <button type="button"
+                  @click="setLanguage('bn-BD')"
+                  :class="selectedLang === 'bn-BD' ? 'bg-white dark:bg-slate-800 text-orange-600 dark:text-orange-400 font-bold shadow-xs' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'"
+                  class="px-2 py-0.5 rounded-md transition-all">
+            বাংলা
+          </button>
+          <button type="button"
+                  @click="setLanguage('en-US')"
+                  :class="selectedLang === 'en-US' ? 'bg-white dark:bg-slate-800 text-orange-600 dark:text-orange-400 font-bold shadow-xs' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'"
+                  class="px-2 py-0.5 rounded-md transition-all">
+            English
+          </button>
+          <button type="button"
+                  @click="setLanguage('hi-IN')"
+                  :class="selectedLang === 'hi-IN' ? 'bg-white dark:bg-slate-800 text-orange-600 dark:text-orange-400 font-bold shadow-xs' : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'"
+                  class="px-2 py-0.5 rounded-md transition-all">
+            हिन्दी
+          </button>
+        </div>
+        
+        <div class="text-[10px] font-medium flex items-center gap-1.5">
+          <template x-if="isRecording">
+            <span class="flex items-center gap-1.5 text-red-500 font-semibold animate-pulse">
+              <span class="w-2 h-2 rounded-full bg-red-500 animate-ping"></span>
+              <span>Listening (<span x-text="selectedLang === 'bn-BD' ? 'বাংলা' : (selectedLang === 'hi-IN' ? 'हिन्दी' : 'EN')"></span>)...</span>
+            </span>
+          </template>
+          <template x-if="!isRecording">
+            <span class="text-slate-400 flex items-center gap-1">
+              <i data-lucide="mic" class="w-3 h-3 text-orange-500"></i>
+              <span>Voice / Text</span>
+            </span>
+          </template>
+        </div>
+      </div>
+
+      {# Quick Suggestions Pill Bar #}
+      <div class="flex items-center gap-1.5 pb-2 overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+        <button type="button"
+                @click="sendQuickPrompt(selectedLang === 'bn-BD' ? 'আজকের উপস্থিতি তথ্য' : (selectedLang === 'hi-IN' ? 'आज की उपस्थिति' : 'Today attendance summary'))"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/20 transition-all shrink-0">
+          <i data-lucide="calendar-check" class="w-3 h-3 text-orange-500"></i>
+          <span x-text="selectedLang === 'bn-BD' ? 'আজকের উপস্থিতি' : (selectedLang === 'hi-IN' ? 'आज की उपस्थिति' : 'Today\'s Attendance')"></span>
+        </button>
+        <button type="button"
+                @click="sendQuickPrompt(selectedLang === 'bn-BD' ? 'আজ কে কে ছুটিতে আছে?' : (selectedLang === 'hi-IN' ? 'आज कौन छुट्टी पर है?' : 'Who is on leave today?'))"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 transition-all shrink-0">
+          <i data-lucide="plane" class="w-3 h-3 text-slate-500"></i>
+          <span x-text="selectedLang === 'bn-BD' ? 'ছুটির তথ্য' : (selectedLang === 'hi-IN' ? 'छुट्टी' : 'Leaves')"></span>
+        </button>
+        <button type="button"
+                @click="sendQuickPrompt(selectedLang === 'bn-BD' ? 'মোট কতজন কর্মী আছে?' : (selectedLang === 'hi-IN' ? 'सक्रिय कर्मचारियों की संख्या' : 'Active workforce count'))"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 transition-all shrink-0">
+          <i data-lucide="users" class="w-3 h-3 text-slate-500"></i>
+          <span x-text="selectedLang === 'bn-BD' ? 'কর্মী সংখ্যা' : (selectedLang === 'hi-IN' ? 'कर्मचारी' : 'Workforce')"></span>
+        </button>
+        <button type="button"
+                @click="sendQuickPrompt(selectedLang === 'bn-BD' ? 'অফিসের সময়সূচি কি?' : (selectedLang === 'hi-IN' ? 'कार्यालय का समय क्या है?' : 'Office schedule and hours'))"
+                class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 hover:bg-slate-200 dark:bg-slate-700/60 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-600 transition-all shrink-0">
+          <i data-lucide="clock" class="w-3 h-3 text-slate-500"></i>
+          <span x-text="selectedLang === 'bn-BD' ? 'অফিস সময়' : (selectedLang === 'hi-IN' ? 'समय' : 'Schedule')"></span>
+        </button>
+      </div>
+
+      <form id="ai-chat-form"
+            hx-post="{% url 'admin_panel:ai_chatbot_response' %}"
+            hx-target="#ai-chat-messages"
+            hx-swap="beforeend"
+            hx-indicator="#ai-chat-spinner"
+            @htmx:before-request="loading = true; $nextTick(() => { const el = document.getElementById('ai-chat-messages'); if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); });"
+            @htmx:after-request="loading = false; message = ''; $nextTick(() => { const el = document.getElementById('ai-chat-messages'); if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' }); const inp = document.getElementById('ai-chat-input'); if(inp) inp.focus(); if (window.lucide) lucide.createIcons(); });"
+            class="space-y-1.5">
+        {% csrf_token %}
+        <div class="flex items-center gap-1.5">
+          
+          {# Input Field OR Live Voice Wave Visualizer #}
+          <div class="flex-1 relative">
+            {# Normal Text Input (when not recording) #}
+            <div x-show="!isRecording">
+              <input id="ai-chat-input"
+                     name="message"
+                     type="text"
+                     placeholder="Type or use voice to ask question..."
+                     required
+                     x-model="message"
+                     autocomplete="off"
+                     class="ft-input w-full">
+            </div>
+
+            {# Sound Wave & Voice Visualizer (when recording) #}
+            <div x-show="isRecording"
+                 class="w-full flex items-center justify-between px-3 py-1.5 bg-orange-50/80 dark:bg-slate-900/90 border-2 border-orange-400 rounded-lg min-h-[40px] overflow-hidden"
+                 x-cloak>
+              
+              {# Left: Resting dots or Active Wave Bars synced to sound volume #}
+              <div class="flex items-center gap-1 h-6 shrink-0">
+                <template x-if="volumeLevel < 6">
+                  <div class="flex items-center gap-1 text-orange-500 text-xs font-bold tracking-widest animate-pulse">
+                    <span>&bull;</span><span>&bull;</span><span>&bull;</span><span>&bull;</span>
+                  </div>
+                </template>
+                <template x-if="volumeLevel >= 6">
+                  <div class="flex items-center gap-0.5 h-6">
+                    <template x-for="(barH, idx) in waveBars" :key="idx">
+                      <div class="w-1 rounded-full bg-orange-500 transition-all duration-75"
+                           :style="`height: ${barH}px;`"></div>
+                    </template>
+                  </div>
+                </template>
+              </div>
+
+              {# Center/Right: Live Transcribed Text #}
+              <div class="flex-1 min-w-0 px-2 text-right">
+                <span class="text-[11px] font-medium text-slate-700 dark:text-slate-200 truncate block"
+                      x-text="interimText || message || (volumeLevel < 6 ? 'Listening... speak now' : 'Detecting voice...')">
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {# Mic / Stop Voice Button with Radiating Wave Effect #}
+          <div class="relative shrink-0 flex items-center justify-center">
+            {# Resting Mic Button #}
+            <button x-show="!isRecording"
+                    type="button"
+                    @click="startVoice()"
+                    class="w-9 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 hover:bg-orange-50 hover:border-orange-400 dark:bg-slate-800 text-slate-600 hover:text-orange-600 dark:text-slate-300 flex items-center justify-center transition-all shadow-xs"
+                    title="Start Voice Input (বাংলা, English, हिन्दी)">
+              <i data-lucide="mic" class="w-4 h-4"></i>
+            </button>
+
+            {# Active Recording Stop Button with Radiating Wave Waves Expanding #}
+            <div x-show="isRecording" class="relative flex items-center justify-center" x-cloak>
+              <span class="absolute inline-flex h-12 w-12 rounded-full bg-red-500/30 animate-ping pointer-events-none" style="animation-duration: 1.4s;"></span>
+              <span class="absolute inline-flex h-10 w-10 rounded-full bg-orange-500/40 animate-ping pointer-events-none" style="animation-duration: 0.9s;"></span>
+              <button type="button"
+                      @click="stopVoice()"
+                      class="relative z-10 w-9 h-9 rounded-lg bg-red-500 hover:bg-red-600 text-white shadow-lg flex items-center justify-center transition-all transform active:scale-95 ring-2 ring-red-400/50"
+                      title="Stop Voice & Convert to Text">
+                <i data-lucide="square" class="w-3.5 h-3.5 fill-white"></i>
+              </button>
+            </div>
+          </div>
+
+          {# Send Button #}
+          <button type="submit"
+                  class="ft-btn ft-btn-primary ft-btn-sm shrink-0 bg-[#F97316] hover:bg-[#EA580C] border-[#F97316] text-white"
+                  :disabled="loading || isRecording">
+            <i data-lucide="send" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+      </form>
+
+      {# Modal Footer: Attribution #}
+      <div class="mt-2 pt-1 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-[10px] text-slate-400 w-full">
+        <div class="flex items-center gap-1 min-w-0">
+          <span id="ai-chat-spinner" class="htmx-indicator flex items-center gap-1 text-[#F97316]">
+            <i data-lucide="loader" class="w-3 h-3 animate-spin"></i>
+            <span>Looking it up</span>
+          </span>
+          <span class="htmx-indicator-none truncate">{% if provider %}Answered by {{ provider }}{% else %}Answered on this server{% endif %}</span>
+        </div>
+        <a href="https://www.taieflab.com"
+           target="_blank"
+           rel="noopener noreferrer"
+           class="hover:text-[#F97316] transition-colors font-medium shrink-0 ml-2">
+          Powered by TaiefLab
+        </a>
+      </div>
+    </div>
+  </template>

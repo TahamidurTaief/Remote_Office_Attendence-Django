@@ -10,6 +10,7 @@ Handles:
 - Metadata-only audit event logging
 """
 
+import json
 import os
 import time
 import hashlib
@@ -144,11 +145,38 @@ class OperationalContextService:
         # 8. Notifications module (Self only)
         context["notifications"] = cls._get_notifications_summary(user)
 
-        # 9. Audit module (Admin only aggregates)
+        # 9. CRM (only what this person may open)
+        crm = cls._get_crm_summary(user)
+        if crm:
+            context["crm"] = crm
+
+        # 10. Audit module (Admin only aggregates)
         if role == 'admin':
             context["audit"] = cls._get_audit_summary(thirty_days_ago_dt)
 
+        from apps.crm.services.jobs import mask_contacts
+        from apps.tenants.app_settings import get_setting
+        if get_setting('crm.ai_mask_contacts'):
+            context = json.loads(mask_contacts(json.dumps(context, default=str, ensure_ascii=False)))
         return context
+
+    @classmethod
+    def _get_crm_summary(cls, user) -> Dict[str, Any]:
+        from apps.crm.services.today import my_followups, summary
+        from apps.tenants.context import get_user_tenant
+        tenant = get_user_tenant(user)
+        numbers = summary(user, tenant) if tenant else None
+        if not numbers:
+            return {}
+        names = {'waiting': 'leads_waiting_for_first_response', 'late': 'leads_past_response_time', 'followups': 'followups_due_today_or_late',
+                 'deals': 'open_deals', 'amount': 'open_deals_amount_bdt', 'approvals': 'quotations_waiting_for_approval',
+                 'visits': 'amc_visits_next_7_days', 'tickets': 'open_service_tickets'}
+        result = {names[key]: value for key, value in numbers.items()}
+        if numbers.get('followups'):
+            rows = my_followups(user, tenant).select_related('lead', 'opportunity', 'account').order_by('due_at')[:5]
+            result['next_followups'] = [{'time': timezone.localtime(row.due_at).strftime('%Y-%m-%d %H:%M'), 'what': row.title, 'customer': str(row.parent or ''),
+                                         'phone': getattr(row.parent, 'phone', '')} for row in rows]
+        return result
 
     @classmethod
     def _get_attendance_summary(cls, user, role, profile, start_date, end_date) -> Dict[str, Any]:
@@ -544,6 +572,19 @@ class FieldTrackAIService:
                     return item['api_key'].strip()
 
         return None
+
+    @classmethod
+    def active_provider(cls) -> str:
+        """Name of the outside service that would answer, or '' when answers are made on this server."""
+        settings_obj = cls.get_settings_obj()
+        names = dict(settings_obj.PROVIDER_CHOICES) if settings_obj else {}
+        primary = settings_obj.primary_provider if settings_obj else 'gemini'
+        if cls.get_api_key(primary):
+            return str(names.get(primary, primary.capitalize()))
+        for item in (settings_obj.fallback_configs or []) if settings_obj else []:
+            if item.get('is_active', True) and item.get('api_key'):
+                return str(names.get(item.get('provider'), item.get('provider', '')))
+        return ''
 
     @classmethod
     def is_configured(cls) -> bool:

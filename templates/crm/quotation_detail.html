@@ -1,0 +1,53 @@
+<c-crm-page title="{{ quote.label }}" subtitle="{{ quote.subject }}" icon="file-text" back_href="{% url 'crm:quotation_list' %}" back_label="Quotations">
+  <c-slot name="actions">
+    <c-badge variant="{{ tone }}" label="{{ quote.get_status_display }}" size="md"></c-badge>
+    {% if may.edit and quote.status == 'draft' %}<form method="post" action="{% url 'crm:quotation_submit' quote.pk %}">{% csrf_token %}<c-button type="submit" icon="check">{% if needs_approval %}Ask for approval{% else %}Submit{% endif %}</c-button></form>{% endif %}
+    {% if may.edit and quote.status == 'approved' %}<c-button icon="send" @click="$dispatch('open-modal', {id: 'send'})">Send to customer</c-button>{% endif %}
+    {% if may.edit and quote.status == 'sent' %}<c-button icon="thumbs-up" @click="$dispatch('open-modal', {id: 'answer'})">Customer answered</c-button>{% endif %}
+    <c-button variant="secondary" href="{% url 'crm:quotation_pdf' quote.pk %}" icon="download">PDF</c-button>
+    {% if may.edit or may.add %}<c-more-menu>
+      {% if may.edit and quote.status == 'draft' %}<a class="ft-menu-item" href="{% url 'crm:quotation_edit' quote.pk %}"><i data-lucide="pencil" class="w-4 h-4"></i>Edit</a>{% endif %}
+      {% if may.edit and quote.status == 'sent' %}<button type="button" class="ft-menu-item" @click="$dispatch('open-modal', {id: 'send'})"><i data-lucide="send" class="w-4 h-4"></i>Send again</button>{% endif %}
+      {% if may.edit and quote.status in revisable %}<form method="post" action="{% url 'crm:quotation_revise' quote.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="git-branch" class="w-4 h-4"></i>New version</button></form>{% endif %}
+      {% if may.edit and quote.status in unsent %}<form method="post" action="{% url 'crm:quotation_withdraw' quote.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="undo-2" class="w-4 h-4"></i>Back to draft</button></form>{% endif %}
+      {% if may.add %}<form method="post" action="{% url 'crm:quotation_clone' quote.pk %}">{% csrf_token %}<button class="ft-menu-item"><i data-lucide="copy" class="w-4 h-4"></i>Copy as new quotation</button></form>{% endif %}
+      {% if may.delete %}<button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button>{% endif %}
+    </c-more-menu>{% endif %}
+  </c-slot>
+  {% if quote.status == 'pending' %}
+  <c-alert variant="warning" title="Waiting for approval: {{ top_discount }}% discount">
+    {% if may_decide %}<form method="post" action="{% url 'crm:quotation_decide' quote.pk %}" class="flex flex-wrap gap-2 mt-2 items-end">{% csrf_token %}<div class="flex-1 min-w-[200px]"><label class="ft-label" for="decide-note">Note (needed when it goes back)</label><input class="ft-input" name="note" id="decide-note" maxlength="300"></div>
+      <button class="ft-btn ft-btn-secondary ft-btn-md" name="decision" value="reject">Send back</button><button class="ft-btn ft-btn-primary ft-btn-md" name="decision" value="approve">Approve</button></form>
+    {% else %}<p>A manager was informed.</p>{% endif %}
+  </c-alert>
+  {% elif needs_approval %}<c-alert variant="info" message="The {{ top_discount }}% discount needs the approval of a manager."></c-alert>{% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">{% include 'crm/_quote_lines.html' %}
+      {% if quote.terms %}<c-card title="Terms"><p class="text-[13px] whitespace-pre-line py-1">{{ quote.terms }}</p></c-card>{% endif %}</div>
+    <div class="space-y-4 min-w-0">
+      <c-card title="Details"><dl class="py-1">
+        {% if sees_customer %}{% include 'crm/_facts.html' with label='Customer' value=quote.account.name href=quote.account.get_absolute_url %}{% else %}{% include 'crm/_facts.html' with label='Customer' value=quote.account.name %}{% endif %}
+        {% include 'crm/_facts.html' with label='Contact' value=quote.contact.name %}
+        {% if quote.opportunity and sees_customer %}{% include 'crm/_facts.html' with label='Deal' value=quote.opportunity.name href=quote.opportunity.get_absolute_url %}{% endif %}
+        {% include 'crm/_facts.html' with label='Date' value=quote.issue_date|ft_date %}{% include 'crm/_facts.html' with label='Valid until' value=quote.valid_until|ft_date %}
+        {% include 'crm/_facts.html' with label='Owner' value=quote.owner.get_full_name|default:'Nobody yet' %}
+        {% include 'crm/_facts.html' with label='Sent' value=quote.sent_at|ft_datetime %}
+        {% include 'crm/_facts.html' with label='Answered' value=quote.decided_at|ft_datetime %}{% include 'crm/_facts.html' with label='Answer' value=quote.decision_note %}
+        {% include 'crm/_facts.html' with label='Internal note' value=quote.internal_note %}</dl></c-card>
+      {% if versions %}<c-card title="Sent versions"><ul class="py-1">{% for item in versions %}<li class="py-1.5 text-[13px]"><a class="ft-link" href="{% url 'crm:quotation_version' quote.pk item.version %}">Version {{ item.version }}</a> <span style="color:var(--text-muted)">{{ item.created_at|ft_datetime }}, {{ item.snapshot.grand_total|money }}</span></li>{% endfor %}</ul></c-card>{% endif %}
+      {% if steps %}<c-card title="Approval"><ul class="py-1">{% for step in steps %}<li class="py-1.5 text-[13px]">{{ step.get_action_display|default:step.action }} <span style="color:var(--text-muted)">{{ step.timestamp|ft_datetime }}</span>{% if step.note %}<p class="text-[12px]">{{ step.note }}</p>{% endif %}</li>{% endfor %}</ul></c-card>{% endif %}
+    </div>
+  </div>
+  {% if may.edit %}
+  <c-modal id="send" title="Send {{ quote.label }}"><div class="space-y-4">
+    <form method="post" action="{% url 'crm:quotation_send' quote.pk %}" class="space-y-3">{% csrf_token %}<c-form-field :field="send_form.to"></c-form-field><c-form-field :field="send_form.message"></c-form-field>
+      <div class="flex justify-end"><c-button type="submit" icon="mail">Email with the PDF</c-button></div></form>
+    <div class="border-t pt-3 space-y-2" style="border-color:var(--border)" x-data="crmCopy"><p class="text-[12px]" style="color:var(--text-muted)">Sending by WhatsApp? Copy the message, attach the PDF there, then mark it as sent.</p>
+      <div class="flex flex-wrap gap-2"><button type="button" class="ft-btn ft-btn-secondary ft-btn-md" @click="copy($root.closest('[id^=modal]').querySelector('[name=message]').value)" x-text="done ? 'Copied' : 'Copy message'">Copy message</button>
+        {% if whatsapp %}<a class="ft-btn ft-btn-secondary ft-btn-md" href="https://wa.me/{{ whatsapp }}" rel="noopener noreferrer">Open WhatsApp</a>{% endif %}
+        <form method="post" action="{% url 'crm:quotation_mark_sent' quote.pk %}" class="flex gap-2">{% csrf_token %}<button class="ft-btn ft-btn-secondary ft-btn-md" name="channel" value="whatsapp">Mark as sent</button></form></div></div></div></c-modal>
+  <c-modal id="answer" title="What did the customer say?" size="sm"><form method="post" action="{% url 'crm:quotation_answer' quote.pk %}" class="space-y-3">{% csrf_token %}<c-form-field :field="note_form.note"></c-form-field>
+    <div class="grid grid-cols-2 gap-2"><button class="ft-btn ft-btn-secondary ft-btn-md min-h-[44px]" name="answer" value="rejected">Rejected</button><button class="ft-btn ft-btn-primary ft-btn-md min-h-[44px]" name="answer" value="accepted">Accepted</button></div></form></c-modal>
+  {% endif %}
+  {% if may.delete %}<c-delete-dialog name="{{ quote.label }}" action="{% url 'crm:quotation_delete' quote.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

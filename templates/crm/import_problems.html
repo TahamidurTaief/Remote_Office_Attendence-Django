@@ -1,0 +1,5 @@
+<c-crm-page title="Rows that were not imported" subtitle="{{ total }} rows" icon="alert-triangle" back_href="{{ list_url }}" back_label="Back to {{ kind }}">
+  <c-slot name="actions"><c-button href="?download=1" icon="download">Download as CSV</c-button></c-slot>
+  <p class="text-[13px]">Correct the downloaded file and import it again. The rest of the first file is already saved.</p>
+  <div class="ft-card overflow-x-auto"><table class="ft-records"><thead><tr>{% for text in header %}<th>{{ text }}</th>{% endfor %}</tr></thead><tbody>{% for row in rows %}<tr>{% for value in row %}<td {% if forloop.first %}class="wide"{% endif %}>{{ value|truncatechars:80 }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+</c-crm-page>

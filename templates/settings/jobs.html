@@ -1,0 +1,20 @@
+<c-settings-layout title="Scheduled Jobs" subtitle="Work the server does by itself. The times are set on the server." icon="clock">
+  <section class="ft-card overflow-hidden">
+    <table class="ft-records"><thead><tr><th>Job</th><th>Last run</th><th>Result</th></tr></thead><tbody>
+      {% for job in jobs %}
+      <tr>
+        <td><strong>{{ job.label }}</strong><div class="text-[11px] ft-mono" style="color:var(--text-muted)">{{ job.name }}</div></td>
+        {% if job.runs %}{% with last=job.runs.0 %}
+        <td>{{ last.created_at|ft_datetime }}</td>
+        <td>
+          {% if last.ok %}{{ last.summary }}{% elif last.finished_at %}<span class="text-red-600 dark:text-red-400">Failed: {{ last.error }}</span>{% else %}Did not finish{% endif %}
+          <details class="text-[12px]"><summary class="cursor-pointer py-1" style="color:var(--text-muted)">Earlier runs</summary>
+            <ul>{% for run in job.runs|slice:"1:" %}<li>{{ run.created_at|ft_datetime }}: {% if run.ok %}{{ run.summary }}{% else %}failed {{ run.error }}{% endif %}</li>{% empty %}<li>None.</li>{% endfor %}</ul>
+          </details>
+        </td>
+        {% endwith %}{% else %}<td>Never</td><td style="color:var(--text-muted)">Not scheduled on the server yet.</td>{% endif %}
+      </tr>
+      {% endfor %}
+    </tbody></table>
+  </section>
+</c-settings-layout>

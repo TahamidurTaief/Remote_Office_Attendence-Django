@@ -34,38 +34,6 @@
   let isSyncing = false;
   let syncTimer = null;
 
-  // Per-module upload handler registry (TODO stubs for later steps)
-  const moduleHandlers = {
-    attendance: async (item) => {
-      console.log('[SyncEngine] Attendance synchronized successfully with server:', item.uuid);
-      return { success: true };
-    },
-    gps: async (item) => {
-      /* TODO Step 3: GPS upload handler */
-      return { success: true };
-    },
-    leave: async (item) => {
-      /* TODO Step 4: Leave upload handler */
-      return { success: true };
-    },
-    expense: async (item) => {
-      /* TODO Step 4: Expense upload handler */
-      return { success: true };
-    },
-    projects: async (item) => {
-      /* TODO Step 5: Projects upload handler */
-      return { success: true };
-    },
-    reports: async (item) => {
-      /* TODO Step 5: Reports upload handler */
-      return { success: true };
-    },
-    photos: async (item) => {
-      /* TODO Step 5: Photos upload handler */
-      return { success: true };
-    }
-  };
-
   /**
    * Calculate next retry delay in milliseconds based on retry count
    */
@@ -186,7 +154,7 @@
     },
 
     /**
-     * Reads pending items from IndexedDB sync_queue, orders by priority asc, and dispatches to bulk sync endpoint stub
+     * Reads pending items from IndexedDB sync_queue, orders by priority asc, and dispatches to the bulk sync endpoint
      */
     processQueue: async function () {
       if (isSyncing || !navigator.onLine) return;
@@ -350,10 +318,6 @@
                 status: 'synced',
                 synced_time: new Date().toISOString()
               });
-
-              // Execute local module handler
-              const handler = moduleHandlers[item.module];
-              if (handler) await handler(item);
             } else {
               const blocked = Boolean(res && res.blocked);
               const permanent = Boolean(res && res.permanent);

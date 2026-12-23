@@ -47,7 +47,12 @@ class CompanyConfigurationService:
                 return req_tenant
             return Tenant.objects.filter(status='active').first()
 
-        # Regular authenticated users without active tenant membership fail closed
+        # Users are created without a membership row. With one active company there is nothing to
+        # confuse it with; a deactivated membership, or several companies, still fails closed.
+        if not TenantMembership.objects.filter(user=user).exists():
+            active = list(Tenant.objects.filter(status='active')[:2])
+            if len(active) == 1:
+                return active[0]
         return None
 
     @classmethod
@@ -114,9 +119,7 @@ class CompanyConfigurationService:
             tenant=canonical_tenant,
             defaults={
                 'company_name': canonical_tenant.name,
-                'timezone': 'UTC',
-                'date_format': 'YYYY-MM-DD',
-                'time_format': '24h',
+                'timezone': 'Asia/Dhaka',
                 'currency': 'BDT',
             }
         )
@@ -170,9 +173,7 @@ class CompanyConfigurationService:
                 config = CompanyConfiguration.objects.create(
                     tenant=canonical_tenant,
                     company_name=canonical_tenant.name,
-                    timezone='UTC',
-                    date_format='YYYY-MM-DD',
-                    time_format='24h',
+                    timezone='Asia/Dhaka',
                     currency='BDT',
                 )
                 # Re-lock after creation
@@ -235,6 +236,8 @@ class CompanyConfigurationService:
             # Persist if changes occurred
             if changed_fields:
                 config.save()
+                from .app_settings import forget_company_profile
+                forget_company_profile(canonical_tenant.pk)
                 after_data = cls.serialize_config(config, mask_secrets=True)
 
                 # Record audit event without exposing secrets

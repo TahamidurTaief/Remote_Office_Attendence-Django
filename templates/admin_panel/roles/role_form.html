@@ -42,6 +42,10 @@
     <c-card padding="lg">
         <form method="POST" class="space-y-4" novalidate>
             {% csrf_token %}
+            {% if copy_from %}
+              <input type="hidden" name="copy" value="{{ copy_from.pk }}">
+              <c-alert variant="info" icon="copy" message="The new role starts with the same permissions as {{ copy_from.name }}. You can change them on the next page."></c-alert>
+            {% endif %}
 
             {% if form.non_field_errors %}
               <c-alert variant="danger" icon="alert-circle" message="{{ form.non_field_errors.0 }}"></c-alert>

@@ -326,7 +326,7 @@
                                 {% endif %}
                             </td>
                             <td class="whitespace-nowrap text-[11px]" style="color:var(--text-muted)">
-                                {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
+                                {{ task.planned_start|ft_date|default:"—" }} to {{ task.planned_finish|ft_date|default:"—" }}
                                 {% if task.duration_days %}
                                 <span class="font-bold ml-1">({{ task.duration_days }}d)</span>
                                 {% endif %}
@@ -338,7 +338,7 @@
                                 <div class="flex items-center justify-end gap-1">
                                     <c-button type="button" @click="openDrawer({{ task.pk }}, 'view')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                                     <c-button type="button" @click="openDrawer({{ task.pk }}, 'edit')" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
-                                    <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this individual task checklist item permanently?', () => $el.submit())">
+                                    <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                                         {% csrf_token %}
                                         <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete"></c-button>
                                     </form>
@@ -409,7 +409,7 @@
                                         {% endif %}
                                     </td>
                                     <td class="whitespace-nowrap text-[11px]" style="color:var(--text-muted)">
-                                        {{ task.planned_start|date:"d/m/Y"|default:"—" }} to {{ task.planned_finish|date:"d/m/Y"|default:"—" }}
+                                        {{ task.planned_start|ft_date|default:"—" }} to {{ task.planned_finish|ft_date|default:"—" }}
                                     </td>
                                     <td class="whitespace-nowrap">
                                         <c-status-pill status="{{ task.status|lower|cut:' ' }}" label="{{ task.status }}"></c-status-pill>
@@ -418,7 +418,7 @@
                                         <div class="flex items-center justify-end gap-1">
                                             <c-button type="button" @click="openDrawer({{ task.pk }}, 'view')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                                             <c-button type="button" @click="openDrawer({{ task.pk }}, 'edit')" variant="ghost" size="sm" icon="pencil" title="Edit"></c-button>
-                                            <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project task checklist item permanently?', () => $el.submit())">
+                                            <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                                                 {% csrf_token %}
                                                 <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete"></c-button>
                                             </form>
@@ -514,8 +514,7 @@
 
                             <template x-if="detailedTask.attachments && detailedTask.attachments[activeFileIndex]">
                                 <div class="border rounded-xl p-3 space-y-2.5" style="background:var(--surface-2); border-color:var(--border)">
-                                    <div @click="window.open(detailedTask.attachments[activeFileIndex].url, '_blank')"
-                                         class="cursor-pointer border bg-white dark:bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[160px] max-h-[260px] hover:border-primary transition-colors group relative" style="border-color:var(--border)">
+                                    <a :href="detailedTask.attachments[activeFileIndex].url" target="_blank" rel="noopener" :aria-label="'Open ' + (detailedTask.attachments[activeFileIndex].name || 'file')" class="cursor-pointer border bg-white dark:bg-slate-900 rounded-lg overflow-hidden flex items-center justify-center p-2 min-h-[160px] max-h-[260px] hover:border-primary transition-colors group relative" style="border-color:var(--border)">
                                         <template x-if="detailedTask.attachments[activeFileIndex].is_image">
                                             <img :src="detailedTask.attachments[activeFileIndex].url" class="max-w-full max-h-[240px] object-contain rounded">
                                         </template>
@@ -532,7 +531,7 @@
                                                 <span class="text-xs font-bold" style="color:var(--text)" x-text="detailedTask.attachments[activeFileIndex].name"></span>
                                             </div>
                                         </template>
-                                    </div>
+                                    </a>
                                     <div class="flex items-center justify-between gap-3 bg-white dark:bg-slate-900 border rounded-lg p-2" style="border-color:var(--border)">
                                         <div class="min-w-0 flex-1">
                                             <span class="text-xs font-semibold block truncate" style="color:var(--text)" x-text="detailedTask.attachments[activeFileIndex].name"></span>

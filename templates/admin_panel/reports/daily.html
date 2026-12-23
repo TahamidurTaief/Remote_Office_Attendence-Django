@@ -10,9 +10,9 @@
             <h1 class="text-xl font-bold text-slate-800 dark:text-white mt-1 flex items-center gap-2">
                 <i data-lucide="calendar-days" class="w-6 h-6 text-primary"></i>
                 {% if is_date_range %}
-                    Daily Attendance Report — {{ date_from|date:"M d, Y" }} to {{ date_to|date:"M d, Y" }}
+                    Daily Attendance Report — {{ date_from|ft_date }} to {{ date_to|ft_date }}
                 {% else %}
-                    Daily Attendance Report — {{ report_date|date:"F d, Y" }}
+                    Daily Attendance Report — {{ report_date|ft_date }}
                 {% endif %}
             </h1>
         </div>
@@ -74,14 +74,14 @@
             <c-datepicker name="date_from" label="From Date" value="{{ date_from|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
             <c-datepicker name="date_to" label="To Date" value="{{ date_to|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
             
-            <c-select name="employee" label="Employee" :value="selected_employee|default:''" extra_class="w-48">
+            <c-select name="employee" label="Employee" value="{{ selected_employee|default:'' }}" extra_class="w-48">
                 <option value="">All Employees</option>
                 {% for emp in employees %}
                 <option value="{{ emp.pk }}">{{ emp.full_name }}</option>
                 {% endfor %}
             </c-select>
 
-            <c-select name="branch" label="Branch" :value="selected_branch|default:''" extra_class="w-48">
+            <c-select name="branch" label="Branch" value="{{ selected_branch|default:'' }}" extra_class="w-48">
                 <option value="">All Branches</option>
                 {% for branch in branches %}
                 <option value="{{ branch.pk }}">{{ branch.name }}</option>
@@ -148,7 +148,7 @@
                 <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                     <!-- Date -->
                     <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 whitespace-nowrap">
-                        <c-badge variant="neutral" label="{{ row.date|date:'d M Y' }}" ></c-badge>
+                        <c-badge variant="neutral" label="{{ row.date|ft_date }}" ></c-badge>
                     </td>
                     <!-- Employee -->
                     <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
@@ -156,7 +156,7 @@
                             {% if row.employee.profile_photo %}
                             <c-avatar :src="row.employee.profile_photo.url" size="sm" ></c-avatar>
                             {% else %}
-                            <c-avatar :initials="row.employee.full_name|make_list|first" size="sm" ></c-avatar>
+                            <c-avatar initials="{{ row.employee.full_name|make_list|first }}" size="sm" ></c-avatar>
                             {% endif %}
                             <div>
                                 <p class="text-sm font-medium text-slate-900 dark:text-white">{{ row.employee.full_name }}</p>
@@ -313,7 +313,7 @@
     if (event) event.stopPropagation();
     const table = document.getElementById('dailyReportTable');
     if (!table) {
-      alert('No daily report table available to copy.');
+      window.showToast('No daily report table available to copy.', 'error');
       return;
     }
     let tsv = [];
@@ -327,7 +327,7 @@
     const text = tsv.join('\n');
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(() => {
-        alert('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.');
+        window.showToast('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.', 'success');
       }).catch(() => fallbackCopyTSV(text));
     } else {
       fallbackCopyTSV(text);
@@ -344,9 +344,9 @@
     ta.select();
     try {
       document.execCommand('copy');
-      alert('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.');
+      window.showToast('Daily report data copied in TSV format! Ready to paste into Google Sheets or Excel.', 'success');
     } catch (err) {
-      alert('Failed to copy to clipboard automatically. Please select the table and copy manually.');
+      window.showToast('Failed to copy to clipboard automatically. Please select the table and copy manually.', 'error');
     }
     document.body.removeChild(ta);
   }

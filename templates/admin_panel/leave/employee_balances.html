@@ -104,6 +104,7 @@
             </tbody>
         </table>
     </div>
+    {% if is_paginated %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
 
 </div>
 

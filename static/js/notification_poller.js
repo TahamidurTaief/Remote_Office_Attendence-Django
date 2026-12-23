@@ -15,6 +15,14 @@
     const permPromptedKey = `ft_notif_perm_prompted_${userId}`;
     let inFlight = false;
     let pollInterval = null;
+    // One poller serves notifications, the unread badge and session validity.
+    const BASE_DELAY = 60000;
+    const MAX_DELAY = 10 * 60000;
+    let nextDelay = BASE_DELAY;
+    let userWasActive = true;
+    ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((name) => {
+      window.addEventListener(name, () => { userWasActive = true; }, { passive: true });
+    });
     let pushSyncInProgress = false;
 
     function urlBase64ToUint8Array(base64String) {
@@ -355,18 +363,13 @@
     }
 
     function updateNotifBadge(unreadCount) {
-      const badge = document.getElementById('ft-notif-badge');
-      if (!badge) return;
       const count = Number(unreadCount) || 0;
-      if (count > 0) {
-        badge.textContent = String(count);
-        badge.classList.remove('hidden');
-        badge.classList.add('flex');
-      } else {
-        badge.textContent = '';
-        badge.classList.remove('flex');
-        badge.classList.add('hidden');
-      }
+      // One badge in the desktop bar, one in the phone header.
+      document.querySelectorAll('#ft-notif-badge, [data-notif-badge]').forEach((badge) => {
+        badge.textContent = count > 0 ? String(count) : '';
+        badge.classList.toggle('hidden', count <= 0);
+        badge.classList.toggle('flex', count > 0);
+      });
     }
 
     async function poll() {
@@ -395,7 +398,9 @@
           method: 'GET',
           headers: {
             'Accept': 'application/json',
-            'X-Requested-With': 'XMLHttpRequest'
+            'X-Requested-With': 'XMLHttpRequest',
+            // Background polling must not keep an unattended session alive.
+            'X-FT-User-Active': userWasActive ? '1' : '0'
           },
           cache: 'no-store'
         };
@@ -404,6 +409,13 @@
         }
 
         const res = await fetch(url, fetchOptions);
+        userWasActive = false;
+
+        if (res.status === 401) {
+          window.location.href = '/login/?device_notice=logged_in_elsewhere';
+          return;
+        }
+        nextDelay = res.ok ? BASE_DELAY : Math.min(nextDelay * 2, MAX_DELAY);
 
         if (res.status === 400) {
           // If server rejects a corrupted cursor, reset cursor for clean bootstrap
@@ -439,7 +451,7 @@
           }
         }
       } catch (err) {
-        // Silently recover from network errors without infinite loading
+        nextDelay = Math.min(nextDelay * 2, MAX_DELAY);
       } finally {
         if (timeoutId) {
           clearTimeout(timeoutId);
@@ -449,8 +461,11 @@
     }
 
     function startInterval() {
-      if (pollInterval) clearInterval(pollInterval);
-      pollInterval = setInterval(poll, 60000);
+      if (pollInterval) clearTimeout(pollInterval);
+      pollInterval = setTimeout(async () => {
+        await poll();
+        startInterval();
+      }, nextDelay);
     }
 
     function resumeImmediately() {

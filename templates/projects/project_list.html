@@ -98,9 +98,9 @@
                         {% endfor %}
                     </td>
                     <td>
-                        <div class="text-xs" style="color:var(--text)">Start: {{ project.start_date|date:"d/m/Y" }}</div>
+                        <div class="text-xs" style="color:var(--text)">Start: {{ project.start_date|ft_date }}</div>
                         <div class="text-[11px]" style="color:var(--text-muted)">
-                            {% if project.completion_date %}End: {{ project.completion_date|date:"d/m/Y" }}{% else %}End: Ongoing{% endif %}
+                            {% if project.completion_date %}End: {{ project.completion_date|ft_date }}{% else %}End: Ongoing{% endif %}
                         </div>
                     </td>
                     <td class="text-right">
@@ -108,7 +108,7 @@
                             <c-button href="{% url 'projects:project_detail' project.pk %}" variant="ghost" size="sm" icon="eye" title="View Details" ></c-button>
                             <c-button href="{% url 'projects:project_gantt' project.pk %}" variant="ghost" size="sm" icon="bar-chart-2" title="Gantt Schedule" ></c-button>
                             <c-button href="{% url 'projects:project_edit' project.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit" ></c-button>
-                            <form action="{% url 'projects:project_delete' project.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this project?', () => $el.submit())">
+                            <form action="{% url 'projects:project_delete' project.pk %}" method="POST" class="inline" data-confirm="Move the project “{{ project.name }}” to the trash?">
                                 {% csrf_token %}
                                 <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete" ></c-button>
                             </form>
@@ -127,7 +127,7 @@
 
             {% if is_paginated %}
             <c-slot name="pagination">
-                <c-pagination page_obj="{{ page_obj }}" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}{% if status_val %}status={{ status_val|urlencode }}&{% endif %}{% if branch_id %}branch={{ branch_id|urlencode }}&{% endif %}page="></c-pagination>
+                <c-pagination :page_obj="page_obj" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}{% if status_val %}status={{ status_val|urlencode }}&{% endif %}{% if branch_id %}branch={{ branch_id|urlencode }}&{% endif %}page="></c-pagination>
             </c-slot>
             {% endif %}
         </c-table>

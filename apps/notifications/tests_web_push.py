@@ -65,6 +65,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
             notif_type='task_assigned',
             title='New Task',
             message='Complete site inspection',
+            target_url='/staff/tasks/',
         )
         fake_sub = object()
         fake_qs = MagicMock()
@@ -81,7 +82,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
         self.assertEqual(payload['title'], 'New Task')
         self.assertEqual(payload['body'], 'Complete site inspection')
         self.assertEqual(payload['tag'], 'ft-notif-42')
-        self.assertTrue(payload['url'].startswith('/'))
+        self.assertEqual(payload['url'], '/staff/tasks/')
         self.assertEqual(payload['icon'], '/static/icons/icon-192.png')
         self.assertEqual(payload['badge'], '/static/icons/icon-monochrome.png')
 
@@ -90,7 +91,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
         with open(sw_path, 'r', encoding='utf-8') as f:
             sw_content = f.read()
 
-        self.assertIn("const CACHE_NAME = 'fieldtrack-static-v10';", sw_content)
+        self.assertRegex(sw_content, r"const CACHE_NAME = 'fieldtrack-static-v\d+';")
         self.assertIn("icon: '/static/icons/icon-192.png'", sw_content)
         self.assertIn("badge: '/static/icons/icon-monochrome.png'", sw_content)
         self.assertIn("'/staff/home/'", sw_content)

@@ -31,7 +31,6 @@ def invalidate_pending_leave_cache():
 def notifications(request):
     expired_count = 0
     unread_count = 0
-    pending_leave_count = 0
     can_access_my_projects = False
 
     if request.user.is_authenticated:
@@ -70,23 +69,8 @@ def notifications(request):
             except Exception:
                 unread_count = 0
 
-            try:
-                if hasattr(request, '_pending_leave_count'):
-                    pending_leave_count = request._pending_leave_count
-                else:
-                    from apps.leave.models import LeaveRequest
-                    pending_leave_count = cache.get_or_set(
-                        pending_leave_cache_key(),
-                        lambda: LeaveRequest.objects.filter(status='pending').count(),
-                        timeout=BADGE_CACHE_TIMEOUT,
-                    )
-                    request._pending_leave_count = pending_leave_count
-            except Exception:
-                pending_leave_count = 0
-
     return {
         'unread_notifications': unread_count,
         'expired_data_count': expired_count,
-        'pending_leave_count': pending_leave_count,
         'can_access_my_projects': can_access_my_projects,
     }

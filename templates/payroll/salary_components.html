@@ -61,7 +61,7 @@
                             {% if comp.value_type == 'percentage' %}
                             {{ comp.value|floatformat:2 }}%
                             {% else %}
-                            {{ comp.value|floatformat:2 }} BDT
+                            {{ comp.value|money }}
                             {% endif %}
                         </td>
                         <td>
@@ -96,7 +96,7 @@
                                     <c-button type="submit" variant="ghost" size="sm" extra_class="text-amber-600 hover:text-amber-800" label="Deactivate"></c-button>
                                 </form>
                                 {% endif %}
-                                <form method="post" action="{% url 'payroll:salary_component_delete' comp.pk %}" onsubmit="return confirm('Are you sure you want to delete this component?');" class="inline">
+                                <form method="post" action="{% url 'payroll:salary_component_delete' comp.pk %}" data-confirm="Delete the salary component “{{ comp.name }}”?" class="inline">
                                     {% csrf_token %}
                                     <c-button type="submit" variant="ghost" size="sm" extra_class="text-red-600 hover:text-red-800" label="Delete"></c-button>
                                 </form>

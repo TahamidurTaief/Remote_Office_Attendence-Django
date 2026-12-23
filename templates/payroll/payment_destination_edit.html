@@ -19,7 +19,7 @@
         {% endif %}
 
         <c-card>
-            <form method="post" action="{% url 'payroll:payment_destination_edit' employee.id %}" x-data="{ paymentType: '{{ form.payment_type.value|default:'bank' }}' }" class="space-y-6">
+            <form method="post" action="{% url 'payroll:payment_destination_edit' employee.id %}" x-data="{ paymentType: '{{ form.payment_type.value|default:'bank'|escapejs }}' }" class="space-y-6">
                 {% csrf_token %}
 
                 <div class="pb-4 border-b border-gray-100 dark:border-gray-800">

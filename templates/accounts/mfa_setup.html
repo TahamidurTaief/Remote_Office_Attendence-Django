@@ -9,7 +9,7 @@
       {% if user.security_profile.mfa_enabled %}
         {# ── MFA Already Enabled ─────────────────────────────────────────── #}
         <div class="space-y-4">
-          <c-alert variant="success" icon="shield-check" title="Two-Factor Authentication is ENABLED" message="Enabled on {{ user.security_profile.mfa_enabled_at|date:'d/m/Y g:i A'|default:'recently' }}. Your account is protected with Google Authenticator TOTP."></c-alert>
+          <c-alert variant="success" icon="shield-check" title="Two-Factor Authentication is ENABLED" message="Enabled on {{ user.security_profile.mfa_enabled_at|ft_datetime|default:'recently' }}. Your account is protected with Google Authenticator TOTP."></c-alert>
 
           <form action="{% url 'accounts:mfa_disable' %}" method="POST" class="pt-2">
             {% csrf_token %}

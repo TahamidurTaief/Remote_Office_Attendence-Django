@@ -36,7 +36,7 @@
             
             {# Top Row: Date & Status Badges #}
             <div class="flex flex-wrap justify-between items-center gap-1.5 border-b border-slate-100 dark:border-slate-800/70 pb-2.5">
-                <span class="text-sm font-bold text-slate-900 dark:text-white">{{ record.date|date:"d/m/Y" }}</span>
+                <span class="text-sm font-bold text-slate-900 dark:text-white">{{ record.date|ft_date }}</span>
                 <div class="flex items-center gap-1.5 flex-wrap">
                     {% if record.leave_info %}
                         {% if record.leave_info.status == 'approved' %}
@@ -86,11 +86,11 @@
                 <div class="flex items-center gap-8">
                     <div>
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CHECK IN</p>
-                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_in_time|time:"h:i A"|default:"--" }}</p>
+                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_in_time|ft_time|default:"--" }}</p>
                     </div>
                     <div>
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider">CHECK OUT</p>
-                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_out_time|time:"h:i A"|default:"--" }}</p>
+                        <p class="text-sm font-bold text-slate-900 dark:text-white mt-0.5">{{ record.check_out_time|ft_time|default:"--" }}</p>
                     </div>
                 </div>
                 
@@ -166,9 +166,9 @@
                 <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
                     {% for record in attendances %}
                     <tr class="hover:bg-slate-50/50 dark:hover:bg-slate-800/50">
-                        <td class="px-6 py-2.5 whitespace-nowrap text-sm font-bold text-slate-800 dark:text-slate-100">{{ record.date|date:"d/m/Y" }}</td>
-                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-slate-600 dark:text-slate-300">{{ record.check_in_time|time:"h:i A"|default:"--" }}</td>
-                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-slate-600 dark:text-slate-300">{{ record.check_out_time|time:"h:i A"|default:"--" }}</td>
+                        <td class="px-6 py-2.5 whitespace-nowrap text-sm font-bold text-slate-800 dark:text-slate-100">{{ record.date|ft_date }}</td>
+                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-slate-600 dark:text-slate-300">{{ record.check_in_time|ft_time|default:"--" }}</td>
+                        <td class="px-6 py-2.5 whitespace-nowrap text-sm text-slate-600 dark:text-slate-300">{{ record.check_out_time|ft_time|default:"--" }}</td>
                         <td class="px-6 py-2.5 whitespace-nowrap text-sm font-bold text-blue-600">{{ record.total_hours|default:"0.00" }}h</td>
                         <td class="px-6 py-2.5 whitespace-nowrap">
                             {% if not record.is_placeholder %}

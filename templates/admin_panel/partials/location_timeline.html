@@ -22,7 +22,7 @@
           {% else %}Auto Track{% endif %}
         </span>
         <span class="text-xs text-gray-400">
-          {{ loc.timestamp|time:"h:i A" }}
+          {{ loc.timestamp|ft_time }}
         </span>
       </div>
       <p class="text-xs text-gray-500 mt-0.5">

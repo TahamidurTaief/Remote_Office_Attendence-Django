@@ -1,0 +1,7 @@
+{% comment %} c-row-buttons: move up, move down and remove inside a crmRows list. Props: sort (empty hides the arrows). {% endcomment %}
+<c-vars sort="1" />
+<div class="flex items-center justify-end">
+  {% if sort %}<button type="button" class="w-11 h-11 sm:w-8 sm:h-8 rounded-btn hover:bg-[var(--surface-2)] disabled:opacity-30" :disabled="index === 0" aria-label="Move up" @click="shift(index, -1)">↑</button>
+  <button type="button" class="w-11 h-11 sm:w-8 sm:h-8 rounded-btn hover:bg-[var(--surface-2)] disabled:opacity-30" :disabled="index === rows.length - 1" aria-label="Move down" @click="shift(index, 1)">↓</button>{% endif %}
+  <button type="button" class="w-11 h-11 sm:w-8 sm:h-8 rounded-btn hover:bg-[var(--surface-2)]" aria-label="Remove" @click="remove(index)">✕</button>
+</div>

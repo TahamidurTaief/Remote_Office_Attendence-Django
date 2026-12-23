@@ -48,8 +48,7 @@
                         <form action="{% url 'schedule:delete' object.pk %}"
                               method="POST"
                               class="inline-block"
-                              x-data
-                              @submit.prevent="window.confirmAction('Are you sure you want to permanently delete this event?', () => $el.submit())">
+                              data-confirm="Delete the event “{{ object.title }}”?">
                             {% csrf_token %}
                             <input type="hidden" name="version" value="{{ object.version }}">
                             <c-button type="submit"

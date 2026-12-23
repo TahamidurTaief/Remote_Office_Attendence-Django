@@ -46,12 +46,12 @@
                         <c-badge variant="primary" label="{{ template.items_count }} steps" ></c-badge>
                     </td>
                     <td>
-                        <span class="text-xs" style="color:var(--text-muted)">{{ template.created_at|date:"d/m/Y" }}</span>
+                        <span class="text-xs" style="color:var(--text-muted)">{{ template.created_at|ft_date }}</span>
                     </td>
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-1">
                             <c-button href="{% url 'projects:template_edit' template.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Items" ></c-button>
-                            <form action="{% url 'projects:template_delete' template.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction('Delete this template?', () => $el.submit())">
+                            <form action="{% url 'projects:template_delete' template.pk %}" method="POST" class="inline" data-confirm="Delete the template “{{ template.name }}”?">
                                 {% csrf_token %}
                                 <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-600" title="Delete" ></c-button>
                             </form>
@@ -69,7 +69,7 @@
 
             {% if is_paginated %}
             <c-slot name="pagination">
-                <c-pagination page_obj="{{ page_obj }}" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}page="></c-pagination>
+                <c-pagination :page_obj="page_obj" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}page="></c-pagination>
             </c-slot>
             {% endif %}
         </c-table>

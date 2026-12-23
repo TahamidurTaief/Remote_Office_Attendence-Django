@@ -1,0 +1,13 @@
+{% load crm_tags %}{% crm_today as crm %}
+{% if crm %}
+<section class="mb-4" aria-label="Customers"><div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+  {% if 'late' in crm %}
+  <a href="{% url 'crm:lead_list' %}?tab=response"><c-kpi-widget label="{% if crm.late %}Late first calls{% else %}Leads to call{% endif %}" value="{% if crm.late %}{{ crm.late }}{% else %}{{ crm.waiting }}{% endif %}" icon="user-plus" color="{% if crm.late %}danger{% else %}primary{% endif %}"></c-kpi-widget></a>
+  <a href="{% url 'crm:followups' %}"><c-kpi-widget label="Follow-ups due today" value="{{ crm.followups }}" icon="phone-call" color="warning"></c-kpi-widget></a>
+  <a href="{% url 'crm:pipeline' %}"><c-kpi-widget label="{{ crm.deals }} open deals" value="{{ crm.amount|money }}" icon="kanban"></c-kpi-widget></a>
+  {% endif %}
+  {% if crm.approvals %}<a href="{% url 'crm:quotation_list' %}"><c-kpi-widget label="Discounts to approve" value="{{ crm.approvals }}" icon="badge-check" color="warning"></c-kpi-widget></a>
+  {% elif 'tickets' in crm %}<a href="{% url 'crm:service' %}"><c-kpi-widget label="Open service tickets" value="{{ crm.tickets }}" icon="wrench"></c-kpi-widget></a>{% endif %}
+  {% if 'visits' in crm and 'late' not in crm %}<a href="{% url 'crm:service' %}"><c-kpi-widget label="AMC visits this week" value="{{ crm.visits }}" icon="calendar-check"></c-kpi-widget></a>{% endif %}
+</div></section>
+{% endif %}

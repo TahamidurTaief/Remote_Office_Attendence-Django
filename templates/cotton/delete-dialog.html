@@ -1,0 +1,13 @@
+{% comment %} c-delete-dialog: asks before moving a named record to the trash. Open with $dispatch('open-modal', {id: 'delete'}).
+   Props: name, action, note. {% endcomment %}
+<c-vars name="" action="" note="An administrator can restore it from the trash." />
+<c-modal id="delete" title="Move to trash" size="sm">
+  <form method="post" action="{{ action }}" class="space-y-4">
+    {% csrf_token %}
+    <p class="text-[13px]" style="color:var(--text)">Move <strong>{{ name }}</strong> to the trash? {{ note }}</p>
+    <div class="flex justify-end gap-2">
+      <c-button variant="secondary" @click="$dispatch('close-modal', {id: 'delete'})">Keep it</c-button>
+      <c-button type="submit" variant="danger" icon="trash-2">Move to trash</c-button>
+    </div>
+  </form>
+</c-modal>

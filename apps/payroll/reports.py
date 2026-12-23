@@ -1,6 +1,7 @@
 import io
 import csv
 from decimal import Decimal
+from fieldtrack.spreadsheets import csv_writer, save_workbook
 from django.http import HttpResponse
 from django.utils import timezone
 import openpyxl
@@ -492,14 +493,14 @@ def export_payroll_register_excel(payroll_run, calculations):
         ws.column_dimensions[col_letter].width = max(max_len + 3, 10)
 
     buffer = io.BytesIO()
-    wb.save(buffer)
+    save_workbook(wb, buffer)
     buffer.seek(0)
     return buffer.getvalue()
 
 
 def export_payroll_register_csv(payroll_run, calculations):
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv_writer(buffer)
 
     writer.writerow([f"SIGNTECH COMMUNICATIONS - PAYROLL REGISTER ({payroll_run.period_start.strftime('%B %Y')})"])
     writer.writerow([f"Status: {payroll_run.get_status_display()}"])
@@ -1001,14 +1002,14 @@ def export_bank_report_excel(payroll_run, calculations, user=None):
         ws_mfs.column_dimensions[col_letter].width = max(max_len + 3, 12)
 
     buffer = io.BytesIO()
-    wb.save(buffer)
+    save_workbook(wb, buffer)
     buffer.seek(0)
     return buffer.getvalue()
 
 
 def export_bank_report_csv(payroll_run, calculations, user=None):
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv_writer(buffer)
 
     bank_rows, mfs_rows = _resolve_bank_and_mfs_rows(calculations, include_full_numbers=True, user=user)
 
@@ -1279,14 +1280,14 @@ def export_cash_report_excel(payroll_run, calculations):
         ws.column_dimensions[col_letter].width = max(max_len + 3, 14)
 
     buffer = io.BytesIO()
-    wb.save(buffer)
+    save_workbook(wb, buffer)
     buffer.seek(0)
     return buffer.getvalue()
 
 
 def export_cash_report_csv(payroll_run, calculations):
     buffer = io.StringIO()
-    writer = csv.writer(buffer)
+    writer = csv_writer(buffer)
 
     writer.writerow([f"CASH / CHEQUE SALARY DISBURSEMENT SHEET - {payroll_run.period_start.strftime('%B %Y')}"])
     writer.writerow([])

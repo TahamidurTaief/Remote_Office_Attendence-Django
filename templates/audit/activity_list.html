@@ -11,7 +11,7 @@
                     {% elif object_id and module_filter == 'projects' %}
                         <c-button href="{% url 'projects:project_detail' object_id %}" variant="secondary" size="sm" icon="arrow-left" label="Back to Project"></c-button>
                     {% endif %}
-                    <c-button href="{% url 'audit:trash_list' %}" variant="secondary" size="sm" icon="trash-2" label="Trash &amp; Recovery"></c-button>
+                    <c-button href="{% url 'audit:trash_list' %}" variant="secondary" size="sm" icon="trash-2" label="Trash & Recovery"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>

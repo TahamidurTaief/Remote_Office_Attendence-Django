@@ -4,7 +4,7 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v10';
+const CACHE_NAME = 'fieldtrack-static-v12';
 const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
 const OFFLINE_URL = '/offline.html';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
@@ -13,13 +13,19 @@ const STATIC_ASSETS = [
   OFFLINE_URL,
   '/static/css/dist/styles.css',
   '/static/js/csrf_provider.js',
+  '/static/js/sidebar.js',
+  '/static/js/app_shell.js',
+  '/static/js/components.js',
+  '/static/js/password.js',
+  '/static/js/ai_chatbot.js',
   '/static/vendor/htmx.min.js',
   '/static/vendor/alpine-collapse.min.js',
   '/static/vendor/alpine.min.js',
-  '/static/vendor/lucide.min.js',
+  '/static/vendor/lucide.subset.js',
   '/static/vendor/chart.min.js',
   '/static/js/location_tracker.js',
   '/static/js/location_guard.js',
+  '/static/js/offline/banner.js',
   '/static/js/offline/db.js',
   '/static/js/offline/sync_engine.js',
   '/static/js/photo_prep.js',
@@ -215,10 +221,8 @@ self.addEventListener('fetch', (event) => {
   // 2. Cache-first strategy ONLY for static assets (.js, .css, images, fonts, icons, static files)
   if (
     url.pathname.startsWith('/static/') ||
-    url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.jpg') ||
-    url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.ico') ||
+    // Root-level icons only: an attachment such as /crm/files/1.png is business data.
+    /^\/[^/]+\.(png|jpg|svg|ico)$/.test(url.pathname) ||
     url.pathname === '/manifest.json'
   ) {
     event.respondWith(

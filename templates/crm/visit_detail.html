@@ -1,0 +1,22 @@
+<c-crm-page title="{{ contract.account.name }}" subtitle="{{ visit }}, due {{ visit.due_date|ft_date }}" icon="calendar-check" back_href="{{ contract.get_absolute_url }}" back_label="{{ contract.number }}">
+  <c-slot name="actions"><c-badge variant="{{ tone }}" label="{{ visit.get_status_display }}" size="md"></c-badge>{% if may.edit and visit.status == 'planned' %}<c-button variant="secondary" href="{% url 'crm:visit_edit' visit.pk %}" icon="calendar">Change date or engineer</c-button>{% endif %}</c-slot>
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      {% if visit.status == 'planned' and may.edit %}
+      <form method="post" action="{% url 'crm:visit_complete' visit.pk %}" class="ft-card p-4 space-y-4" x-data="crmFieldForm('visit-{{ visit.pk }}')">{% csrf_token %}
+        <h2 class="text-[14px] font-semibold">Visit report</h2><c-field-state></c-field-state>
+        <div><label class="ft-label" for="report">What was done?</label><textarea class="ft-input" id="report" name="report" rows="6" required maxlength="10000"></textarea></div>
+        <div><label class="ft-label" for="signed-by">Name of the customer who signs</label><input class="ft-input !h-11 sm:!h-[34px]" id="signed-by" name="signed_by" maxlength="120"></div>
+        <div x-data="crmSignature"><p class="ft-label" id="pad-label">Signature</p><input type="hidden" name="signature" x-ref="value">
+          <canvas x-ref="pad" width="600" height="200" class="w-full rounded-btn border touch-none bg-white" style="border-color:var(--border);aspect-ratio:3" role="img" aria-labelledby="pad-label" @pointerdown.prevent="start($event)" @pointermove="draw($event)" @pointerup="stop()" @pointercancel="stop()"></canvas>
+          <button type="button" class="ft-link text-[12px] min-h-[44px] sm:min-h-0" @click="wipe()">Clear signature</button></div>
+        <button class="ft-btn ft-btn-primary ft-btn-md w-full sm:w-auto min-h-[44px]" :disabled="state === 'sending'">Finish visit</button></form>
+      {% elif visit.status == 'done' %}
+      <c-card title="Visit report"><p class="text-[13px] whitespace-pre-line break-words py-1">{{ visit.report }}</p><p class="text-[12px]" style="color:var(--text-muted)">Finished {{ visit.completed_at|ft_datetime }}</p>
+        {% if visit.signature %}<img src="{{ visit.signature.url }}" alt="Signature of {{ visit.signed_by }}" class="mt-3 max-w-xs bg-white border rounded-btn" style="border-color:var(--border)">{% endif %}{% if visit.signed_by %}<p class="text-[12px] mt-1">Signed by {{ visit.signed_by }}</p>{% endif %}</c-card>
+      {% else %}<c-card><p class="text-[13px] py-2">No report yet.</p></c-card>{% endif %}
+      {% include 'crm/_files.html' with may_upload=may.edit %}
+    </div>
+    <c-card title="Where"><div class="py-1 space-y-2">{% include 'crm/_contact_buttons.html' with phone_number=contract.account.phone email_address='' %}<dl>{% include 'crm/_facts.html' with label='Address' value=contract.account.address %}{% include 'crm/_facts.html' with label='City' value=contract.account.city %}{% include 'crm/_facts.html' with label='Contact' value=contract.contact.name %}{% include 'crm/_facts.html' with label='Engineer' value=visit.engineer.get_full_name|default:'Nobody yet' %}{% include 'crm/_facts.html' with label='Equipment' value=contract.equipment %}</dl></div></c-card>
+  </div>
+</c-crm-page>

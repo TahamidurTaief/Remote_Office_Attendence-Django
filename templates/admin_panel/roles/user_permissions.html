@@ -148,5 +148,18 @@
 
     </c-card>
   </div>
+
+  <c-card padding="md">
+    <h2 class="font-semibold text-[14px]">What this person can do now</h2>
+    <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">The result of all roles and overrides together.</p>
+    {% if not effective.is_active %}<p class="text-[13px] mt-3 text-red-600 dark:text-red-400">This account is switched off, so the person cannot sign in.</p>{% endif %}
+    {% if effective.is_superuser %}<p class="text-[13px] mt-3">System Owner: may do everything, whatever the roles say.</p>
+    {% elif effective.modules %}
+    <div class="overflow-x-auto mt-3"><table class="ft-records"><thead><tr><th>Area</th><th>Allowed</th></tr></thead><tbody>
+      {% for module, scopes in effective.modules %}<tr><td>{{ module }}</td><td>{% for scope, actions in scopes %}<div><strong>{{ scope }}:</strong> {{ actions|join:', ' }}</div>{% endfor %}</td></tr>{% endfor %}
+    </tbody></table></div>
+    {% else %}<p class="text-[13px] mt-3">Nothing. Give this person a role first.</p>{% endif %}
+    {% if effective.refused %}<details class="mt-3 text-[12px]"><summary class="cursor-pointer py-2">Why some permissions do not work</summary><ul class="space-y-1 pl-4 list-disc">{% for reason, count in effective.refused %}<li>{{ reason }}{% if count > 1 %} ({{ count }} permissions){% endif %}</li>{% endfor %}</ul></details>{% endif %}
+  </c-card>
 </div>
 </c-app-shell>

@@ -1,7 +1,9 @@
 import csv
+import json
 import calendar as cal_mod
 from datetime import datetime, date as _date, timedelta
 from collections import defaultdict
+from fieldtrack.spreadsheets import csv_writer, save_workbook
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.views.decorators.http import require_POST
@@ -11,6 +13,7 @@ from django.db.models import Count, Q, Prefetch
 from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from dateutil.relativedelta import relativedelta
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -18,6 +21,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
+from apps.accounts.permissions import has_perm_cached
 from apps.accounts.rbac_models import DataScope
 from django.views.generic import TemplateView, ListView, View, FormView, DetailView, CreateView
 from apps.attendance.models import Attendance
@@ -657,14 +661,14 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
                 content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
             )
             response['Content-Disposition'] = f'attachment; filename="attendance_report_{timezone.localdate()}.xlsx"'
-            wb.save(response)
+            save_workbook(wb, response)
             return response
 
         # Fallback to CSV format
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="attendance_export_{timezone.localdate()}.csv"'
 
-        writer = csv.writer(response)
+        writer = csv_writer(response)
         writer.writerow(['SN', 'Date', 'Employee ID', 'Employee Name', 'Branch', 'Check In', 'Check Out', 'Hours', 'Type', 'Status', 'Note'])
 
         for idx, r in enumerate(records, 1):
@@ -921,7 +925,7 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
         employees = employees.filter(id=employee_id)
     if branch_id:
         employees = filter_employees_by_canonical_branch(employees, branch_id)
-    employees = {emp.id: emp for emp in employees.select_related('branch', 'branch__schedule', 'master_employee', 'user')}
+    employees = {emp.id: emp for emp in employees.select_related('branch__schedule', 'master_employee__branch__schedule', 'user')}
 
     valid_employee_ids = list(employees.keys())
     if not valid_employee_ids:
@@ -1986,7 +1990,7 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
         qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
-            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type', 'reviewed_by'
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type', 'reviewed_by'
         ).order_by('-start_date')
 
         if date_from:
@@ -2005,7 +2009,7 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
         response = HttpResponse(content_type='text/csv')
         response['Content-Disposition'] = f'attachment; filename="leave_report_{timezone.localdate()}.csv"'
 
-        writer = csv.writer(response)
+        writer = csv_writer(response)
         writer.writerow([
             'SN', 'Employee', 'Employee ID', 'Branch', 'Leave Type',
             'Start Date', 'End Date', 'Days', 'Status', 'Reason', 'Reviewed By'
@@ -2086,7 +2090,7 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
         qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
-            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type'
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type'
         ).order_by('-start_date')
 
         if date_from:
@@ -2222,7 +2226,7 @@ def export_leave_monthly_xlsx(request):
 
     base_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export').filter(
         is_active=True
-    ).select_related('branch', 'branch__schedule', 'master_employee').order_by('full_name')
+    ).select_related('branch__schedule', 'master_employee__branch__schedule').order_by('full_name')
     employees = base_employees
     if emp_id:
         employees = employees.filter(id=emp_id)
@@ -2233,7 +2237,7 @@ def export_leave_monthly_xlsx(request):
     leave_types = list(LeaveType.objects.all().order_by('name'))
     base_leave_requests = get_scoped_leave_requests(request.user, permission_code='reports.export').filter(
         start_date__lte=month_end, end_date__gte=month_start
-    ).select_related('employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type')
+    ).select_related('employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type')
     leave_requests = list(base_leave_requests)
 
     branch_holidays, global_holidays, schedule_map = _build_leave_holiday_context(
@@ -2292,7 +2296,7 @@ def export_leave_monthly_xlsx(request):
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
     response['Content-Disposition'] = f'attachment; filename="monthly_leave_report_{year}_{month:02d}.xlsx"'
-    wb.save(response)
+    save_workbook(wb, response)
     return response
 
 
@@ -2342,7 +2346,7 @@ class ExportReportCSVView(AdminRequiredMixin, View):
         response['Content-Disposition'] = (
             f'attachment; filename="attendance_report_{date_from_obj}.csv"'
         )
-        writer = csv.writer(response)
+        writer = csv_writer(response)
         writer.writerow([
             'SN', 'Employee', 'Employee ID', 'Date',
             'Check-in', 'Check-out', 'Hours',
@@ -2656,7 +2660,7 @@ class ExportReportExcelView(AdminRequiredMixin, View):
         response['Content-Disposition'] = (
             f'attachment; filename="attendance_report_{date_from_obj}.xlsx"'
         )
-        wb.save(response)
+        save_workbook(wb, response)
         return response
 
 
@@ -3092,7 +3096,7 @@ def export_individual_xlsx(request, emp_id, year, month):
     month_slug = date(year, month, 1).strftime('%b_%Y')
     emp_slug = (employee.employee_id or str(employee.id)).replace(' ', '_')
     response['Content-Disposition'] = f'attachment; filename="attendance_{emp_slug}_{month_slug}.xlsx"'
-    wb.save(response)
+    save_workbook(wb, response)
     return response
 
 def get_monthly_grid_data(request):
@@ -3568,7 +3572,7 @@ def _export_monthly_xlsx_impl(request):
         content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     )
     response['Content-Disposition'] = f'attachment; filename="{filename}"'
-    wb.save(response)
+    save_workbook(wb, response)
     return response
 
 @admin_required
@@ -3597,7 +3601,7 @@ def _export_monthly_csv_impl(request):
         f'attachment; filename="attendance_{month_name}.csv"'
     )
 
-    writer = csv.writer(response)
+    writer = csv_writer(response)
 
     headers = ['SN', 'Employee Name + Department']
     for d in all_days:
@@ -4019,7 +4023,7 @@ class ExportAbsentReportExcelView(AdminRequiredMixin, View):
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         )
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
-        wb.save(response)
+        save_workbook(wb, response)
         return response
 
 
@@ -4518,18 +4522,25 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
         context['role_variant'] = variant
         context['user_employee'] = getattr(self.request.user, 'employee_master', None)
 
-        if variant == 'admin':
-            context.update(get_admin_dashboard_data(self.request.user, request=self.request))
-        elif variant == 'hr':
-            context.update(get_hr_dashboard_data(self.request.user))
-        elif variant == 'manager':
-            context.update(get_manager_dashboard_data(self.request.user))
+        from .dashboard_cache import cached_dashboard_data
+        user = self.request.user
+        if variant == 'employee':
+            context.update(get_employee_dashboard_data(user))  # check-in state must be live
         else:
-            context.update(get_employee_dashboard_data(self.request.user))
+            build = {
+                'admin': lambda: get_admin_dashboard_data(user, request=self.request),
+                'hr': lambda: get_hr_dashboard_data(user),
+                'manager': lambda: get_manager_dashboard_data(user),
+            }[variant]
+            context.update(cached_dashboard_data(user, variant, build))
 
         if not skip_analytics and variant in ('admin', 'hr', 'manager'):
+            from hashlib import sha1
             from .analytics_service import get_attendance_analytics
-            context.update(get_attendance_analytics(self.request.user, self.request.GET, role_variant=variant))
+            filters = sha1(self.request.GET.urlencode().encode()).hexdigest()[:16]
+            context.update(cached_dashboard_data(
+                user, f'{variant}-attendance',
+                lambda: get_attendance_analytics(user, self.request.GET, role_variant=variant), extra=filters))
 
         return context
 
@@ -4833,6 +4844,16 @@ class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, Vi
         return redirect('admin_panel:attendance_list')
 
 
+class AIPanelView(LoginRequiredMixin, TemplateView):
+    """Chat window of the assistant, fetched when somebody opens it."""
+    template_name = 'partials/ai_panel.html'
+
+    def get_context_data(self, **kwargs):
+        from apps.crm.scoping import can
+        from .ai_service import GeminiClientService
+        return super().get_context_data(provider=GeminiClientService.active_provider(), sees_crm=can(self.request.user, 'crm.view'), **kwargs)
+
+
 class AIWorkspaceView(RoleRequiredMixin, TemplateView):
     required_permission = 'dashboard.view'
     action_type = 'view'
@@ -4841,6 +4862,45 @@ class AIWorkspaceView(RoleRequiredMixin, TemplateView):
     Fully responsive Cotton template with zero raw controls and zero inline styles.
     """
     template_name = 'admin_panel/ai_workspace.html'
+    SECTIONS = {
+        'attendance-insights': ('attendance', 'leave'), 'project-insights': ('projects_and_tasks',), 'payroll-insights': ('payroll', 'expenses'),
+        'smart-reports': None, 'assistant': ()}
+    QUESTIONS = {
+        'assistant': ('Who is on leave today?', 'Today attendance summary', 'Which tasks are open?'),
+        'attendance-insights': ('How many people were late today?', 'Who is on leave today?'),
+        'project-insights': ('How many tasks are open?', 'Which projects are active?'),
+        'payroll-insights': ('How much are pending expenses?', 'What is the status of payroll?')}
+
+    def figures(self, submodule):
+        """The real data behind the assistant, as label and value."""
+        from apps.tenants.app_settings import get_setting
+        from .ai_service import GeminiClientService, OperationalContextService, resolve_user_role
+        wanted = self.SECTIONS.get(submodule, ())
+        groups = []
+        if wanted != ():
+            data = OperationalContextService.get_scoped_context(self.request.user, resolve_user_role(self.request.user))
+            for name, section in data.items():
+                if isinstance(section, dict) and (wanted is None or name in wanted):
+                    facts = [(key.replace('_', ' ').capitalize(), self.readable(value)) for key, value in section.items() if value not in (None, '', [], {})]
+                    if facts:
+                        groups.append((name.replace('_', ' ').capitalize(), facts))
+        else:
+            groups.append(('What you can ask about', [
+                ('Attendance', 'who came, who was late'), ('Leave', 'balances and who is away'), ('Projects', 'open and late tasks'),
+                ('Customers', 'leads, follow-ups and deals'), ('Expenses', 'pending claims'), ('Schedule', 'events and holidays')]))
+        return {'fact_groups': groups, 'questions': self.QUESTIONS.get(submodule, ()), 'provider': GeminiClientService.active_provider(),
+                'masks_contacts': get_setting('crm.ai_mask_contacts')}
+
+    @classmethod
+    def readable(cls, value):
+        if isinstance(value, bool):
+            return 'Yes' if value else 'No'
+        if isinstance(value, dict):
+            return ', '.join(f"{str(key).replace('_', ' ')} {cls.readable(item)}" for key, item in value.items() if item not in (None, '', [], {}))
+        if isinstance(value, (list, tuple)):
+            return '; '.join(cls.readable(item) for item in value[:8])
+        return value
+
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -4854,25 +4914,37 @@ class AIWorkspaceView(RoleRequiredMixin, TemplateView):
             'settings': 'AI Settings',
         }
         descriptions = {
-            'assistant': 'Interact with the local intelligent workforce assistant for quick queries and insights.',
-            'attendance-insights': 'Automated anomaly detection, absenteeism trend projections, and late arrival patterns.',
-            'project-insights': 'Predictive task completion dates, critical path analysis, and material bottleneck alerts.',
-            'payroll-insights': 'Overtime anomaly audits, payroll variance detection, and compensation ratio metrics.',
-            'smart-reports': 'AI-assisted executive summaries and deterministic natural language report synthesis.',
+            'assistant': 'Ask about your company in English, Bangla or Hindi.',
+            'attendance-insights': 'Attendance and leave of the last 30 days.',
+            'project-insights': 'Projects and tasks as they stand now.',
+            'payroll-insights': 'Payroll and expenses you may see.',
+            'smart-reports': 'All figures the assistant works with.',
             'settings': 'Configure AI behavior, custom instructions, primary model, and fallback API keys.',
         }
         context['submodule_key'] = submodule
         context['page_title'] = titles.get(submodule, 'AI Intelligence Workspace')
         context['submodule_title'] = titles.get(submodule, 'AI Workspace')
-        context['submodule_description'] = descriptions.get(submodule, 'Local intelligence analytics and deterministic workspace tools.')
+        context['submodule_description'] = descriptions.get(submodule, '')
+
+        if submodule != 'settings':
+            context.update(self.figures(submodule))
 
         # If on settings submodule, provide active AISetting data
         if submodule == 'settings':
+            if not has_perm_cached(self.request.user, 'settings.view') and not has_perm_cached(self.request.user, 'settings.edit'):
+                raise PermissionDenied
             from .models import AISetting
             ai_setting = AISetting.get_settings()
             context['ai_setting'] = ai_setting
             context['provider_choices'] = AISetting.PROVIDER_CHOICES
-            context['fallback_configs'] = ai_setting.fallback_configs or []
+            # Keys stay on the server; key_ref tells the save view which stored key to keep.
+            context['fallback_configs_json'] = json.dumps([
+                {
+                    'provider': fb.get('provider', ''), 'model': fb.get('model', ''), 'label': fb.get('label', ''),
+                    'is_active': bool(fb.get('is_active', True)), 'api_key': '', 'key_ref': index,
+                }
+                for index, fb in enumerate(ai_setting.fallback_configs or [])
+            ])
 
         return context
 
@@ -4934,11 +5006,14 @@ class AISettingsSaveView(RoleRequiredMixin, View):
                 parsed_fallbacks = json.loads(fallback_json)
                 if isinstance(parsed_fallbacks, list):
                     clean_fallbacks = []
+                    stored = ai_setting.fallback_configs or []
                     for idx, fb in enumerate(parsed_fallbacks):
-                        fb_key = fb.get('api_key', '').strip()
-                        # If masked, preserve existing key if available
-                        if fb_key.startswith('••••') and idx < len(ai_setting.fallback_configs):
-                            fb_key = ai_setting.fallback_configs[idx].get('api_key', '')
+                        fb_key = str(fb.get('api_key') or '').strip()
+                        key_ref = fb.get('key_ref')
+                        if not fb_key and isinstance(key_ref, int) and 0 <= key_ref < len(stored):
+                            # Keep the stored key only for the provider it was issued for.
+                            if stored[key_ref].get('provider') == fb.get('provider'):
+                                fb_key = stored[key_ref].get('api_key', '')
 
                         clean_fallbacks.append({
                             'provider': fb.get('provider', 'groq'),
@@ -5017,6 +5092,5 @@ class AIChatbotResponseView(RoleRequiredMixin, View):
 
 
 # Backward-compatibility alias for URL patterns
-AIChatbotDummyResponseView = AIChatbotResponseView
 
 from apps.tenants.views import CompanyConfigurationView

@@ -19,8 +19,8 @@
 <div x-data="{
        show: false,
        variant: '{{ variant|default:'info' }}',
-       title: '{{ title }}',
-       message: '{{ message }}',
+       title: '{{ title|escapejs }}',
+       message: '{{ message|escapejs }}',
        timer: null,
        icons: { success: 'check-circle', warning: 'alert-triangle', danger: 'x-circle', info: 'info' },
        init() {

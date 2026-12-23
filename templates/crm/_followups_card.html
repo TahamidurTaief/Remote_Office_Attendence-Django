@@ -1,0 +1,6 @@
+<div class="ft-card">
+  <div class="flex items-center justify-between px-3 pt-3"><h3 class="text-[13px] font-semibold">Follow-ups</h3>
+    {% if may.edit %}<c-button variant="ghost" size="sm" icon="plus" @click="$dispatch('open-modal', {id: 'plan'})">Plan</c-button>{% endif %}</div>
+  {% if followups %}<ul>{% for item in followups %}{% include 'crm/_followup.html' with show_parent=False %}{% endfor %}</ul>
+  {% else %}<p class="text-[13px] p-3" style="color:var(--text-muted)">Nothing planned.</p>{% endif %}
+</div>

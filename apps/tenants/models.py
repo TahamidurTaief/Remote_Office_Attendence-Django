@@ -2,6 +2,8 @@ import uuid
 from django.db import models
 from django.conf import settings
 
+from .secrets import EncryptedTextField
+
 
 class BaseTimestampModel(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
@@ -130,12 +132,24 @@ class CompanyConfiguration(TenantBaseModel):
         db_index=True
     )
     company_name = models.CharField(max_length=255, blank=True)
-    timezone = models.CharField(max_length=100, default='UTC')
-    date_format = models.CharField(max_length=50, default='YYYY-MM-DD')
-    time_format = models.CharField(max_length=20, default='24h')
+    timezone = models.CharField(max_length=100, default='Asia/Dhaka')
+    date_format = models.CharField(max_length=50, default='DD MMM YYYY')
+    time_format = models.CharField(max_length=20, default='12h')
     currency = models.CharField(max_length=20, default='BDT')
     contact_email = models.EmailField(blank=True)
-    api_secret = models.CharField(max_length=255, blank=True)
+    api_secret = EncryptedTextField(blank=True)
+
+    legal_name = models.CharField(max_length=255, blank=True)
+    phone = models.CharField(max_length=60, blank=True)
+    address = models.TextField(blank=True)
+    website = models.URLField(blank=True)
+    tin = models.CharField('TIN', max_length=40, blank=True)
+    bin = models.CharField('BIN', max_length=40, blank=True)
+    logo = models.ImageField(upload_to='company/', blank=True)
+    digit_grouping = models.CharField(
+        max_length=10, choices=(('indian', '12,45,000'), ('western', '1,245,000')), default='indian')
+    week_start = models.PositiveSmallIntegerField(
+        choices=((5, 'Saturday'), (6, 'Sunday'), (0, 'Monday')), default=5)
 
     class Meta:
         verbose_name = 'Company Configuration'
@@ -144,3 +158,32 @@ class CompanyConfiguration(TenantBaseModel):
     def __str__(self):
         return f"CompanyConfiguration({self.tenant.name} - {self.timezone})"
 
+
+
+class TenantSetting(TenantBaseModel):
+    """Values of one settings section. Fields, defaults and limits live in apps/tenants/app_settings.py."""
+    section = models.CharField(max_length=40)
+    values = models.JSONField(default=dict, blank=True)
+    secrets = EncryptedTextField(blank=True)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['tenant', 'section'], name='uniq_tenant_setting_section')]
+
+    def __str__(self):
+        return f'{self.tenant.slug}:{self.section}'
+
+
+class JobRun(TenantBaseModel):
+    """Last runs of the scheduled commands, shown in Settings and used to spot a dead scheduler."""
+    name = models.CharField(max_length=60, db_index=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    ok = models.BooleanField(default=False)
+    counts = models.JSONField(default=dict, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+
+    def __str__(self):
+        return f'{self.name} {self.created_at:%Y-%m-%d %H:%M}'

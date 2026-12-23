@@ -1,0 +1,36 @@
+{% if view.tabs %}
+<nav class="flex overflow-x-auto scrollbar-hide border-b" style="border-color:var(--border)" aria-label="{{ view.title }} views">
+  {% for tab in view.tabs %}<a class="ft-tab" href="{% query_with tab=tab.key %}" {% if tab.key == active_tab.key %}aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
+</nav>
+{% endif %}
+{% if rows %}
+<div class="overflow-x-auto">
+  <table class="ft-records">
+    <thead><tr>
+      {% if view.bulk and may.edit %}<th class="w-8"><input type="checkbox" class="ft-checkbox" aria-label="Tick all rows on this page" @change="tickAll($event.target.checked)"></th>{% endif %}
+      {% for column in shown %}
+      <th class="{% if column.kind == 'money' or column.kind == 'number' or column.kind == 'price' %}num{% endif %}" {% if column.sort %}aria-sort="{% if sort == column.sort %}ascending{% elif sort|slice:'1:' == column.sort %}descending{% else %}none{% endif %}"{% endif %}>
+        {% if column.sort %}<a href="{% if sort == column.sort %}{% query_with sort='-'|add:column.sort %}{% else %}{% query_with sort=column.sort %}{% endif %}" class="hover:underline">{{ column.label }}{% if sort == column.sort %} ↑{% elif sort|slice:'1:' == column.sort and sort|first == '-' %} ↓{% endif %}</a>{% else %}{{ column.label }}{% endif %}
+      </th>
+      {% endfor %}
+    </tr></thead>
+    <tbody>
+      {% for row in rows %}
+      <tr>
+        {% if view.bulk and may.edit %}<td class="pick"><input type="checkbox" class="ft-checkbox" name="ids" value="{{ row.record.pk }}" aria-label="Tick {{ row.record }}"></td>{% endif %}
+        {% for cell in row.cells %}{% include 'crm/_cell.html' %}{% endfor %}
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% if page_obj.paginator.num_pages > 1 %}<div class="px-3 border-t" style="border-color:var(--border)"><c-pagination :page_obj="page_obj" hx_target="#crm-list" hx_swap="innerHTML"></c-pagination></div>
+{% else %}<p class="px-3 py-2 text-[12px] border-t" style="color:var(--text-muted);border-color:var(--border)">{{ page_obj.paginator.count }} in total</p>{% endif %}
+{% elif used %}
+<c-empty-state icon="search-x" title="Nothing matches" description="Change the search or the filters." action_label="Clear filters" action_href="{{ request.path }}" action_variant="secondary"></c-empty-state>
+{% elif view.add_url and may.add %}
+{% url view.add_url as add_href %}
+<c-empty-state icon="{{ view.icon }}" title="Nothing here yet" description="{{ view.empty_text }}" action_label="{{ view.add_label }}" action_href="{{ add_href }}"></c-empty-state>
+{% else %}
+<c-empty-state icon="{{ view.icon }}" title="Nothing here" description="{{ view.empty_text }}"></c-empty-state>
+{% endif %}

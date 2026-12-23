@@ -168,12 +168,12 @@
             <tr>
                 <td><strong>{{ a.employee.full_name }}</strong></td>
                 <td>{{ a.employee.employee_id }}</td>
-                <td>{{ a.date|date:"N j, Y" }}</td>
+                <td>{{ a.date|ft_date }}</td>
                 <td>
-                    {% if a.check_in_time %}{{ a.check_in_time|time:"H:i" }}{% else %}—{% endif %}
+                    {% if a.check_in_time %}{{ a.check_in_time|ft_time }}{% else %}—{% endif %}
                 </td>
                 <td>
-                    {% if a.check_out_time %}{{ a.check_out_time|time:"H:i" }}{% else %}—{% endif %}
+                    {% if a.check_out_time %}{{ a.check_out_time|ft_time }}{% else %}—{% endif %}
                 </td>
                 <td>
                     {% if a.total_hours %}{{ a.total_hours }}h{% else %}—{% endif %}
@@ -204,7 +204,7 @@
     <!-- Footer -->
     <div class="footer">
         <span>FieldTrack Attendance Management System</span>
-        <span>Generated: {{ generated_at|date:"N j, Y H:i" }}</span>
+        <span>Generated: {{ generated_at|ft_datetime }}</span>
     </div>
 
 </body>

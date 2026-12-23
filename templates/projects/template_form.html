@@ -54,7 +54,7 @@
                     <td class="text-right flex items-center justify-end gap-1">
                         <c-button hx-get="{% url 'projects:template_edit_item' item.pk %}" hx-target="#edit-item-drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="edit-3" title="Edit"></c-button>
                         <form action="{% url 'projects:template_delete_item' item.pk %}" method="POST" class="inline"
-                              x-data @submit.prevent="window.confirmAction('Remove this step?', () => $el.submit())">
+                              data-confirm="Remove the step “{{ item.activity }}”?">
                             {% csrf_token %}
                             <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-650" title="Delete"></c-button>
                         </form>

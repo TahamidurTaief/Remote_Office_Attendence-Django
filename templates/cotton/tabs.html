@@ -15,7 +15,7 @@
 {% endcomment %}
 
 <div x-data="{
-       active: '{{ active|default:'' }}',
+       active: '{{ active|default:''|escapejs }}',
        init() {
          // Set first tab as active if not specified
          const first = this.$el.querySelector('[data-tab-id]');

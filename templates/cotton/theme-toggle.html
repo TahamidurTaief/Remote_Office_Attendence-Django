@@ -7,23 +7,7 @@
 
 <button
   type="button"
-  x-data="{
-    dark: document.documentElement.classList.contains('dark'),
-    toggle() {
-      this.dark = !this.dark;
-      if (this.dark) {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-      try {
-        localStorage.setItem('ft_theme', this.dark ? 'dark' : 'light');
-      } catch (e) {}
-      if (typeof window.ftUpdateThemeColor === 'function') {
-        window.ftUpdateThemeColor(this.dark);
-      }
-    }
-  }"
+  x-data="ftTheme"
   @click="toggle()"
   :title="dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'"
   :aria-label="dark ? 'Switch to Light Mode' : 'Switch to Dark Mode'"

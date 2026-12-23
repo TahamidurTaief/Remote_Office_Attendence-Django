@@ -2,7 +2,7 @@
 {% if session or pending_session %}
 <c-alert variant="warning" extra_class="{{ extra_class }}">
   <p class="font-bold text-xs text-amber-900 dark:text-amber-100">
-    You didn't check out on {% if session %}{{ session.date|date:"d M Y" }}{% else %}{{ pending_session.date|date:"d M Y" }}{% endif %}
+    You didn't check out on {% if session %}{{ session.date|ft_date }}{% else %}{{ pending_session.date|ft_date }}{% endif %}
   </p>
   {% if is_pending or not session and pending_session or session.has_pending_forgot_checkout %}
   <p class="text-xs font-medium text-amber-800 dark:text-amber-200 pt-1">

@@ -2,6 +2,8 @@ from django.db import models
 from django.conf import settings
 from django.utils import timezone
 
+from apps.tenants.secrets import ApiKeyJSONField, EncryptedTextField
+
 
 class AISetting(models.Model):
     """
@@ -53,8 +55,7 @@ class AISetting(models.Model):
         default='gemini-2.5-flash',
         help_text="Model identifier (e.g. gemini-2.5-flash, gpt-4o-mini, llama-3.3-70b-versatile)"
     )
-    primary_api_key = models.CharField(
-        max_length=255,
+    primary_api_key = EncryptedTextField(
         blank=True,
         default='',
         help_text="Primary API key. If empty, falls back to server environment variables."
@@ -62,7 +63,7 @@ class AISetting(models.Model):
 
     # Multiple Fallback APIs (ordered list of provider configs)
     # Stored as JSON: [{"provider": "groq", "model": "llama-3.3-70b-versatile", "api_key": "...", "label": "Backup Groq", "is_active": True}, ...]
-    fallback_configs = models.JSONField(
+    fallback_configs = ApiKeyJSONField(
         default=list,
         blank=True,
         help_text="List of ordered fallback providers and keys invoked when the primary fails."

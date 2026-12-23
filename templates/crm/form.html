@@ -1,0 +1,40 @@
+<c-crm-page title="{{ title }}" icon="{{ icon }}">
+  <c-slot name="actions">{% if delete_url %}<c-button variant="ghost" icon="trash-2" @click="$dispatch('open-modal', {id: 'delete'})">Move to trash</c-button>{% endif %}</c-slot>
+  <form method="post" class="max-w-3xl space-y-4" x-data="ftDirtyForm" novalidate>
+    {% csrf_token %}
+    <c-form-error-summary :form="form" title="Nothing was saved. Check these fields:"></c-form-error-summary>
+    {% if duplicates %}
+    <c-alert variant="warning" title="This customer may already exist">
+      <ul class="list-disc pl-4">{% for item in duplicates %}<li>{{ item.name }}{% if item.owner %}, looked after by {{ item.owner.get_full_name }}{% endif %}</li>{% endfor %}</ul>
+      <label class="flex items-center gap-2 mt-2 min-h-[44px] sm:min-h-0"><input type="checkbox" class="ft-checkbox" name="confirmed" value="1" required>It is a different customer. Save it anyway.</label>
+    </c-alert>
+    {% endif %}
+    <div class="ft-card p-4 grid gap-4 sm:grid-cols-2">
+      {% for field in form.main_fields %}
+      {% if field.name == 'requirement' or field.name == 'description' or field.name == 'address' or field.name == 'subject' %}<c-form-field :field="field" extra_class="sm:col-span-2"></c-form-field>
+      {% elif field.name == 'category_name' %}<div><label class="ft-label" for="{{ field.id_for_label }}">{{ field.label }}</label><input class="ft-input" name="{{ field.html_name }}" id="{{ field.id_for_label }}" value="{{ field.value|default_if_none:'' }}" list="category-names" maxlength="100"><datalist id="category-names">{% for name in categories %}<option value="{{ name }}"></option>{% endfor %}</datalist></div>
+      {% else %}<c-form-field :field="field"></c-form-field>{% endif %}
+      {% endfor %}
+    </div>
+    {% for unit_id, fields in form.question_groups %}
+    <fieldset class="ft-card p-4 grid gap-4 sm:grid-cols-2" data-unit="{{ unit_id }}" x-data="{ unit: '' }" x-show="unit == '{{ unit_id }}'" x-cloak
+              x-init="const select = $root.closest('form').elements.unit; unit = select.value; select.addEventListener('change', () => unit = select.value)">
+      <legend class="sr-only">Questions of this business unit</legend>
+      {% for field in fields %}<c-form-field :field="field"></c-form-field>{% endfor %}
+    </fieldset>
+    {% endfor %}
+    {% if form.more_fields %}
+    <details class="ft-card p-4" {% if form.more_open %}open{% endif %}>
+      <summary class="text-[13px] font-semibold cursor-pointer min-h-[44px] sm:min-h-0 flex items-center gap-1"><i data-lucide="chevron-down" class="w-4 h-4"></i>More details</summary>
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-3">
+        {% for field in form.more_fields %}{% if field.name == 'notes' or field.name == 'specs' or field.name == 'description' or field.name == 'equipment' or field.name == 'requirement' %}<c-form-field :field="field" extra_class="sm:col-span-2"></c-form-field>{% else %}<c-form-field :field="field"></c-form-field>{% endif %}{% endfor %}
+      </div>
+    </details>
+    {% endif %}
+    {% if prices %}
+    <c-card title="Price history"><ul class="py-1">{% for row in prices %}<li class="flex justify-between py-1 text-[13px]"><span>From {{ row.valid_from|ft_date }}</span><span>{{ row.price|money }}</span></li>{% endfor %}</ul></c-card>
+    {% endif %}
+    <c-save-bar always="1" label="Save {{ noun }}" cancel_href="{{ cancel_url }}"></c-save-bar>
+  </form>
+  {% if delete_url %}<c-delete-dialog name="{{ record }}" action="{{ delete_url }}"></c-delete-dialog>{% endif %}
+</c-crm-page>

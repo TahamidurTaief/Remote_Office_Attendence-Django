@@ -1,4 +1,4 @@
-<c-app-shell page_title="Backup &amp; Restore | FieldTrack Admin" active_href="{{ request.path }}">
+<c-app-shell page_title="Backup & Restore | FieldTrack Admin" active_href="{{ request.path }}">
   <c-slot name="sidebar">
     <c-sidebar active_href="{{ request.path }}" ></c-sidebar>
   </c-slot>
@@ -7,7 +7,7 @@
   <c-command-palette></c-command-palette>
 
   <div class="p-4 max-w-7xl mx-auto space-y-5" x-data="{ showSettings: false }">
-    <c-page-header title="Backup &amp; Disaster Recovery" subtitle="Create JSON snapshots, schedule automatic backups, and sync securely to Google Drive.">
+    <c-page-header title="Backup & Disaster Recovery" subtitle="Create JSON snapshots, schedule automatic backups, and sync securely to Google Drive.">
       <c-slot name="actions">
         <div class="text-xs px-3 py-1.5 rounded-lg border font-mono" style="background:var(--surface-2); border-color:var(--border); color:var(--text-muted)">
         Storage: <span class="font-semibold" style="color:var(--text)">/backups/files</span>
@@ -105,7 +105,12 @@
 
             <div>
               <label class="block text-xs font-medium mb-1.5" style="color:var(--text)">Service Account JSON Credentials</label>
-              <textarea name="service_account_json" rows="6" class="ft-input w-full font-mono text-[11px] resize-none" placeholder="Paste your Google Service Account JSON key here...">{{ config.service_account_json }}</textarea>
+              <textarea name="service_account_json" rows="6" class="ft-input w-full font-mono text-[11px] resize-none" placeholder="{% if config.service_account_json %}A key is saved and encrypted. Leave blank to keep it.{% else %}Paste your Google Service Account JSON key here...{% endif %}"></textarea>
+              {% if config.service_account_json %}
+              <label class="flex items-center gap-2 text-[11px] mt-1" style="color:var(--text-secondary)">
+                <input type="checkbox" name="remove_service_account" class="rounded"> Remove the saved key
+              </label>
+              {% endif %}
               <p class="text-[11px] mt-1" style="color:var(--text-muted)">Service account key must have Drive file write access.</p>
             </div>
 
@@ -307,10 +312,11 @@
                 method: "POST",
                 body: body,
                 credentials: "same-origin",
-                headers: { "X-CSRFToken": getCsrfToken() }
+                headers: { "X-CSRFToken": getCsrfToken(), "Accept": "application/json" }
               });
               if (resp.redirected || resp.status === 401 || resp.status === 403) {
-                showError("Session expired or unauthorized. Please log in again.");
+                const refused = await resp.json().catch(() => ({}));
+                showError(refused.error || "Session expired or unauthorized. Please log in again.");
                 execStatus.textContent = "";
                 return;
               }
@@ -353,7 +359,7 @@
             {% for backup in backups %}
               <tr class="hover:bg-slate-500/5">
                 <td class="py-3 px-3 font-mono text-[11px] whitespace-nowrap" style="color:var(--text)">
-                  {{ backup.created_at|date:"d/m/Y H:i" }}
+                  {{ backup.created_at|ft_datetime }}
                 </td>
                 <td class="py-3 px-3 whitespace-nowrap">
                   <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-primary/10 text-primary border border-primary/20">
@@ -415,7 +421,7 @@
                       Download
                     </a>
                   {% endif %}
-                  <form method="POST" action="{% url 'backups:delete_backup' backup.id %}" class="inline" onsubmit="return confirm('Permanently delete this backup snapshot?');">
+                  <form method="POST" action="{% url 'backups:delete_backup' backup.id %}" class="inline" data-confirm="Delete the backup from {{ backup.created_at|ft_datetime }}? It cannot be restored.">
                     {% csrf_token %}
                     <button type="submit" class="ft-btn ft-btn-accent ft-btn-sm text-[10px] py-1 px-2.5 inline-flex items-center gap-1 text-rose-500">
                       <i data-lucide="trash-2" class="w-3 h-3"></i>

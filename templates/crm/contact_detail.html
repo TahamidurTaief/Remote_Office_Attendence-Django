@@ -1,0 +1,23 @@
+<c-crm-page title="{{ contact.name }}" subtitle="{{ contact.designation }}" icon="contact" back_href="{% url 'crm:contact_list' %}" back_label="Contacts">
+  <c-slot name="actions">
+    {% if may.edit %}<c-button href="{% url 'crm:contact_edit' contact.pk %}" icon="pencil">Edit</c-button>{% endif %}
+    {% if may.delete %}<c-more-menu><button type="button" class="ft-menu-item text-red-600 dark:text-red-400" @click="$dispatch('open-modal', {id: 'delete'})"><i data-lucide="trash-2" class="w-4 h-4"></i>Move to trash</button></c-more-menu>{% endif %}
+  </c-slot>
+  {% if contact.do_not_contact %}<c-alert variant="danger" message="This person asked not to be contacted."></c-alert>{% endif %}
+  <div class="grid grid-cols-1 gap-4 lg:grid-cols-3 items-start">
+    <div class="lg:col-span-2 space-y-4 min-w-0">
+      {% if not contact.do_not_contact %}<c-card title="Get in touch"><div class="space-y-2 py-1">{% for number in contact.phones.all %}{% include 'crm/_contact_buttons.html' with phone_number=number.number email_address='' %}{% endfor %}{% if contact.email %}{% include 'crm/_contact_buttons.html' with phone_number='' email_address=contact.email %}{% endif %}</div></c-card>{% endif %}
+      {% if deals %}{% include 'crm/_brief.html' with title='Deals' rows=deals kind='deal' show_account=False %}{% endif %}
+      {% include 'crm/_timeline.html' %}
+    </div>
+    <c-card title="Details"><dl class="py-1">
+      {% if contact.account %}{% include 'crm/_facts.html' with label='Company' value=contact.account.name href=contact.account.get_absolute_url %}{% endif %}
+      {% include 'crm/_facts.html' with label='Email' value=contact.email %}
+      {% include 'crm/_facts.html' with label='Prefers' value=contact.get_preferred_channel_display %}
+      {% include 'crm/_facts.html' with label='Decision maker' value=contact.is_decision_maker|yesno:'Yes,No' %}
+      {% include 'crm/_facts.html' with label='Notes' value=contact.notes %}
+      {% for item in leads %}{% include 'crm/_facts.html' with label='From lead' value=item href=item.get_absolute_url %}{% endfor %}
+    </dl></c-card>
+  </div>
+  {% if may.delete %}<c-delete-dialog name="{{ contact.name }}" action="{% url 'crm:contact_delete' contact.pk %}"></c-delete-dialog>{% endif %}
+</c-crm-page>

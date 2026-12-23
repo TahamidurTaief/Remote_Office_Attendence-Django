@@ -1,4 +1,5 @@
 import logging
+from django.conf import settings
 from django.db.models import Q
 from apps.accounts.models import (
     DataScope, Role, Permission, RolePermission, UserRoleAssignment,
@@ -59,6 +60,9 @@ class PermissionEngine:
         """
         if not user:
             return
+        if getattr(user, 'pk', None):
+            from apps.accounts.navigation import invalidate_navigation
+            invalidate_navigation(user.pk)
         for attr in (
             '_resolved_permissions_cache',
             '_effective_perms',
@@ -80,6 +84,16 @@ class PermissionEngine:
                 cache.delete(f"rbac_user_perms_{user_id}")
             except Exception:
                 pass
+
+    @classmethod
+    def invalidate_user_ids(cls, user_ids):
+        """Drops the shared-cache entries of many users in one round trip."""
+        from django.core.cache import cache
+        keys = []
+        for user_id in user_ids:
+            keys += [f'rbac_user_perms_{user_id}', f'nav:v1:admin:{user_id}', f'nav:v1:staff:{user_id}']
+        if keys:
+            cache.delete_many(keys)
 
     @classmethod
     def get_effective_scope(cls, user, codename):
@@ -126,7 +140,7 @@ class PermissionEngine:
             if cache_key:
                 try:
                     from django.core.cache import cache
-                    cache.set(cache_key, resolved, timeout=3600)
+                    cache.set(cache_key, resolved, timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
                 except Exception:
                     pass
             return resolved
@@ -185,7 +199,7 @@ class PermissionEngine:
         if cache_key:
             try:
                 from django.core.cache import cache
-                cache.set(cache_key, resolved, timeout=3600)
+                cache.set(cache_key, resolved, timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
             except Exception:
                 pass
         return resolved

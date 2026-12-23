@@ -418,8 +418,26 @@ class SecurityPolicy(models.Model):
         return f"SecurityPolicy({self.role}) - MFA Req: {self.mfa_required}, Unlock: {self.unlock_method}"
 
 
+class UserPreference(models.Model):
+    """What each person chose under their own menu."""
+    NOTIFICATION_GROUPS = (
+        ('crm_leads', 'New and reassigned leads'),
+        ('crm_followups', 'Follow-up reminders'),
+        ('crm_digest', 'Morning summary'),
+        ('crm_quotes', 'Quotation approvals and answers'),
+        ('crm_service', 'Service visits, tickets and renewals'),
+    )
+    user = models.OneToOneField(CustomUser, on_delete=models.CASCADE, related_name='preference')
+    muted_notifications = models.JSONField(default=list, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        db_table = 'user_preference'
 
+    def __str__(self):
+        return f'Preferences of {self.user_id}'
 
-
-
+    @classmethod
+    def muted_user_ids(cls, group, user_ids):
+        rows = cls.objects.filter(user_id__in=list(user_ids)).values_list('user_id', 'muted_notifications')
+        return {user_id for user_id, muted in rows if group in (muted or [])}

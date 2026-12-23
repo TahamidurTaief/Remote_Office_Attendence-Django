@@ -32,8 +32,8 @@
   {# Requested by #}
   <td class="px-4 py-3 text-xs" style="color:var(--text-secondary)">
     {{ req.requested_by.get_full_name|default:req.requested_by }}
-    <div class="text-[11px]" style="color:var(--text-muted)">{{ req.requested_at|date:"d/m/Y H:i" }}</div>
-    <div class="text-[11px]" style="color:var(--text-muted)">Effective: {{ req.effective_date|date:"d/m/Y" }}</div>
+    <div class="text-[11px]" style="color:var(--text-muted)">{{ req.requested_at|ft_datetime }}</div>
+    <div class="text-[11px]" style="color:var(--text-muted)">Effective: {{ req.effective_date|ft_date }}</div>
   </td>
 
   {# Status + Actions #}
@@ -66,7 +66,7 @@
       </div>
       {% if req.reviewed_by %}
       <div class="text-[11px] mt-1" style="color:var(--text-muted)">
-        by {{ req.reviewed_by }} · {{ req.reviewed_at|date:"d/m/Y" }}
+        by {{ req.reviewed_by }} · {{ req.reviewed_at|ft_date }}
       </div>
       {% endif %}
       {% if req.review_note %}
@@ -80,7 +80,7 @@
       </div>
       {% if req.reviewed_by %}
       <div class="text-[11px] mt-1" style="color:var(--text-muted)">
-        by {{ req.reviewed_by }} · {{ req.reviewed_at|date:"d/m/Y" }}
+        by {{ req.reviewed_by }} · {{ req.reviewed_at|ft_date }}
       </div>
       {% endif %}
       {% if req.review_note %}

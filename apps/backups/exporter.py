@@ -54,6 +54,7 @@ BUSINESS_APP_LABELS = (
     "leave",
     "projects",
     "schedule",
+    "crm",
     "expense",
     "workflow",
     "payroll",
@@ -105,6 +106,18 @@ EXCLUDED_MODELS: dict[str, dict[str, str]] = {
         "category": "external_service_credentials",
         "reason": "Contains browser push subscription endpoints and p256dh/auth keys.",
     },
+    "crm.InboundKey": {
+        "category": "external_service_credentials",
+        "reason": "Signing keys of websites belong to one server; create new ones after a restore.",
+    },
+    "crm.InboundRequest": {
+        "category": "ephemeral_security_state",
+        "reason": "Replay protection of the inbound API.",
+    },
+    "tenants.JobRun": {
+        "category": "transient_runtime",
+        "reason": "Scheduler run history belongs to the server it ran on.",
+    },
     "tenants.TenantTestModel": {
         "category": "test_only",
         "reason": "Internal tenant isolation test fixture model.",
@@ -134,6 +147,9 @@ EXCLUDED_FIELDS: dict[str, dict[str, str]] = {
         "active_session_key": "Active session key excluded.",
         "groups": "References excluded framework auth.Group.",
         "user_permissions": "References excluded framework auth.Permission.",
+    },
+    "tenants.TenantSetting": {
+        "secrets": "SMTP password and other settings secrets excluded from portable business archive.",
     },
     "tenants.CompanyConfiguration": {
         "api_secret": "External API secret excluded from portable business archive.",

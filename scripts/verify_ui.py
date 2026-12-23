@@ -183,7 +183,7 @@ def _run_spot_check_raw_html_content():
     first_page_emp = EmployeeProfile.objects.order_by('full_name', 'employee_id').first()
     first_page_emp_name = first_page_emp.full_name if first_page_emp else "Employees"
     
-    first_proj = Project.objects.first()
+    first_proj = Project.objects.order_by('-created_at', '-pk').first()
     first_proj_name = first_proj.name if first_proj else "Projects"
     
     first_leave = LeaveRequest.objects.first()

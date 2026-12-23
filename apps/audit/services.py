@@ -1,13 +1,14 @@
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import ProtectedError, Q
 from django.utils import timezone
 
 from apps.accounts.engine import PermissionEngine
 from apps.accounts.mixins import RoleRequiredMixin
 from apps.employees.hierarchy_services import OrgHierarchyService
 from apps.notifications.models import AuditLog, ActivityLog, log_audit
+from apps.tenants.models import TenantSoftDeleteModel
 from .context import get_current_request
 from .models import AuditAccessLog, AuditEvent, TrashEntry
 from .utils import diff_snapshots, get_request_device, get_request_ip, serialize_instance
@@ -352,8 +353,41 @@ class TrashService:
 
 
     @classmethod
+    def _trash_record(cls, obj, *, actor, reason, request):
+        """Trash any TenantSoftDeleteModel row. Employees keep their own path: they also carry a status and a profile."""
+        existing = cls.get_active_entry(obj)
+        if existing and obj.is_trashed:
+            return existing, False
+        user = actor if getattr(actor, "is_authenticated", False) else None
+        obj._audit_skip_signal = True
+        obj.is_trashed, obj.trashed_at, obj.trashed_by = True, timezone.now(), user
+        obj.save(update_fields=["is_trashed", "trashed_at", "trashed_by", "updated_at"])
+        entry = existing or TrashEntry.objects.create(
+            module=obj._meta.app_label, object_type=obj.__class__.__name__, object_id=str(obj.pk),
+            object_label=str(obj)[:255], content_type=ContentType.objects.get_for_model(obj.__class__),
+            content_object_id=obj.pk, deleted_by=user, delete_reason=reason,
+        )
+        AuditService.log_event(actor=actor, action="deleted", instance=obj, before={"is_trashed": False},
+                               after={"is_trashed": True}, reason=reason, request=request)
+        return entry, True
+
+    @classmethod
+    def _restore_record(cls, entry, obj, *, actor, request):
+        user = actor if getattr(actor, "is_authenticated", False) else None
+        obj._audit_skip_signal = True
+        obj.is_trashed, obj.trashed_at, obj.trashed_by = False, None, None
+        obj.save(update_fields=["is_trashed", "trashed_at", "trashed_by", "updated_at"])
+        entry.status, entry.restored_by, entry.restored_at = TrashEntry.STATUS_RESTORED, user, timezone.now()
+        entry.save(update_fields=["status", "restored_by", "restored_at"])
+        AuditService.log_event(actor=actor, action="restored", instance=obj, before={"is_trashed": True},
+                               after={"is_trashed": False}, reason=entry.delete_reason, request=request)
+        return entry, True
+
+    @classmethod
     @transaction.atomic
     def soft_delete(cls, obj, *, actor=None, reason="", request=None):
+        if isinstance(obj, TenantSoftDeleteModel):
+            return cls._trash_record(obj, actor=actor, reason=reason, request=request)
         existing = cls.get_active_entry(obj)
         profile = getattr(obj, "legacy_profile", None)
         if not profile and getattr(obj, "user", None):
@@ -451,10 +485,12 @@ class TrashService:
         obj = entry.content_object
         if not obj:
             raise ValidationError("This record no longer exists and cannot be restored.")
-        if obj.__class__.__name__ != "Employee":
+        if not isinstance(obj, TenantSoftDeleteModel) and obj.__class__.__name__ != "Employee":
             raise ValidationError("Restore is currently wired for Employee first.")
         if not entry.restore_allowed:
             raise PermissionDenied("Restore is not allowed for this entry.")
+        if isinstance(obj, TenantSoftDeleteModel):
+            return cls._restore_record(entry, obj, actor=actor, request=request)
         if not obj.is_trashed:
             entry.status = TrashEntry.STATUS_RESTORED
             entry.restored_by = actor if getattr(actor, "is_authenticated", False) else None
@@ -526,7 +562,11 @@ class TrashService:
             obj._bypass_lifecycle_validation = True
             obj.user = None
             obj.save(update_fields=["user"])
-        obj.delete(hard=True)
+        try:
+            with transaction.atomic():
+                obj.delete(hard=True)
+        except ProtectedError:
+            raise ValidationError("Other records still refer to this one, so it cannot be deleted forever.")
         TrashEntry.objects.filter(pk=entry.pk).update(
             status=TrashEntry.STATUS_PURGED,
             content_type=None,

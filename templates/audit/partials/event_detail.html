@@ -15,7 +15,7 @@
                     <span class="font-mono text-xs font-semibold uppercase text-indigo-600 dark:text-indigo-400">{{ event.module }} / {{ event.object_type }}</span>
                 </c-info-field>
                 <c-info-field label="Object ID" value="{{ event.object_id }}"></c-info-field>
-                <c-info-field label="Date &amp; Time" value="{{ event.created_at|date:'d/m/Y g:i A' }}"></c-info-field>
+                <c-info-field label="Date & Time" value="{{ event.created_at|ft_datetime }}"></c-info-field>
                 <c-info-field label="Actor" value="{{ event.actor_user.email|default:event.actor_role|default:'System' }}"></c-info-field>
             </div>
         </c-card>

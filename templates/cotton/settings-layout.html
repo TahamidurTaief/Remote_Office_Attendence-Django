@@ -1,0 +1,28 @@
+{% comment %} c-settings-layout: page shell of every settings page. The left list comes from the navigation registry.
+   Props: title, subtitle, icon. Slots: actions, default.
+{% endcomment %}
+<c-vars title="" subtitle="" icon="settings" />
+<c-app-shell page_title="{{ title }}" active_href="{{ request.path }}">
+  <c-slot name="sidebar"><c-sidebar active_href="{{ request.path }}"></c-sidebar></c-slot>
+  <c-page-container>
+    <c-page-header title="{{ title }}" subtitle="{{ subtitle }}" icon="{{ icon }}">
+      <c-slot name="actions">{{ actions }}</c-slot>
+    </c-page-header>
+    <div class="grid grid-cols-1 gap-5 lg:grid-cols-[200px_minmax(0,1fr)] items-start">
+      {% settings_navigation as links %}
+      <nav aria-label="Settings pages" class="min-w-0 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-visible lg:sticky lg:top-2 pb-1">
+        {% for link in links %}
+        <a href="{{ link.url }}" {% if link.active %}aria-current="page"{% endif %}
+           class="shrink-0 flex items-center gap-2 px-3 min-h-[44px] lg:min-h-[34px] rounded-btn text-[13px] font-medium whitespace-nowrap hover:bg-[var(--surface-2)]"
+           style="{% if link.active %}background:var(--primary-light);color:var(--primary){% else %}color:var(--text){% endif %}">
+          <i data-lucide="{{ link.icon }}" class="w-4 h-4 shrink-0"></i>{{ link.label }}
+        </a>
+        {% endfor %}
+      </nav>
+      <div class="space-y-4 min-w-0">
+        <c-messages></c-messages>
+        {{ slot }}
+      </div>
+    </div>
+  </c-page-container>
+</c-app-shell>

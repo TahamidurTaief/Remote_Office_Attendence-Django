@@ -69,7 +69,7 @@
                                     {{ run.name|default:"Monthly Payroll" }}
                                 </a>
                                 <div class="text-[11px] font-mono mt-0.5" style="color:var(--text-muted)">
-                                    {{ run.period_start|date:"d M Y" }} - {{ run.period_end|date:"d M Y" }}
+                                    {{ run.period_start|ft_date }} - {{ run.period_end|ft_date }}
                                 </div>
                             </div>
                         </td>
@@ -114,6 +114,7 @@
                     {% endfor %}
                 </c-slot>
             </c-table>
+        <c-pagination :page_obj="page_obj"></c-pagination>
         </c-card>
     </div>
 

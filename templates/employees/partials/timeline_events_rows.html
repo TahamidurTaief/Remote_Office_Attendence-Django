@@ -1,7 +1,7 @@
 {% for evt in timeline_events %}
   <c-timeline-item 
     title="{{ evt.title }}"
-    meta="{{ evt.timestamp|date:'M d, Y H:i' }}"
+    meta="{{ evt.timestamp|ft_datetime }}"
     icon="{{ evt.icon }}"
     dot="{% if evt.category == 'hr' %}warning{% elif evt.category == 'leave' %}primary{% elif evt.category == 'attendance' %}success{% elif evt.category == 'document' %}danger{% else %}neutral{% endif %}"
     {% if forloop.last and has_next %}

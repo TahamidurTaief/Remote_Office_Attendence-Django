@@ -8,11 +8,11 @@
             </div>
         </div>
     </td>
-    <td><span class="text-xs" style="color:var(--text)">{{ req.date|date:"d/m/Y" }}</span></td>
+    <td><span class="text-xs" style="color:var(--text)">{{ req.date|ft_date }}</span></td>
     <td>
         <span class="text-xs font-mono" style="color:var(--text)">
             {% if req.attendance and req.attendance.check_in_time and req.attendance.check_out_time %}
-                {{ req.attendance.check_in_time|time:"h:i A" }} - {{ req.attendance.check_out_time|time:"h:i A" }}
+                {{ req.attendance.check_in_time|ft_time }} - {{ req.attendance.check_out_time|ft_time }}
             {% else %}
                 -
             {% endif %}

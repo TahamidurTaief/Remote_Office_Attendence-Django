@@ -22,7 +22,7 @@
           Attendance
         </h1>
         <p class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-          {{ today|date:"d M Y"|default:"04 Sep 2026" }}
+          {{ today|ft_date|default:"04 Sep 2026" }}
         </p>
       </div>
     </div>
@@ -72,7 +72,7 @@
   </div>
 
   {# ── Unresolved Previous Session Alert ───────────────────────────────── #}
-  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" />
+  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason"></c-unresolved-session-alert>
 
   {# ── Form Container ─────────────────────────────────────────────────── #}
   <form id="check-in-form" onsubmit="event.preventDefault(); submitCheckIn();">
@@ -204,7 +204,7 @@
               Currently checked in
             </p>
             <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-              Checked in at {{ active_session.check_in_time|time:"h:i A" }}
+              Checked in at {{ active_session.check_in_time|ft_time }}
             </p>
           {% else %}
             <p id="attendance-status-label" class="text-xs font-bold text-[#16A34A] mt-1">
@@ -293,7 +293,7 @@
         </div>
         <p class="text-[10px] text-slate-400 font-medium">Shift starts</p>
         <p class="text-[11px] font-bold text-slate-800 dark:text-white">
-          {{ branch.schedule.office_start_time|time:"h:i A"|default:"09:00 AM" }}
+          {{ branch.schedule.office_start_time|ft_time|default:"09:00 AM" }}
         </p>
       </div>
 
@@ -305,7 +305,7 @@
           </div>
           <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
-            {{ active_session.check_in_time|time:"h:i A" }}
+            {{ active_session.check_in_time|ft_time }}
           </p>
         {% elif today_attendance and today_attendance.check_in_time %}
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
@@ -313,7 +313,7 @@
           </div>
           <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
-            {{ today_attendance.check_in_time|time:"h:i A" }}
+            {{ today_attendance.check_in_time|ft_time }}
           </p>
         {% else %}
           <div class="w-8 h-8 rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#F97316] border-2 border-orange-400 dark:border-orange-600 flex items-center justify-center mb-1">
@@ -332,7 +332,7 @@
           </div>
           <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
           <p class="text-[11px] font-bold text-emerald-600">
-            {{ today_attendance.check_out_time|time:"h:i A" }}
+            {{ today_attendance.check_out_time|ft_time }}
           </p>
         {% else %}
           <div class="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 text-slate-400 border-2 border-slate-300 dark:border-slate-600 flex items-center justify-center mb-1">
@@ -340,7 +340,7 @@
           </div>
           <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
           <p class="text-[11px] font-bold text-slate-800 dark:text-white">
-            {{ branch.schedule.office_end_time|time:"h:i A"|default:"06:00 PM" }}
+            {{ branch.schedule.office_end_time|ft_time|default:"06:00 PM" }}
           </p>
         {% endif %}
       </div>
@@ -364,7 +364,7 @@
             </div>
             <div class="min-w-0">
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate">
-                {{ att.date|date:"M d, Y" }}
+                {{ att.date|ft_date }}
               </p>
               <p class="text-[10px] text-slate-400 font-medium">
                 {{ att.date|date:"l" }}
@@ -382,7 +382,7 @@
               </span>
             {% endif %}
             <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums">
-              {{ att.check_in_time|time:"h:i A" }} – {{ att.check_out_time|time:"h:i A"|default:"Active" }}
+              {{ att.check_in_time|ft_time }} – {{ att.check_out_time|ft_time|default:"Active" }}
             </span>
             <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>
           </div>
@@ -447,7 +447,7 @@
   <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
 </div>
 
-<c-forgot-checkout-sheet />
+<c-forgot-checkout-sheet></c-forgot-checkout-sheet>
 
 <c-slot name="scripts">
 <script src="{% static 'js/punch_draft.js' %}"></script>

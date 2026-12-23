@@ -157,7 +157,7 @@
     <div class="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
         {# Status & Progress Card #}
         <c-card padding="md" extra_class="flex flex-col justify-between">
-            <c-section-header title="Status &amp; Progress"></c-section-header>
+            <c-section-header title="Status & Progress"></c-section-header>
             <div class="space-y-3 py-1">
                 <div class="flex items-center justify-between">
                     <span class="text-[11px] text-gray-500 dark:text-gray-400">Current Status:</span>
@@ -166,8 +166,8 @@
                 <c-progress-bar :value="project.progress_percent" label="Overall Progress" size="md"></c-progress-bar>
             </div>
             <div class="pt-2 border-t border-gray-100 dark:border-slate-800 text-[11px] text-gray-500 dark:text-gray-400 flex items-center justify-between">
-                <span>Start: {{ project.start_date|date:"d M Y"|default:"TBD" }}</span>
-                <span>Target: {{ project.completion_date|date:"d M Y"|default:"TBD" }}</span>
+                <span>Start: {{ project.start_date|ft_date|default:"TBD" }}</span>
+                <span>Target: {{ project.completion_date|ft_date|default:"TBD" }}</span>
             </div>
         </c-card>
 
@@ -496,7 +496,7 @@
                             label="Select task"
                             extra_class="pb-1">
                         </c-checkbox>
-                        <span class="font-mono">{{ task.planned_start|date:"d/m/Y"|default:"—" }} &rarr; {{ task.planned_finish|date:"d/m/Y"|default:"—" }}</span>
+                        <span class="font-mono">{{ task.planned_start|ft_date|default:"—" }} &rarr; {{ task.planned_finish|ft_date|default:"—" }}</span>
                         {% if task.duration_days %}<span>{{ task.duration_days }} days</span>{% endif %}
                     </c-slot>
                     <c-slot name="actions">
@@ -508,7 +508,7 @@
                         {% endif %}
                         <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                         <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
-                        <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
+                        <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                             {% csrf_token %}
                             <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Task"></c-button>
                         </form>
@@ -568,7 +568,7 @@
                         </td>
                         <td class="py-2.5 px-3 text-[11px] text-gray-500 font-mono whitespace-nowrap">
                             {% if task.planned_start %}
-                                {{ task.planned_start|date:"d/m/Y" }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|date:"d/m/Y" }}{% endif %}
+                                {{ task.planned_start|ft_date }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|ft_date }}{% endif %}
                             {% else %}
                                 —
                             {% endif %}
@@ -586,7 +586,7 @@
                                 {% endif %}
                                 <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
                                 <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
-                                <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" x-data @submit.prevent="window.confirmAction ? window.confirmAction('Delete record?', () => $el.submit()) : $el.submit()">
+                                <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                                     {% csrf_token %}
                                     <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Task"></c-button>
                                 </form>
@@ -663,7 +663,7 @@
                             <i data-lucide="check-circle" class="w-4 h-4"></i>
                             <span>{{ sign_off.project_manager_name }}</span>
                         </div>
-                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.project_manager_signed_at|date:"d/m/Y h:i A" }}</span>
+                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.project_manager_signed_at|ft_datetime }}</span>
                         {% if sign_off.on_behalf and sign_off.signed_by %}
                         <span class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 block">signed by {{ sign_off.signed_by.email|default:sign_off.signed_by }} (on behalf)</span>
                         {% endif %}
@@ -687,7 +687,7 @@
                             <i data-lucide="check-circle" class="w-4 h-4"></i>
                             <span>{{ sign_off.site_engineer_name }}</span>
                         </div>
-                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.site_engineer_signed_at|date:"d/m/Y h:i A" }}</span>
+                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.site_engineer_signed_at|ft_datetime }}</span>
                         {% if sign_off.on_behalf and sign_off.signed_by %}
                         <span class="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5 block">signed by {{ sign_off.signed_by.email|default:sign_off.signed_by }} (on behalf)</span>
                         {% endif %}
@@ -711,7 +711,7 @@
                             <i data-lucide="check-circle" class="w-4 h-4"></i>
                             <span>{{ sign_off.consultant_name }}</span>
                         </div>
-                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.consultant_signed_at|date:"d/m/Y h:i A" }}</span>
+                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.consultant_signed_at|ft_datetime }}</span>
                         {% else %}
                         <form action="{% url 'projects:confirm_signoff' project.pk %}" method="POST" class="space-y-2 mt-1">
                             {% csrf_token %}
@@ -739,7 +739,7 @@
                             <i data-lucide="check-circle" class="w-4 h-4"></i>
                             <span>{{ sign_off.client_representative_name }}</span>
                         </div>
-                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.client_representative_signed_at|date:"d/m/Y h:i A" }}</span>
+                        <span class="text-[10px] text-gray-400 mt-1 block font-mono">{{ sign_off.client_representative_signed_at|ft_datetime }}</span>
                         {% else %}
                         <form action="{% url 'projects:confirm_signoff' project.pk %}" method="POST" class="space-y-2 mt-1">
                             {% csrf_token %}

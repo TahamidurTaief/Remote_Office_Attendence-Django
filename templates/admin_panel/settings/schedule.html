@@ -73,7 +73,7 @@
                     <div class="flex justify-between items-center w-full pb-2 border-b" style="border-color:var(--border-subtle)">
                         <h2 class="text-xs font-bold text-[var(--text)] uppercase tracking-wider">{{ branch.name }} Settings &amp; Policies</h2>
                         <span class="text-[11px] font-medium text-[var(--text-muted)]">
-                            Shift: {{ schedule.office_start_time|time:"g:i A" }} - {{ schedule.office_end_time|time:"g:i A" }}
+                            Shift: {{ schedule.office_start_time|ft_time }} - {{ schedule.office_end_time|ft_time }}
                         </span>
                     </div>
                 </c-slot>

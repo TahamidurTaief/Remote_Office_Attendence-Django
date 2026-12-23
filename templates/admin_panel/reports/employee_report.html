@@ -15,7 +15,7 @@
                 {% if employee.profile_photo %}
                 <c-avatar :src="employee.profile_photo.url" size="lg" ></c-avatar>
                 {% else %}
-                <c-avatar :initials="employee.full_name|make_list|first" size="lg" ></c-avatar>
+                <c-avatar initials="{{ employee.full_name|make_list|first }}" size="lg" ></c-avatar>
                 {% endif %}
                 <div class="flex-1 min-w-0">
                     <h2 class="text-xl font-bold text-slate-900 dark:text-white">{{ employee.full_name }}</h2>
@@ -98,7 +98,7 @@
         </c-slot>
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm mt-3">
             <c-info-field label="WORKING TIME">
-                <span class="font-semibold text-slate-900 dark:text-slate-100">{{ schedule.office_start_time|time:"g:i A" }} - {{ schedule.office_end_time|time:"g:i A" }}</span>
+                <span class="font-semibold text-slate-900 dark:text-slate-100">{{ schedule.office_start_time|ft_time }} - {{ schedule.office_end_time|ft_time }}</span>
             </c-info-field>
             <c-info-field label="LATE AFTER">
                 <span class="font-semibold text-slate-900 dark:text-slate-100">{{ schedule.late_after_minutes }} mins</span>
@@ -303,7 +303,7 @@
             {% for row in table_rows %}
             <tr class="{% if row.status == 'absent' %}bg-rose-50/40 dark:bg-rose-950/20{% elif row.status == 'on_leave' %}bg-blue-50/40 dark:bg-blue-950/20{% elif row.status == 'not_employed' %}bg-indigo-50/30 dark:bg-indigo-950/20{% elif row.is_late %}bg-amber-50/40 dark:bg-amber-950/20{% elif row.is_weekend %}bg-slate-100/60 dark:bg-slate-800/60{% else %}hover:bg-slate-50 dark:hover:bg-slate-800/40{% endif %} transition-colors">
                 <td class="px-4 py-2.5 font-medium {% if row.is_weekend %}text-slate-400 dark:text-slate-500{% else %}text-slate-900 dark:text-slate-100{% endif %}">
-                    {{ row.date|date:"d/m/Y" }}
+                    {{ row.date|ft_date }}
                 </td>
                 <td class="px-4 py-2.5 font-medium {% if row.is_weekend %}text-slate-400 dark:text-slate-500{% else %}text-slate-700 dark:text-slate-300{% endif %}">
                     {{ row.date|date:"D" }}

@@ -1,0 +1,15 @@
+{% comment %} c-crm-page: shell of every CRM page. Props: title, subtitle, icon, back_href, back_label. Slots: actions, default. {% endcomment %}
+<c-vars title="" subtitle="" icon="" back_href="" back_label="Back" />
+{% load static crm_tags %}
+<c-app-shell page_title="{{ title }}" active_href="{{ request.path }}" shell_type="{% if request.user.role == 'staff' %}staff{% else %}admin{% endif %}">
+  <c-slot name="head"><script src="{% static 'js/crm.js' %}"></script></c-slot>
+  <c-page-container>
+    {% if back_href %}<a href="{{ back_href }}" class="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 text-[12px] ft-link"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>{{ back_label }}</a>{% endif %}
+    <c-page-header title="{{ title }}" subtitle="{{ subtitle }}" icon="{{ icon }}" extra_class="{% if not back_href %}ft-page-top{% endif %}">
+      <c-slot name="actions">{{ actions }}</c-slot>
+    </c-page-header>
+    <c-messages></c-messages>
+    {% crm_undo as gone %}{% if gone %}<form method="post" action="{% url 'crm:undo_delete' gone.entry %}" class="ft-card flex items-center gap-3 px-3 py-2">{% csrf_token %}<span class="text-[13px] flex-1 min-w-0 truncate">{{ gone.label }} was deleted.</span><c-button type="submit" variant="secondary" size="sm" icon="undo-2">Undo</c-button></form>{% endif %}
+    {{ slot }}
+  </c-page-container>
+</c-app-shell>

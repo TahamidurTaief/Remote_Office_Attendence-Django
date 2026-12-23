@@ -9,11 +9,11 @@
    - default: extra content rendered below/within header
 {% endcomment %}
 <c-vars title="" subtitle="" icon="" extra_class="" />
-<div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-3 mb-4 border-b {{ extra_class }}"
+<div class="flex flex-row flex-wrap sm:flex-nowrap items-center justify-between gap-x-3 gap-y-2 pb-3 mb-4 border-b {{ extra_class }}"
      style="border-color:var(--border);" {{ attrs }}>
   <div class="flex items-center gap-2.5 min-w-0">
     {% if icon %}
-      <div class="w-9 h-9 rounded-btn flex items-center justify-center shrink-0"
+      <div class="hidden sm:flex w-9 h-9 rounded-btn items-center justify-center shrink-0"
            style="background:var(--surface-2); border:1px solid var(--border); color:var(--primary)">
         <i data-lucide="{{ icon }}" class="w-4 h-4"></i>
       </div>
@@ -30,7 +30,7 @@
     </div>
   </div>
   {% if actions %}
-    <div class="flex items-center gap-2 flex-wrap shrink-0">
+    <div class="flex items-center gap-2 flex-wrap sm:shrink-0">
       {{ actions }}
     </div>
   {% endif %}

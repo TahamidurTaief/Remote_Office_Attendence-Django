@@ -19,7 +19,7 @@
         {% endif %}
       </div>
       <p class="text-[11px] truncate max-w-xs mt-0.5" style="color:var(--text-muted)">
-        IP: {{ sess.ip|default:"127.0.0.1 (Local)" }} • Login: {{ sess.login_time|date:"d/m/Y g:i A"|default:"Active session" }}
+        IP: {{ sess.ip|default:"127.0.0.1 (Local)" }} • Login: {{ sess.login_time|ft_datetime|default:"Active session" }}
       </p>
     </div>
   </div>
@@ -32,7 +32,7 @@
     {% else %}
       <span class="px-2 py-0.5 text-[10px] rounded bg-slate-500/20 text-slate-500">
         {% if sess.logout_time %}
-          Ended ({{ sess.logout_time|date:"g:i A" }})
+          Ended ({{ sess.logout_time|ft_time }})
         {% else %}
           Ended
         {% endif %}

@@ -86,7 +86,7 @@
                             <span class="text-xs font-bold text-slate-900 dark:text-white truncate">{{ req.leave_type.name }}</span>
                             <span class="text-[10px] font-semibold text-slate-400">({{ req.total_days }}d)</span>
                         </div>
-                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{{ req.start_date|date:"d/m/Y" }} - {{ req.end_date|date:"d/m/Y" }}</p>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">{{ req.start_date|ft_date }} - {{ req.end_date|ft_date }}</p>
                     </div>
                     <div>
                         {% if req.status == 'APPROVED' or req.status == 'approved' %}
@@ -188,7 +188,7 @@
                                 <c-badge variant="neutral" label="{{ req.total_days }} day{% if req.total_days != 1 %}s{% endif %}"></c-badge>
                             </div>
                             <p class="text-xs mt-0.5" style="color:var(--text-muted)">
-                                {{ req.start_date|date:"d/m/Y" }} - {{ req.end_date|date:"d/m/Y" }}
+                                {{ req.start_date|ft_date }} - {{ req.end_date|ft_date }}
                             </p>
                             {% if req.reason %}
                             <p class="text-[11px] mt-0.5 italic" style="color:var(--text-muted)">"{{ req.reason }}"</p>
@@ -214,7 +214,7 @@
                         <c-timeline :timeline_data="req.workflow_timeline"></c-timeline>
                         {% if req.status == 'pending' or req.status == 'manager_approved' or req.status == 'returned' %}
                         <div class="flex justify-end pt-2">
-                            <form action="{% url 'leave:cancel_request' req.pk %}" method="post" onsubmit="return confirm('Are you sure you want to cancel this leave request?');">
+                            <form action="{% url 'leave:cancel_request' req.pk %}" method="post" data-confirm="Cancel your {{ req.leave_type.name }} request from {{ req.start_date|ft_date }}?">
                                 {% csrf_token %}
                                 <c-button type="submit" variant="danger" size="sm" icon="x-circle" label="Cancel Request"></c-button>
                             </form>

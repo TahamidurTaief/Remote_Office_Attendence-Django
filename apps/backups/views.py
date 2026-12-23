@@ -4,6 +4,7 @@ from django.http import HttpResponse, JsonResponse, FileResponse
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
+from apps.accounts.decorators import require_reauth
 from .models import BackupRecord, GoogleDriveConfig
 from .utils import create_backup
 from .gdrive import upload_to_drive, test_drive_connection
@@ -26,6 +27,7 @@ def _admin_required(view_func):
 
 
 @_admin_required
+@require_reauth
 def backup_list(request):
     backups = BackupRecord.objects.select_related('created_by').all()[:50]
     config = GoogleDriveConfig.get_config()
@@ -120,7 +122,11 @@ def upload_to_drive_view(request, pk):
 def save_drive_config(request):
     config = GoogleDriveConfig.get_config()
     config.is_enabled = "is_enabled" in request.POST
-    config.service_account_json = request.POST.get("service_account_json", "")
+    new_credentials = request.POST.get("service_account_json", "").strip()
+    if new_credentials:  # blank keeps the stored key, which is never sent to the browser
+        config.service_account_json = new_credentials
+    elif "remove_service_account" in request.POST:
+        config.service_account_json = ""
     config.folder_id = request.POST.get("folder_id", "")
     config.auto_daily_enabled = "auto_daily_enabled" in request.POST
     config.auto_3day_enabled = "auto_3day_enabled" in request.POST
@@ -150,6 +156,7 @@ def test_drive_connection_view(request):
 
 
 @_admin_required
+@require_reauth
 @require_POST
 def delete_backup(request, pk):
     backup = get_object_or_404(BackupRecord, pk=pk)
@@ -164,6 +171,7 @@ def delete_backup(request, pk):
 
 
 @_admin_required
+@require_reauth
 def download_backup(request, pk):
     """
     Download a backup file.
@@ -202,6 +210,7 @@ def download_backup(request, pk):
 # ── Encryption management ─────────────────────────────────────────────────────
 
 @_admin_required
+@require_reauth
 @require_POST
 def manage_encryption(request):
     """
@@ -374,6 +383,7 @@ def get_import_preview_status(request, preview_id):
 
 
 @_admin_required
+@require_reauth
 @require_POST
 def execute_portable_import(request):
     """

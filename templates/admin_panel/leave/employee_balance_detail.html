@@ -21,7 +21,7 @@
                 {% if employee.profile_photo %}
                 <c-avatar :src="employee.profile_photo.url" size="lg" ></c-avatar>
                 {% else %}
-                <c-avatar :initials="employee.full_name|first" size="lg" ></c-avatar>
+                <c-avatar initials="{{ employee.full_name|first }}" size="lg" ></c-avatar>
                 {% endif %}
                 <div class="text-center sm:text-left min-w-0 flex-1">
                     <h2 class="text-[15px] font-bold" style="color:var(--text)">{{ employee.full_name }}</h2>
@@ -32,7 +32,7 @@
                         <span>•</span>
                         <span>{{ employee.department|default:"Unassigned" }}</span>
                         <span>•</span>
-                        <span>Joined: {{ employee.joined_date|date:"d/m/Y" }}</span>
+                        <span>Joined: {{ employee.joined_date|ft_date }}</span>
                     </div>
                 </div>
             </div>
@@ -126,8 +126,8 @@
                             </td>
                             <td class="px-4 py-3 text-xs" style="color:var(--text-secondary)">
                                 <div>
-                                    <span class="font-medium" style="color:var(--text)">{{ req.start_date|date:"d/m/Y" }}</span>
-                                    <span style="color:var(--text-muted)">to {{ req.end_date|date:"d/m/Y" }}</span>
+                                    <span class="font-medium" style="color:var(--text)">{{ req.start_date|ft_date }}</span>
+                                    <span style="color:var(--text-muted)">to {{ req.end_date|ft_date }}</span>
                                 </div>
                             </td>
                             <td class="px-4 py-3 text-center text-xs font-bold" style="color:var(--text)">

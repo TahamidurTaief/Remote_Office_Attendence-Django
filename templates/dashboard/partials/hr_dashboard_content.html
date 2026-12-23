@@ -8,13 +8,13 @@
       </div>
       <div class="flex items-center gap-2">
         <a href="{% url 'employees:master_list' %}" class="ft-btn ft-btn-primary ft-btn-sm">
-          Employee Master SSOT
+          Employees
         </a>
       </div>
     </div>
 
     <!-- HR KPI Row -->
-    <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
       <c-kpi-widget title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">
       </c-kpi-widget>
 

@@ -1,0 +1,34 @@
+"""Short per-user cache for the company-wide dashboard figures."""
+from collections import defaultdict
+
+from django.conf import settings
+from django.core.cache import cache
+from django.db.models import QuerySet
+from django.utils import timezone
+
+
+def _plain(value):
+    """Evaluates querysets and drops defaultdict factories, which cannot be stored."""
+    if isinstance(value, QuerySet):
+        return list(value)
+    if type(value) in (dict, defaultdict):
+        return {key: _plain(item) for key, item in value.items()}
+    if type(value) in (list, tuple):
+        return type(value)(_plain(item) for item in value)
+    return value
+
+
+def cached_dashboard_data(user, variant, build, extra=''):
+    """``build()`` returns a dict; its querysets are evaluated so a cached page runs no queries for them.
+
+    The key holds the user, so nobody sees figures outside their own data scope.
+    """
+    seconds = settings.DASHBOARD_CACHE_SECONDS
+    if not seconds:
+        return build()
+    key = f'dashboard:v1:{user.pk}:{variant}:{timezone.localdate():%Y%m%d}:{extra}'
+    data = cache.get(key)
+    if data is None:
+        data = {name: _plain(value) for name, value in build().items()}
+        cache.set(key, data, seconds)
+    return data

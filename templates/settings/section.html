@@ -1,0 +1,22 @@
+<c-settings-layout title="{{ section.title }}" subtitle="{{ section.description }}">
+  {% if section.key == 'crm' %}{% include 'crm/settings/_tabs.html' with tab='rules' %}{% endif %}
+  <form method="post" class="space-y-4" x-data="ftDirtyForm">
+    {% csrf_token %}
+    {% if errors %}<c-alert variant="error" message="Nothing was saved. Correct the marked fields."></c-alert>{% endif %}
+    <fieldset {% if not can_edit %}disabled{% endif %} class="space-y-4">
+      {% for card in cards %}
+      <c-settings-card title="{{ card.title }}" description="{{ card.description }}">
+        {% for row in card.fields %}{% include 'settings/_field.html' with field=row.field value=row.value error=row.error %}{% endfor %}
+      </c-settings-card>
+      {% endfor %}
+    </fieldset>
+    {% if can_edit %}<c-save-bar></c-save-bar>{% endif %}
+  </form>
+  {% if section.key == 'notifications' and can_edit %}
+  <form method="post" action="{% url 'settings:test_email' %}" class="ft-card p-4 flex flex-wrap items-center gap-3">
+    {% csrf_token %}
+    <p class="text-[13px] mr-auto" style="color:var(--text)">Send a test email to your own address, using the saved server.</p>
+    <c-button type="submit" variant="secondary" icon="send">Send test email</c-button>
+  </form>
+  {% endif %}
+</c-settings-layout>

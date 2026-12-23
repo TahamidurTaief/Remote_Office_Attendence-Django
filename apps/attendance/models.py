@@ -3,7 +3,7 @@ from django.db import models
 from django.conf import settings
 from django.utils import timezone
 from apps.employees.models import EmployeeProfile
-from imagekit.models import ImageSpecField, ProcessedImageField
+from imagekit.models import ProcessedImageField
 from imagekit.processors import ResizeToFill, ResizeToFit, Transpose
 
 
@@ -58,12 +58,6 @@ class Attendance(models.Model):
         options={'quality': 80},
         null=True,
         blank=True
-    )
-    photo_thumb = ImageSpecField(
-        source='photo',
-        processors=[ResizeToFill(96, 96)],
-        format='WEBP',
-        options={'quality': 70}
     )
     overtime_minutes = models.IntegerField(default=0)
     is_early_checkout = models.BooleanField(default=False)

@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.contrib.auth.decorators import login_required
 from django.urls import path, include
 from django.conf import settings
 from django.views.generic import TemplateView
@@ -10,6 +11,7 @@ import os
 import re
 import environ
 from apps.admin_panel import views as admin_panel_views
+from apps.crm.api import InboundHealth, InboundLeads
 
 env = environ.Env()
 logger = logging.getLogger(__name__)
@@ -123,6 +125,7 @@ def favicon_view(request):
 
 
 urlpatterns = [
+    path('ui/context-menu/', login_required(TemplateView.as_view(template_name='partials/context_menu_panel.html')), name='context_menu_panel'),
     path('admin/', admin.site.urls),
     path('', include('apps.accounts.urls')),
     path('audit/', include('apps.audit.urls')),
@@ -140,6 +143,10 @@ urlpatterns = [
     path('expense/', include('apps.expense.urls')),
     path('payroll/', include('apps.payroll.urls')),
     path('tenants/', include('apps.tenants.urls')),
+    path('settings/', include('apps.tenants.settings_urls')),
+    path('crm/', include('apps.crm.urls')),
+    path('api/crm/inbound/leads/', InboundLeads.as_view(), name='crm_inbound_leads'),
+    path('api/crm/inbound/health/', InboundHealth.as_view(), name='crm_inbound_health'),
     
     # PWA URLs served from root
     path('manifest.json', manifest_view, name='manifest'),
