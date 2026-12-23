@@ -32,19 +32,23 @@ def invalidate_user_permission_override_cache(sender, instance, **kwargs):
         PermissionEngine.invalidate_user_cache(instance.user)
 
 
+def _invalidate_role_members(role_id):
+    PermissionEngine.invalidate_user_ids(
+        UserRoleAssignment.objects.filter(role_id=role_id).values_list('user_id', flat=True))
+
+
 @receiver([post_save, post_delete], sender=RolePermission)
 def invalidate_role_permission_cache(sender, instance, **kwargs):
-    if instance and instance.role:
-        from apps.accounts.models import CustomUser
-        users = CustomUser.objects.filter(role_assignments__role=instance.role)
-        for user in users:
-            PermissionEngine.invalidate_user_cache(user)
+    _invalidate_role_members(instance.role_id)
 
 
 @receiver([post_save, post_delete], sender=Role)
 def invalidate_role_cache(sender, instance, **kwargs):
-    if instance:
-        from apps.accounts.models import CustomUser
-        users = CustomUser.objects.filter(role_assignments__role=instance)
-        for user in users:
-            PermissionEngine.invalidate_user_cache(user)
+    _invalidate_role_members(instance.pk)
+
+
+@receiver([post_save, post_delete], sender=settings.AUTH_USER_MODEL)
+def invalidate_new_or_deleted_user_cache(sender, instance, created=True, **kwargs):
+    """SQLite reuses the id of a deleted user; the next account must not start with their cached rights."""
+    if created:
+        PermissionEngine.invalidate_user_ids([instance.pk])

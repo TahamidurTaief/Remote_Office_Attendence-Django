@@ -89,3 +89,7 @@ issues.md
 local.properties
 .gradle/
 app/build/
+
+# One-off audit scripts and their output (contain real staff names)
+/scratch_audit*
+/backups/pre_seed/

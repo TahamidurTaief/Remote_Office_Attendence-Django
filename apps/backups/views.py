@@ -120,7 +120,11 @@ def upload_to_drive_view(request, pk):
 def save_drive_config(request):
     config = GoogleDriveConfig.get_config()
     config.is_enabled = "is_enabled" in request.POST
-    config.service_account_json = request.POST.get("service_account_json", "")
+    new_credentials = request.POST.get("service_account_json", "").strip()
+    if new_credentials:  # blank keeps the stored key, which is never sent to the browser
+        config.service_account_json = new_credentials
+    elif "remove_service_account" in request.POST:
+        config.service_account_json = ""
     config.folder_id = request.POST.get("folder_id", "")
     config.auto_daily_enabled = "auto_daily_enabled" in request.POST
     config.auto_3day_enabled = "auto_3day_enabled" in request.POST

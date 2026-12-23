@@ -72,7 +72,7 @@
   </div>
 
   {# ── Unresolved Previous Session Alert ───────────────────────────────── #}
-  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" />
+  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason"></c-unresolved-session-alert>
 
   {# ── Form Container ─────────────────────────────────────────────────── #}
   <form id="check-in-form" onsubmit="event.preventDefault(); submitCheckIn();">
@@ -447,7 +447,7 @@
   <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
 </div>
 
-<c-forgot-checkout-sheet />
+<c-forgot-checkout-sheet></c-forgot-checkout-sheet>
 
 <c-slot name="scripts">
 <script src="{% static 'js/punch_draft.js' %}"></script>

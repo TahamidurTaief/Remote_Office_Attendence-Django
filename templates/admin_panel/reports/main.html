@@ -356,7 +356,7 @@
                       {% if r.employee.profile_photo %}
                         <c-avatar :src="r.employee.profile_photo.url" size="xs" ></c-avatar>
                       {% else %}
-                        <c-avatar :initials="r.employee.full_name|make_list|first" size="xs" ></c-avatar>
+                        <c-avatar initials="{{ r.employee.full_name|make_list|first }}" size="xs" ></c-avatar>
                       {% endif %}
                       <span>{{ r.employee.full_name }}</span>
                     </div>

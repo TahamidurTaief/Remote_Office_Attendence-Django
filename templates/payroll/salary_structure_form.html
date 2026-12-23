@@ -8,8 +8,8 @@
              isEdit: {% if is_edit %}true{% else %}false{% endif %},
              structureName: '{{ structure.name|default:""|escapejs }}',
              isActive: {% if structure %}{% if structure.is_active %}true{% else %}false{% endif %}{% else %}true{% endif %},
-             availableComponents: {{ components_json|safe }},
-             initialRows: {{ existing_components_json|safe }}
+             availableComponents: {{ components_json }},
+             initialRows: {{ existing_components_json }}
          })"
          @keydown.window.ctrl.s.prevent="submitForm()"
          @keydown.window.meta.s.prevent="submitForm()">

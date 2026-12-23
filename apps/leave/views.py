@@ -190,6 +190,8 @@ class AdminLeaveDashboardView(AdminRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        from apps.workflow.services import prefetch_workflow_timelines
+        context[self.context_object_name] = prefetch_workflow_timelines(context[self.context_object_name])
         base_qs = self.get_scoped_base_queryset()
         context['pending_count'] = base_qs.filter(status='pending').count()
         context['approved_count'] = base_qs.filter(status='approved').count()
@@ -311,6 +313,7 @@ class AdminEmployeeBalancesView(AdminRequiredMixin, ListView):
     model = EmployeeProfile
     template_name = 'admin_panel/leave/employee_balances.html'
     context_object_name = 'employees'
+    paginate_by = 25
 
     def get_queryset(self):
         base_qs = get_scoped_employee_queryset(self.request.user)

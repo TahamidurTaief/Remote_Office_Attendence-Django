@@ -140,6 +140,7 @@ urlpatterns = [
     path('expense/', include('apps.expense.urls')),
     path('payroll/', include('apps.payroll.urls')),
     path('tenants/', include('apps.tenants.urls')),
+    path('settings/', include('apps.tenants.settings_urls')),
     
     # PWA URLs served from root
     path('manifest.json', manifest_view, name='manifest'),

@@ -182,9 +182,13 @@ def serialize_expenses(qs):
 
 
 
+SQLITE_BACKUP_TIMEOUT = 20  # seconds to wait for open write transactions
+
+
 def _backup_sqlite(db_filepath):
     import sqlite3
     import tempfile
+    import time
     from django.db import connection
 
     connection.ensure_connection()
@@ -197,8 +201,15 @@ def _backup_sqlite(db_filepath):
     dst_conn = None
     try:
         dst_conn = sqlite3.connect(tmp_path)
+        deadline = time.monotonic() + SQLITE_BACKUP_TIMEOUT
+
+        def give_up_when_locked(status, remaining, total):
+            # Without this, backup() retries forever while a write transaction is open.
+            if status in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED) and time.monotonic() > deadline:
+                raise RuntimeError("The database is busy with another change. Try the backup again in a moment.")
+
         with dst_conn:
-            src_conn.backup(dst_conn)
+            src_conn.backup(dst_conn, progress=give_up_when_locked)
         dst_conn.close()
         dst_conn = None
 

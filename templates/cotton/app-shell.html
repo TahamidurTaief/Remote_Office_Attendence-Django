@@ -68,8 +68,12 @@
   <script defer src="{% static 'js/csrf_provider.js' %}"></script>
   <script src="{% static 'vendor/htmx.min.js' %}"></script>
   <script defer src="{% static 'vendor/alpine-collapse.min.js' %}"></script>
+  <script defer src="{% static 'js/app_shell.js' %}"></script>
+  <script defer src="{% static 'js/components.js' %}"></script>
+  <script defer src="{% static 'js/sidebar.js' %}"></script>
+  <script defer src="{% static 'js/ai_chatbot.js' %}"></script>
   <script defer src="{% static 'vendor/alpine.min.js' %}"></script>
-  <script defer src="{% static 'vendor/lucide.min.js' %}"></script>
+  <script defer src="{% static 'vendor/lucide.subset.js' %}"></script>
   <script defer src="{% static 'js/offline/db.js' %}"></script>
   <script defer src="{% static 'js/offline/sync_engine.js' %}"></script>
   <script>
@@ -83,251 +87,9 @@
   </script>
 
   <script>
-    document.addEventListener('alpine:init', () => {
-      Alpine.store('moduleFilter', {
-        active: (function() {
-          const val = localStorage.getItem('ft_active_module');
-          const valid = ['all', 'overview', 'people', 'work', 'finance', 'reports', 'administration', 'main', 'account'];
-          return valid.includes(val) ? val : 'all';
-        })(),
-        set(moduleKey) {
-          const valid = ['all', 'overview', 'people', 'work', 'finance', 'reports', 'administration', 'main', 'account'];
-          this.active = valid.includes(moduleKey) ? moduleKey : 'all';
-          localStorage.setItem('ft_active_module', this.active);
-          window.dispatchEvent(new CustomEvent('module-filter-changed', { detail: { module: this.active } }));
-        },
-        isMatch(moduleKey) {
-          if (!this.active || this.active === 'all') return true;
-          if (moduleKey === 'ai_workspace') return true;
-          return this.active === moduleKey;
-        }
-      });
-
-      Alpine.store('navHistory', {
-        backStack: JSON.parse(sessionStorage.getItem('auth_back_stack') || '[]'),
-        forwardStack: JSON.parse(sessionStorage.getItem('auth_forward_stack') || '[]'),
-        canGoBack() {
-          return this.backStack.length > 1;
-        },
-        canGoForward() {
-          return this.forwardStack.length > 0;
-        },
-        goBack() {
-          if (this.canGoBack()) {
-            const current = this.backStack.pop();
-            this.forwardStack.unshift(current);
-            sessionStorage.setItem('auth_back_stack', JSON.stringify(this.backStack));
-            sessionStorage.setItem('auth_forward_stack', JSON.stringify(this.forwardStack));
-            window.location.href = this.backStack[this.backStack.length - 1];
-          } else {
-            window.history.back();
-          }
-        },
-        goForward() {
-          if (this.canGoForward()) {
-            const next = this.forwardStack.shift();
-            this.backStack.push(next);
-            sessionStorage.setItem('auth_back_stack', JSON.stringify(this.backStack));
-            sessionStorage.setItem('auth_forward_stack', JSON.stringify(this.forwardStack));
-            window.location.href = next;
-          } else {
-            window.history.forward();
-          }
-        }
-      });
-
-      Alpine.store('zoom', {
-        level: parseInt(localStorage.getItem('app_zoom_level') || '100'),
-        levels: [80, 90, 100, 110, 120],
-        init() {
-          this.apply();
-        },
-        zoomIn() {
-          const idx = this.levels.indexOf(this.level);
-          if (idx !== -1 && idx < this.levels.length - 1) {
-            this.level = this.levels[idx + 1];
-            this.save();
-          }
-        },
-        zoomOut() {
-          const idx = this.levels.indexOf(this.level);
-          if (idx !== -1 && idx > 0) {
-            this.level = this.levels[idx - 1];
-            this.save();
-          }
-        },
-        reset() {
-          this.level = 100;
-          this.save();
-        },
-        save() {
-          localStorage.setItem('app_zoom_level', this.level.toString());
-          this.apply();
-        },
-        apply() {
-          document.documentElement.style.fontSize = this.level + '%';
-        }
-      });
-    });
-
-    (function() {
-      const authPathsToSkip = ['/accounts/login/', '/accounts/logout/', '/login/', '/logout/', '/verify/', '/mfa/', '/search/'];
-      function isAuthPage(url) {
-        return authPathsToSkip.some(path => url.includes(path));
-      }
-
-      const currentUrl = window.location.pathname + window.location.search;
-      if (isAuthPage(currentUrl)) return;
-
-      let backStack = JSON.parse(sessionStorage.getItem('auth_back_stack') || '[]');
-      let forwardStack = JSON.parse(sessionStorage.getItem('auth_forward_stack') || '[]');
-
-      if (backStack.length === 0) {
-        backStack.push(currentUrl);
-      } else {
-        const lastPage = backStack[backStack.length - 1];
-        if (lastPage !== currentUrl) {
-          const fwdIndex = forwardStack.indexOf(currentUrl);
-          if (fwdIndex !== -1) {
-            const itemsToMove = forwardStack.slice(0, fwdIndex + 1);
-            backStack.push(...itemsToMove);
-            forwardStack = forwardStack.slice(fwdIndex + 1);
-          } else {
-            backStack.push(currentUrl);
-            forwardStack = [];
-          }
-        }
-      }
-
-      sessionStorage.setItem('auth_back_stack', JSON.stringify(backStack));
-      sessionStorage.setItem('auth_forward_stack', JSON.stringify(forwardStack));
-    })();
-
-    window.confirmAction = (message, onConfirm) =>
-      window.dispatchEvent(new CustomEvent('open-confirm-modal', { detail: { message, onConfirm } }));
-
-    window.showToast = (message, type = 'info', redirectUrl = null) =>
-      window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type, redirectUrl } }));
-
-    // Clear staff page cache before logout navigation; normal links navigate immediately
-    document.addEventListener('click', e => {
-      const t = e.target.closest('button, a, input[type=submit], input[type=button], [role=button], .ft-btn, .ft-nav-item, .ft-topbar-icon, .ft-page-btn, summary, [onclick], [hx-get], [hx-post]');
-      if (!t) return;
-
-      if (t.tagName === 'A' && t.href && !t.href.startsWith('#') &&
-          !t.href.includes('javascript:') && !t.getAttribute('target') &&
-          !t.hasAttribute('hx-get') && !t.hasAttribute('hx-post') &&
-          !t.getAttribute('download') && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
-        const href = t.href;
-        if (href.includes('/logout/') && typeof window.clearStaffPageCache === 'function') {
-          e.preventDefault();
-          Promise.race([window.clearStaffPageCache(), new Promise(r => setTimeout(r, 250))]).finally(() => {
-            window.location.href = href;
-          });
-        }
-      }
-    }, true);
-
-    document.addEventListener('submit', e => {
-      const form = e.target;
-      if (!form || form.tagName !== 'FORM') return;
-      const action = form.getAttribute('action') || '';
-      if (action.includes('/logout/') && !form.dataset.ftCacheCleared && typeof window.clearStaffPageCache === 'function') {
-        e.preventDefault();
-        form.dataset.ftCacheCleared = '1';
-        Promise.race([window.clearStaffPageCache(), new Promise(r => setTimeout(r, 250))]).finally(() => {
-          form.submit();
-        });
-      }
-    }, true);
-
-    // Global Google-Style Loader Controller for HTMX & Page Navigation
-    (function() {
-      let loaderTimer = null;
-      let badgeTimer = null;
-      let hideTimer = null;
-      let resetTimer = null;
-      let currentWidth = 0;
-
-      function startLoader() {
-        const loader = document.getElementById('ft-global-loader');
-        const bar = document.getElementById('ft-global-loader-bar');
-        const shimmer = document.getElementById('ft-global-loader-shimmer');
-        const badge = document.getElementById('ft-global-loading-badge');
-        const ping = document.getElementById('ft-global-loading-ping');
-        if (!loader || !bar) return;
-
-        if (hideTimer) clearTimeout(hideTimer);
-        if (resetTimer) clearTimeout(resetTimer);
-
-        loader.style.opacity = '1';
-        shimmer?.classList.add('animate-shimmer');
-        currentWidth = 15;
-        bar.style.width = currentWidth + '%';
-
-        if (loaderTimer) clearInterval(loaderTimer);
-        loaderTimer = setInterval(() => {
-          if (currentWidth < 88) {
-            currentWidth += Math.random() * 6 + 2;
-            bar.style.width = currentWidth + '%';
-          }
-        }, 180);
-
-        if (badgeTimer) clearTimeout(badgeTimer);
-        badgeTimer = setTimeout(() => {
-          if (badge && loader.style.opacity === '1') {
-            badge.style.opacity = '1';
-            badge.style.transform = 'translateY(0)';
-            ping?.classList.add('animate-ping');
-          }
-        }, 1200);
-      }
-
-      function stopLoader() {
-        const loader = document.getElementById('ft-global-loader');
-        const bar = document.getElementById('ft-global-loader-bar');
-        const shimmer = document.getElementById('ft-global-loader-shimmer');
-        const badge = document.getElementById('ft-global-loading-badge');
-        const ping = document.getElementById('ft-global-loading-ping');
-        if (!loader || !bar) return;
-
-        if (loaderTimer) clearInterval(loaderTimer);
-        if (badgeTimer) clearTimeout(badgeTimer);
-        if (hideTimer) clearTimeout(hideTimer);
-        if (resetTimer) clearTimeout(resetTimer);
-
-        bar.style.width = '100%';
-
-        if (badge) {
-          badge.style.opacity = '0';
-          badge.style.transform = 'translateY(-8px)';
-        }
-        ping?.classList.remove('animate-ping');
-
-        hideTimer = setTimeout(() => {
-          loader.style.opacity = '0';
-          resetTimer = setTimeout(() => {
-            bar.style.width = '0%';
-            currentWidth = 0;
-            shimmer?.classList.remove('animate-shimmer');
-          }, 300);
-        }, 200);
-      }
-
-      // HTMX Event Lifecycle
-      document.addEventListener('htmx:configRequest', (event) => {
-        event.detail.headers['X-CSRFToken'] = '{{ csrf_token }}';
-      });
-      document.addEventListener('htmx:configRequest', startLoader);
-      document.addEventListener('htmx:afterRequest', stopLoader);
-      document.addEventListener('htmx:responseError', stopLoader);
-      document.addEventListener('htmx:timeout', stopLoader);
-
-      // Standard Navigation Lifecycle
-      window.addEventListener('beforeunload', startLoader);
-      window.addEventListener('pageshow', stopLoader);
-    })();
+    document.addEventListener('htmx:configRequest', function (event) { event.detail.headers['X-CSRFToken'] = '{{ csrf_token }}'; });
   </script>
+
 
   <style>
     [x-cloak] { display: none !important; }
@@ -385,23 +147,6 @@
 
   {# ── Main area ──────────────────────────────────────────────────────── #}
   <div id="ft-main-content" class="ft-main flex flex-col min-h-screen transition-all duration-220 relative">
-
-    {# ── Soft Ambient Mesh Background (Light Yellow, Light Sky Blue, Light Purple, Light Indigo) ── #}
-    {% if shell_type != 'staff' %}
-    <div class="ft-ambient-bg pointer-events-none fixed inset-0 overflow-hidden z-0" aria-hidden="true">
-      {# 1. Top-left: Light Indigo #}
-      <div class="absolute -top-28 left-[8%] w-[520px] h-[520px] rounded-full opacity-45 dark:opacity-20 ft-ambient-indigo"></div>
-      
-      {# 2. Top-right: Light Yellow #}
-      <div class="absolute -top-20 right-[12%] w-[480px] h-[480px] rounded-full opacity-40 dark:opacity-15 ft-ambient-yellow"></div>
-      
-      {# 3. Mid-right: Light Sky Blue #}
-      <div class="absolute top-[32%] -right-16 w-[580px] h-[580px] rounded-full opacity-40 dark:opacity-15 ft-ambient-sky"></div>
-      
-      {# 4. Bottom-left: Light Purple #}
-      <div class="absolute bottom-5 left-[12%] w-[500px] h-[500px] rounded-full opacity-40 dark:opacity-15 ft-ambient-purple"></div>
-    </div>
-    {% endif %}
 
     {# ── Dedicated Native Mobile Header (< md) with Top-Left Back Button on All Subpages ── #}
     <div id="ft-mobile-app-header"
@@ -694,7 +439,7 @@
   </script>
 
   {% if request.user.is_authenticated %}
-  <script src="{% static 'js/notification_poller.js' %}?v=1.2"
+  <script defer src="{% static 'js/notification_poller.js' %}?v=1.3"
           data-feed-url="{% url 'notifications:feed' %}"
           data-push-config-url="{% url 'notifications:push_config' %}"
           data-push-subscription-url="{% url 'notifications:push_subscription' %}"

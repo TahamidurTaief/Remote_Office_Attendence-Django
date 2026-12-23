@@ -1,55 +1,20 @@
-<c-vars id="" label="" icon="" is_active="false" badge="" badge_text="" search_keys="" icon_img="" module=""></c-vars>
-
-<div class="ft-dropdown-group mb-1.5"
-     {% if module %}x-show="isModuleVisible('{{ module }}') && matchSearch('{{ search_keys|default:label }}')"{% else %}x-show="matchSearch('{{ search_keys|default:label }}')"{% endif %}>
-  <div class="relative group/dropdown">
-    <button type="button"
-            @click="toggleSubmenu('{{ id }}')"
-            class="ft-nav-item w-full flex items-center justify-between {% if is_active %}active{% endif %}"
-            :class="{
-              'justify-center px-0 mx-auto w-9': collapsed,
-              'active': (isSubmenuOpen('{{ id }}') && !collapsed) || (getActiveId() === '{{ id }}' && !currentOpenSubmenu) || {% if is_active %}true{% else %}false{% endif %}
-            }"
-            :aria-expanded="isSubmenuOpen('{{ id }}')"
-            aria-controls="submenu-{{ id }}"
-            :title="collapsed ? '{{ label }}' : ''">
-      <div class="flex items-center gap-2.5 min-w-0">
-        {% if icon_img %}
-          <img src="{{ icon_img }}" alt="{{ label }}" class="w-4 h-4 shrink-0 object-contain rounded-sm" loading="eager">
-        {% elif icon %}
-          <i data-lucide="{{ icon }}" class="ft-icon"></i>
-        {% endif %}
-        <span class="ft-nav-label font-semibold text-[14px]" x-show="!collapsed" x-cloak>{{ label }}</span>
-      </div>
-      <div class="flex items-center gap-1.5" x-show="!collapsed" x-cloak>
-        {% if badge_text %}
-          <span class="px-1.5 py-0.5 text-[11px] font-semibold rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">{{ badge_text }}</span>
-        {% endif %}
-        {% if badge %}
-          <span class="ft-badge-pill">{{ badge }}</span>
-        {% endif %}
-        <span class="inline-flex items-center transition-transform duration-200 text-[#1877F2] dark:text-[#60A5FA]"
-              :class="isSubmenuOpen('{{ id }}') ? 'rotate-180' : ''">
-          <i data-lucide="chevron-down" class="w-4 h-4"></i>
-        </span>
-      </div>
-    </button>
-
-    {# Accessible tooltip in collapsed desktop mode #}
-    <div x-show="collapsed"
-         role="tooltip"
-         class="ft-tooltip left-[calc(100%+6px)] top-1/2 -translate-y-1/2 bottom-auto hidden group-hover/dropdown:block"
-         x-cloak>
-      {{ label }}
-    </div>
-  </div>
-
-  {# Submenu Container (Phase 2 Menus inside Phase 1 Module) #}
-  <div id="submenu-{{ id }}"
-       x-show="(isSubmenuOpen('{{ id }}') || search) && !collapsed"
-       x-collapse.duration.200ms
-       class="pl-2 pr-1 py-1 space-y-1 bg-transparent rounded-lg my-1 border-0"
-       x-cloak>
+{% load ui_tags %}<c-vars id="" label="" icon="" is_active="" badge="" search=""></c-vars>
+{% comment %} c-sidebar-dropdown — top-level group. Opens in place, or as a flyout when the sidebar is collapsed. {% endcomment %}
+<div class="mb-0.5" x-show="matches($el.dataset.search)" data-search="{{ search|default:label }}" data-nav-group="{{ id }}">
+  <button type="button" data-nav-item tabindex="-1" @click="toggleGroup('{{ id }}', $el)"
+          class="ft-nav-item w-[calc(100%-8px)] {% if is_active %}has-active{% endif %}"
+          :aria-expanded="isOpen('{{ id }}').toString()" aria-controls="submenu-{{ id }}"
+          :title="collapsed ? '{{ label|escapejs }}' : null">
+    <i data-lucide="{{ icon }}" class="ft-icon"></i>
+    <span class="ft-nav-label text-left font-semibold text-[13px]" x-show="!collapsed">{{ label }}</span>
+    {% if badge %}<span class="ft-badge-pill" x-show="!collapsed">{{ badge|cap_badge }}</span>{% endif %}
+    <span class="inline-flex shrink-0" x-show="!collapsed" :class="isOpen('{{ id }}') && 'rotate-180'">
+      <i data-lucide="chevron-down" class="w-4 h-4"></i>
+    </span>
+  </button>
+  <div id="submenu-{{ id }}" x-show="isOpen('{{ id }}')" x-cloak role="group" aria-label="{{ label }}"
+       class="ft-submenu" :class="collapsed && 'ft-flyout'" @click.outside="closeFlyout('{{ id }}')">
+    <p class="ft-flyout-title">{{ label }}</p>
     {{ slot }}
   </div>
 </div>

@@ -107,7 +107,7 @@ class ProjectListView(AdminRequiredMixin, ListView):
         if branch_filter:
             queryset = queryset.filter(branch_id=branch_filter)
 
-        return queryset.order_by('-created_at')
+        return queryset.order_by('-created_at', '-pk')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -431,7 +431,7 @@ class TaskTemplateListView(AdminRequiredMixin, ListView):
         search_query = self.request.GET.get('search', '')
         if search_query:
             queryset = queryset.filter(name__icontains=search_query)
-        return queryset.order_by('-created_at')
+        return queryset.order_by('-created_at', '-pk')
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

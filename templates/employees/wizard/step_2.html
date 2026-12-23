@@ -76,8 +76,7 @@
         :value="form.shift.value"
         :choices="form.shift.field.choices"
         error="{{ form.shift.errors.0 }}"
-        help="Branch schedule follow — leave blank or choose a shift override."
-      />
+        help="Branch schedule follow — leave blank or choose a shift override."></c-shift-select>
     </div>
 
     <div class="md:col-span-2">
@@ -87,8 +86,7 @@
         label="Weekly Holiday Policy"
         :value="form.weekly_holiday_policy.value"
         error="{{ form.weekly_holiday_policy.errors.0 }}"
-        help="Branch schedule follow — leave unchecked to follow branch working days."
-      />
+        help="Branch schedule follow — leave unchecked to follow branch working days."></c-weekday-checkbox-group>
     </div>
   </div>
 

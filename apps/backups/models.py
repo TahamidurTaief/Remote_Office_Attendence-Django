@@ -1,6 +1,8 @@
 from django.db import models
 from django.conf import settings
 
+from apps.tenants.secrets import EncryptedTextField
+
 
 class BackupRecord(models.Model):
     BACKUP_TYPES = [
@@ -56,7 +58,7 @@ class BackupRecord(models.Model):
 class GoogleDriveConfig(models.Model):
     """Singleton model for Google Drive configuration."""
     is_enabled = models.BooleanField(default=False)
-    service_account_json = models.TextField(
+    service_account_json = EncryptedTextField(
         blank=True,
         help_text="Paste Google Service Account JSON key here",
     )

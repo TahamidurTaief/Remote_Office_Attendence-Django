@@ -1,0 +1,26 @@
+{% comment %} c-form-field: one Django bound field with label, help and error.
+   Props:
+   - field: bound field, passed as :field="form.name"
+   - extra_class: wrapper classes
+   - suffix: text shown after the input (days, %, ...)
+{% endcomment %}
+<c-vars field="" extra_class="" suffix="" />
+{% if field.is_hidden %}{{ field }}{% elif field.field.widget.input_type == 'checkbox' and not field.field.widget.allow_multiple_selected %}
+<div class="{{ extra_class }}">
+  <label class="flex items-start gap-2.5 min-h-[44px] sm:min-h-0 py-1 cursor-pointer text-[13px]" style="color:var(--text)">
+    {{ field|styled }}
+    <span>{{ field.label }}{% if field.help_text %}<span class="ft-help-text block">{{ field.help_text }}</span>{% endif %}</span>
+  </label>
+  {% for error in field.errors %}<p class="ft-error-text" id="{{ field.id_for_label }}-error">{{ error }}</p>{% endfor %}
+</div>
+{% else %}
+<div class="flex flex-col gap-0.5 min-w-0 {{ extra_class }}">
+  <label for="{{ field.id_for_label }}" class="ft-label">{{ field.label }}{% if field.field.required %}<span class="text-red-500 ml-0.5" aria-hidden="true">*</span>{% endif %}</label>
+  <div class="flex items-center gap-2">
+    <div class="flex-1 min-w-0">{{ field|styled }}</div>
+    {% if suffix %}<span class="text-[12px] shrink-0" style="color:var(--text-muted)">{{ suffix }}</span>{% endif %}
+  </div>
+  {% for error in field.errors %}<p class="ft-error-text" id="{{ field.id_for_label }}-error">{{ error }}</p>{% empty %}
+  {% if field.help_text %}<p class="ft-help-text" id="{{ field.id_for_label }}-help">{{ field.help_text }}</p>{% endif %}{% endfor %}
+</div>
+{% endif %}

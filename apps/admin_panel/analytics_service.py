@@ -1119,7 +1119,7 @@ def get_people_leave_analytics(user, params=None, role_variant=None):
         profiles_by_id = {
             p.id: p
             for p in EmployeeProfile.objects.filter(id__in=approved_emp_ids).select_related(
-                "branch", "branch__schedule", "master_employee"
+                "branch", "branch__schedule", "master_employee__branch__schedule"
             )
         }
         policies = list(AttendancePolicy.objects.all())

@@ -211,8 +211,8 @@ class RBACRegistryService:
                         {
                             'code': 'attendance_requests',
                             'name': 'Attendance Correction Requests',
-                            'route': 'attendance:attendance_requests_list',
-                            'fallback_url': '/attendance/requests/',
+                            'route': 'attendance:admin_requests',
+                            'fallback_url': '/attendance/admin/requests/',
                             'description': 'Review employee time adjustment and missed punch requests',
                             'submenus': []
                         },
@@ -415,24 +415,24 @@ class RBACRegistryService:
                         {
                             'code': 'payroll_register',
                             'name': 'Payroll Register',
-                            'route': 'payroll:payroll_register',
-                            'fallback_url': '/payroll/register/',
+                            'route': 'payroll:reports_hub',
+                            'fallback_url': '/payroll/reports-hub/',
                             'description': 'Consolidated gross-to-net breakdown, tax, and deduction table',
                             'submenus': []
                         },
                         {
                             'code': 'bank_report',
                             'name': 'Bank Salary Transfer Report',
-                            'route': 'payroll:bank_report',
-                            'fallback_url': '/payroll/reports/bank/',
+                            'route': 'payroll:reports_hub',
+                            'fallback_url': '/payroll/reports-hub/',
                             'description': 'Export bank salary transfer batch orders and routing details',
                             'submenus': []
                         },
                         {
                             'code': 'cash_report',
                             'name': 'Cash Disbursement Report',
-                            'route': 'payroll:cash_report',
-                            'fallback_url': '/payroll/reports/cash/',
+                            'route': 'payroll:reports_hub',
+                            'fallback_url': '/payroll/reports-hub/',
                             'description': 'Physical cash pay vouchers and employee signoff registers',
                             'submenus': []
                         },
@@ -722,7 +722,72 @@ class RBACRegistryService:
                 }
             ]
         },
+
+        # 13. Settings
+        {
+            'code': 'settings',
+            'name': 'Settings',
+            'icon': 'settings',
+            'sort_order': 130,
+            'submodules': [
+                {
+                    'code': 'system_settings',
+                    'name': 'System Settings',
+                    'icon': 'sliders-horizontal',
+                    'menus': [
+                        {
+                            'code': 'company_settings',
+                            'name': 'Company Profile',
+                            'route': 'settings:company',
+                            'fallback_url': '/settings/company/',
+                            'description': 'Company identity, address, formats and currency',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'schedule_settings',
+                            'name': 'Office Schedule',
+                            'route': 'admin_panel:schedule_settings',
+                            'fallback_url': '/admin-panel/settings/schedule/',
+                            'description': 'Branch working hours and attendance policy',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'sign_in_rules',
+                            'name': 'Sign-in & Passwords',
+                            'route': 'settings:security',
+                            'fallback_url': '/settings/security/',
+                            'description': 'Password rules, lockout, session length and office network',
+                            'submenus': []
+                        },
+                        {
+                            'code': 'email_settings',
+                            'name': 'Email & Notifications',
+                            'route': 'settings:notifications',
+                            'fallback_url': '/settings/notifications/',
+                            'description': 'Mail server and reminder times',
+                            'submenus': []
+                        },
+                    ]
+                }
+            ]
+        },
+        {'code': 'reports', 'name': 'Reports & Analytics', 'icon': 'bar-chart-2', 'sort_order': 140, 'submodules': []},
+        {'code': 'audit', 'name': 'Audit Log & Trash', 'icon': 'history', 'sort_order': 150, 'submodules': []},
+        {'code': 'notifications', 'name': 'System Notifications', 'icon': 'bell', 'sort_order': 160, 'submodules': []},
     ]
+
+    # Checks outside the module/action grid. Never part of a role's defaults except for the owner roles:
+    # they widen access to salaries, roles or locked records, so an owner has to grant them deliberately.
+    SPECIAL_PERMISSIONS = [
+        ('attendance.override', 'Override attendance locks'),
+        ('employees.manage_access', 'Manage employee login access'),
+        ('employees.view_payroll', 'View salary details on employee pages'),
+        ('roles.view', 'View roles'),
+        ('roles.edit', 'Edit roles and permissions'),
+        ('schedule.manage', 'Manage all schedules'),
+        ('workflow.edit', 'Act on any workflow step'),
+    ]
+    OWNER_ROLES = ('system_owner', 'super_admin')
 
     @classmethod
     def safe_resolve_url(cls, route: str, fallback: str = "") -> str:
@@ -889,6 +954,7 @@ class RBACRegistryService:
         modules_created = 0
         actions_created = 0
         perms_created = 0
+        new_permission_ids = set()
 
         # 1. Sync Actions (add, edit, delete, update, + legacy view, create, export, approve)
         actions_map = {}
@@ -961,6 +1027,7 @@ class RBACRegistryService:
                 )
                 if created:
                     perms_created += 1
+                    new_permission_ids.add(perm.pk)
                 all_perms_to_grant.append(perm)
 
         # 4. Ensure System Owner, Super Admin, and Admin Roles exist with appropriate permissions
@@ -983,7 +1050,7 @@ class RBACRegistryService:
                 r_obj.is_system_protected = True
                 r_obj.save(update_fields=['is_system_protected'])
 
-            for p in all_perms_to_grant:
+            for p in cls.grantable_defaults(r_obj, all_perms_to_grant, new_permission_ids):
                 RolePermission.objects.get_or_create(
                     role=r_obj,
                     permission=p,
@@ -1009,7 +1076,7 @@ class RBACRegistryService:
                 r_obj.is_active = True
                 r_obj.save(update_fields=['is_active'])
             if r_code == 'manager':
-                for p in all_perms_to_grant:
+                for p in cls.grantable_defaults(r_obj, all_perms_to_grant, new_permission_ids):
                     mod_code = p.module.code
                     if any(mod_code.startswith(m) for m in ['attendance', 'leave', 'schedule', 'projects', 'tasks', 'employees', 'branches']):
                         RolePermission.objects.get_or_create(
@@ -1018,7 +1085,7 @@ class RBACRegistryService:
                             defaults={'data_scope': DataScope.BRANCH}
                         )
             elif r_code == 'project_manager':
-                for p in all_perms_to_grant:
+                for p in cls.grantable_defaults(r_obj, all_perms_to_grant, new_permission_ids):
                     mod_code = p.module.code
                     if mod_code.startswith('projects') or mod_code.startswith('tasks'):
                         RolePermission.objects.get_or_create(
@@ -1027,7 +1094,7 @@ class RBACRegistryService:
                             defaults={'data_scope': DataScope.BRANCH}
                         )
             elif r_code == 'staff':
-                for p in all_perms_to_grant:
+                for p in cls.grantable_defaults(r_obj, all_perms_to_grant, new_permission_ids):
                     mod_code = p.module.code
                     act_code = p.action.code
                     if mod_code.startswith('attendance') or mod_code.startswith('leave'):
@@ -1044,11 +1111,32 @@ class RBACRegistryService:
                             defaults={'data_scope': DataScope.TEAM}
                         )
 
+        owner_roles = list(Role.objects.filter(code__in=cls.OWNER_ROLES))
+        for codename, name in cls.SPECIAL_PERMISSIONS:
+            perm = cls.ensure_permission(codename)
+            if perm.name != name:
+                perm.name = name
+                perm.save(update_fields=['name'])
+            for role in owner_roles:
+                RolePermission.objects.get_or_create(role=role, permission=perm, defaults={'data_scope': DataScope.GLOBAL})
+
         return {
             'modules': modules_created,
             'actions': actions_created,
-            'permissions': perms_created
+            'permissions': perms_created,
+            'new_permission_ids': new_permission_ids,
         }
+
+    @classmethod
+    def grantable_defaults(cls, role, permissions, new_permission_ids):
+        """Permissions a default grant may still add to ``role``.
+
+        Owner roles always hold everything. Any other role gets the full defaults once; afterwards only
+        permissions that did not exist before, so a permission an administrator removed stays removed.
+        """
+        if role.code in cls.OWNER_ROLES or role.defaults_applied_at is None:
+            return permissions
+        return [perm for perm in permissions if perm.pk in new_permission_ids]
 
     @classmethod
     def ensure_permission(cls, codename: str):

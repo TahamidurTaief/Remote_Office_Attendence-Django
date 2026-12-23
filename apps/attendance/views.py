@@ -956,7 +956,9 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
             if eval_res.data_scope in ('own', 'team'):
                 qs = qs.filter(attendance__employee__master_employee__reporting_manager__user=user)
             elif eval_res.data_scope in ('department', 'branch'):
-                qs = PermissionEngine.filter_by_data_scope(user, qs, employee_field='attendance__employee')
+                qs = PermissionEngine.filter_by_data_scope(user, qs, 'attendance.view', employee_field='attendance__employee',
+                    branch_field='attendance__employee__branch',
+                    dept_field='attendance__employee__master_employee__department')
         return qs
         
     def get_context_data(self, **kwargs):
@@ -973,7 +975,9 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
         if is_team_scoped:
             corr_qs = corr_qs.filter(attendance__employee__master_employee__reporting_manager__user=user)
         elif not user.is_superuser and eval_res.data_scope in ('department', 'branch'):
-            corr_qs = PermissionEngine.filter_by_data_scope(user, corr_qs, employee_field='attendance__employee')
+            corr_qs = PermissionEngine.filter_by_data_scope(user, corr_qs, 'attendance.view', employee_field='attendance__employee',
+                    branch_field='attendance__employee__branch',
+                    dept_field='attendance__employee__master_employee__department')
         context['corrections'] = corr_qs
         
         # Overtime Requests (Workflow-backed)
@@ -981,7 +985,8 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
         if is_team_scoped:
             ot_qs = ot_qs.filter(employee__master_employee__reporting_manager__user=user)
         elif not user.is_superuser and eval_res.data_scope in ('department', 'branch'):
-            ot_qs = PermissionEngine.filter_by_data_scope(user, ot_qs, employee_field='employee')
+            ot_qs = PermissionEngine.filter_by_data_scope(user, ot_qs, 'attendance.view', employee_field='employee', branch_field='employee__branch',
+                dept_field='employee__master_employee__department')
         context['overtimes'] = ot_qs
         
         return context

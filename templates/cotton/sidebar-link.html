@@ -1,29 +1,19 @@
-<c-vars href="" label="" key="" pinned_keys="" search_match="" is_active="false"></c-vars>
-
-<div class="ft-submenu-item group/menu-item w-full {% if is_active %}active{% endif %}"
-     x-show="matchSearch('{{ search_match|default:label }}')"
-     onclick="if (!event.target.closest('button')) { const a = this.querySelector('a'); if (a) a.click(); }">
-  <a href="{{ href }}"
-     class="flex items-center gap-2 flex-1 min-w-0 h-full py-1.5 pl-2 text-inherit no-underline select-none">
-    <i data-lucide="circle" class="w-1.5 h-1.5 shrink-0 opacity-60"></i>
-    <span class="ft-nav-label">{{ label }}</span>
+{% load ui_tags %}<c-vars href="" label="" icon="" key="" pinned="" pinnable="" is_active="" badge="" search="" level="2"></c-vars>
+{% comment %} c-sidebar-link — one page in the sidebar. level 1 is a top-level page, 2 a page inside a dropdown. {% endcomment %}
+<div class="{% if level == '1' %}relative{% else %}ft-submenu-item w-full{% endif %} {% if is_active and level != '1' %}active{% endif %}"
+     x-show="matches($el.dataset.search)" data-search="{{ search|default:label }}">
+  <a href="{{ href }}" data-nav-item tabindex="-1" {% if is_active %}aria-current="page"{% endif %}
+     class="{% if level == '1' %}ft-nav-item {% if is_active %}active{% endif %}{% else %}ft-submenu-link{% endif %}"
+     {% if level == '1' %}:title="collapsed ? '{{ label|escapejs }}' : null"{% endif %}>
+    <i data-lucide="{{ icon|default:'circle' }}" class="{% if level == '1' %}ft-icon{% else %}ft-submenu-icon{% endif %}"></i>
+    <span class="ft-nav-label {% if level == '1' %}font-semibold text-[13px]{% endif %}" {% if level == '1' %}x-show="!collapsed"{% endif %}>{{ label }}</span>
+    {% if badge %}<span class="ft-badge-pill" {% if level == '1' %}x-show="!collapsed"{% endif %}>{{ badge|cap_badge }}</span>{% endif %}
   </a>
-  
-  {% if key and request.user.is_authenticated %}
-    {% if key in pinned_keys %}
-      <button type="button"
-              class="p-1 mr-1 rounded transition-all {% if is_active %}text-white hover:text-red-300 hover:bg-white/10 opacity-90 hover:opacity-100{% else %}text-indigo-500 dark:text-indigo-400 hover:text-red-500 dark:hover:text-red-400 hover:bg-slate-100 dark:hover:bg-slate-800 opacity-60 hover:opacity-100{% endif %}"
-              title="Unpin {{ label }}"
-              onclick="event.preventDefault(); event.stopPropagation(); window.confirmAction('Unpin {{ label }}? It will be removed from Pinned.', () => { htmx.ajax('POST', '{% url 'audit:unpin_menu' %}', {values: {menu_key: '{{ key }}'}, target: '#ft-sidebar', swap: 'outerHTML', headers: {'X-CSRFToken': '{{ csrf_token }}'}}) })">
-        <i data-lucide="pin-off" class="w-3.5 h-3.5"></i>
-      </button>
-    {% else %}
-      <button type="button"
-              class="p-1 mr-1 rounded transition-all {% if is_active %}text-white hover:bg-white/10 opacity-90 hover:opacity-100{% else %}text-slate-400 dark:text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 opacity-40 hover:opacity-100{% endif %}"
-              title="Pin {{ label }}"
-              onclick="event.preventDefault(); event.stopPropagation(); window.confirmAction('Pin {{ label }}? It will be added to Pinned.', () => { htmx.ajax('POST', '{% url 'audit:pin_menu' %}', {values: {menu_key: '{{ key }}'}, target: '#ft-sidebar', swap: 'outerHTML', headers: {'X-CSRFToken': '{{ csrf_token }}'}}) })">
-        <i data-lucide="pin" class="w-3.5 h-3.5"></i>
-      </button>
-    {% endif %}
+  {% if pinnable %}
+  <button type="button" data-pin="{{ key }}" data-pinned="{{ pinned|yesno:'1,0' }}" tabindex="-1"
+          class="ft-pin-button {% if pinned %}is-pinned{% endif %}"
+          aria-label="{% if pinned %}Unpin{% else %}Pin{% endif %} {{ label }}" title="{% if pinned %}Unpin{% else %}Pin{% endif %} {{ label }}">
+    <i data-lucide="{% if pinned %}pin-off{% else %}pin{% endif %}" class="w-3.5 h-3.5"></i>
+  </button>
   {% endif %}
 </div>

@@ -3,6 +3,7 @@ from datetime import timedelta
 from django.utils import timezone
 from apps.accounts.models import LoginProtection, CustomUser
 from apps.notifications.models import log_audit
+from apps.tenants.app_settings import section_values
 
 LOCK_DURATIONS = {
     1: 60,     # Level 1: 1 min (60s)
@@ -81,23 +82,20 @@ def check_3layer_lock(user=None, email='', ip=None, device_id=''):
 def record_failed_attempt(user=None, email='', ip=None, device_id=''):
     """
     Records a failed login attempt according to state machine rules:
-    - Fails 0-2: Normal
-    - Fail 3: Captcha required ("2 attempts remaining before lock")
-    - Fail 5: Trigger lock level 1 (1 min)
+    - Captcha and first lock (1 min) come after the counts set in Settings > Sign-in & passwords
     - Subsequent fails in observation window: Escalate lock level (2m -> 4m -> 8m -> 10m max)
     """
     now = timezone.now()
     prot = get_or_create_protection(user=user, email=email, ip=ip, device_id=device_id)
 
     prot.failed_attempts += 1
+    limits = section_values('security')
 
-    # Check captcha trigger at 3rd fail
-    if prot.failed_attempts >= 3:
+    if prot.failed_attempts >= limits['login_captcha_after']:
         prot.captcha_required = True
         log_audit(user or prot.user, 'captcha_triggered', summary=f"Captcha triggered on attempt #{prot.failed_attempts}", ip=ip)
 
-    # Check lock trigger at 5th fail or observation escalation
-    if prot.failed_attempts >= 5:
+    if prot.failed_attempts >= limits['login_lock_after']:
         next_level = min(prot.current_lock_level + 1, 5)
         if next_level == 0:
             next_level = 1

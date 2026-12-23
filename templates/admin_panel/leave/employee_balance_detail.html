@@ -21,7 +21,7 @@
                 {% if employee.profile_photo %}
                 <c-avatar :src="employee.profile_photo.url" size="lg" ></c-avatar>
                 {% else %}
-                <c-avatar :initials="employee.full_name|first" size="lg" ></c-avatar>
+                <c-avatar initials="{{ employee.full_name|first }}" size="lg" ></c-avatar>
                 {% endif %}
                 <div class="text-center sm:text-left min-w-0 flex-1">
                     <h2 class="text-[15px] font-bold" style="color:var(--text)">{{ employee.full_name }}</h2>

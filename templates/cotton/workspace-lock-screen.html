@@ -1,7 +1,7 @@
 {% comment %}
   c-workspace-lock-screen component
-  Client-side inactivity detection, full-screen glassmorphism lock screen overlay,
-  and 30s heartbeat session validation.
+  Client-side inactivity detection and full-screen lock overlay.
+  Session validity is checked by the shared poller (static/js/notification_poller.js).
 {% endcomment %}
 <div x-data="{
        isLocked: false,
@@ -9,13 +9,11 @@
        errorMessage: '',
        isSubmitting: false,
        idleTimer: null,
-       heartbeatTimer: null,
        idleThresholdMs: {% if request.user.is_authenticated %}{{ request.user.idle_timeout_minutes|default:30 }}{% else %}30{% endif %} * 60000, // Dynamic per-role timeout in ms
 
        init() {
          this.resetIdleTimer();
          this.setupActivityListeners();
-         this.startHeartbeat();
        },
 
        setupActivityListeners() {
@@ -76,39 +74,6 @@
          .catch(err => {
            this.isSubmitting = false;
            this.errorMessage = 'Connection error. Please try again.';
-         });
-       },
-
-       sendHeartbeat() {
-         if (document.hidden) return;
-         fetch('{% url "accounts:security_heartbeat" %}')
-           .then(res => {
-             if (res.status === 401) {
-               // Force-logged out by admin or session killed -> hard redirect to login
-               window.location.href = '/login/?device_notice=logged_in_elsewhere';
-             }
-           })
-           .catch(err => console.error('Heartbeat check error:', err));
-       },
-
-       startHeartbeatInterval() {
-         if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
-         if (document.hidden) return;
-         this.heartbeatTimer = setInterval(() => this.sendHeartbeat(), 30000); // 30s polling
-       },
-
-       startHeartbeat() {
-         this.startHeartbeatInterval();
-         document.addEventListener('visibilitychange', () => {
-           if (document.hidden) {
-             if (this.heartbeatTimer) {
-               clearInterval(this.heartbeatTimer);
-               this.heartbeatTimer = null;
-             }
-           } else {
-             this.sendHeartbeat();
-             this.startHeartbeatInterval();
-           }
          });
        }
      }"

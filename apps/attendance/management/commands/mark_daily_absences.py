@@ -51,7 +51,7 @@ class Command(BaseCommand):
         self.stdout.write(f'Processing absences for date: {target_date}')
 
         active_employees = EmployeeProfile.objects.filter(is_active=True).select_related(
-            'branch', 'branch__schedule', 'master_employee', 'master_employee__department'
+            'branch', 'branch__schedule', 'master_employee__branch__schedule', 'master_employee__department'
         )
         emp_ids = list(active_employees.values_list('id', flat=True))
         total_checked = len(emp_ids)

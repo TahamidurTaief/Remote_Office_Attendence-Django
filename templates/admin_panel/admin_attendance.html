@@ -183,9 +183,10 @@
                     <!-- Photo -->
                     <td>
                         {% if att.photo %}
-                        <img src="{{ att.photo_thumb.url }}"
+                        <img src="{{ att.photo.url }}?thumb=1"
                              loading="lazy"
                              data-photo-url="{{ att.photo.url }}"
+                             alt="Attendance photo of {{ att.employee.full_name }}" width="32" height="32"
                              data-photo-title="{{ att.employee.full_name }} — Attendance Photo"
                              class="w-8 h-8 rounded object-cover cursor-pointer hover:scale-105 transition-transform border"
                              style="border-color:var(--border)"

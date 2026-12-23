@@ -1,9 +1,26 @@
 from django.core.management.base import BaseCommand
 from django.contrib.auth import get_user_model
+from django.utils import timezone
 from apps.accounts.models import Module, Action, Permission, Role, RolePermission, UserRoleAssignment, DataScope
 from apps.accounts.rbac_registry import RBACRegistryService
 
 User = get_user_model()
+
+OPERATE = ('view', 'add', 'edit', 'update', 'approve', 'export')
+READ = ('view', 'export')
+
+# Keys are RBAC module prefixes; sub-menus of a module follow it.
+ROLE_PRESETS = {
+    'hr': {
+        'name': 'HR', 'description': 'People, attendance and leave for the whole company.', 'scope': DataScope.COMPANY,
+        'modules': {'employees': OPERATE, 'attendance': OPERATE, 'leave': OPERATE, 'schedule': OPERATE,
+                    'branches': READ, 'reports': READ, 'dashboard': ('view',)},
+    },
+    'finance': {
+        'name': 'Finance', 'description': 'Payroll and expense processing.', 'scope': DataScope.COMPANY,
+        'modules': {'payroll': OPERATE, 'expense': OPERATE, 'reports': READ, 'dashboard': ('view',)},
+    },
+}
 
 
 class Command(BaseCommand):
@@ -63,12 +80,17 @@ class Command(BaseCommand):
                     UserRoleAssignment.objects.get_or_create(user=su, role=admin_role)
 
         # 4. Populate production-ready default matrix permissions for saved roles
-        all_perms = list(Permission.objects.all())
+        special = [codename for codename, _ in RBACRegistryService.SPECIAL_PERMISSIONS]
+        all_perms = list(Permission.objects.exclude(codename__in=special).select_related('module', 'action'))
+        new_ids = stats['new_permission_ids']
+
+        def defaults_for(role):
+            return RBACRegistryService.grantable_defaults(role, all_perms, new_ids)
         
         # Matrix rules definition:
         # Admin: All permissions across all modules at COMPANY/GLOBAL scope
         if admin_role:
-            for p in all_perms:
+            for p in defaults_for(admin_role):
                 RolePermission.objects.get_or_create(
                     role=admin_role,
                     permission=p,
@@ -79,7 +101,7 @@ class Command(BaseCommand):
         # Full add/edit/update on attendance, leave, schedule, projects, tasks, employees directory
         # View/edit on payroll runs, expense review. Exclude core accounts security & destructive admin actions.
         if manager_role:
-            for p in all_perms:
+            for p in defaults_for(manager_role):
                 code = p.codename
                 mod_code = p.module.code
                 is_destructive = p.action.is_destructive
@@ -109,7 +131,7 @@ class Command(BaseCommand):
         # Attendance self check-in, Leave self-apply, Project/Task view & update own, Profile view
         self_service_roles = [r for r in [staff_role, Role.objects.filter(code='employee').first()] if r]
         for s_role in self_service_roles:
-            for p in all_perms:
+            for p in defaults_for(s_role):
                 code = p.codename
                 mod_code = p.module.code
                 act_code = p.action.code
@@ -175,9 +197,22 @@ class Command(BaseCommand):
                             defaults={'data_scope': DataScope.OWN}
                         )
 
-        # 5. Backfill UserRoleAssignment for existing users based on user.role
+        # Department presets. Nobody is assigned automatically: an administrator grants them.
+        for code, preset in ROLE_PRESETS.items():
+            role, _ = Role.objects.get_or_create(
+                code=code, defaults={'name': preset['name'], 'description': preset['description'], 'is_active': True})
+            for p in defaults_for(role):
+                actions = preset['modules'].get(p.module.code.split('_')[0] if p.module.code not in preset['modules'] else p.module.code)
+                if actions and p.action.code in actions:
+                    RolePermission.objects.get_or_create(role=role, permission=p, defaults={'data_scope': preset['scope']})
+
+        Role.objects.filter(defaults_applied_at__isnull=True, code__in=[
+            'system_owner', 'super_admin', 'admin', 'manager', 'project_manager', 'staff', 'employee', *ROLE_PRESETS,
+        ]).update(defaults_applied_at=timezone.now())
+
+        # 5. Give users without any role the one matching user.role
         assigned_count = 0
-        for u in User.objects.all():
+        for u in User.objects.filter(role_assignments__isnull=True):
             target_role = None
             if u.role == 'admin':
                 target_role = admin_role

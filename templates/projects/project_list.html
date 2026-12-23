@@ -127,7 +127,7 @@
 
             {% if is_paginated %}
             <c-slot name="pagination">
-                <c-pagination page_obj="{{ page_obj }}" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}{% if status_val %}status={{ status_val|urlencode }}&{% endif %}{% if branch_id %}branch={{ branch_id|urlencode }}&{% endif %}page="></c-pagination>
+                <c-pagination :page_obj="page_obj" base_url="?{% if search %}search={{ search|urlencode }}&{% endif %}{% if status_val %}status={{ status_val|urlencode }}&{% endif %}{% if branch_id %}branch={{ branch_id|urlencode }}&{% endif %}page="></c-pagination>
             </c-slot>
             {% endif %}
         </c-table>

@@ -38,6 +38,8 @@ class Command(BaseCommand):
             'tenants.Tenant',
             'tenants.TenantMembership',
             'tenants.CompanyConfiguration',
+            'tenants.TenantSetting',
+            'accounts.UserPreference',
             'accounts.CustomUser',
             'accounts.Module',
             'accounts.Action',

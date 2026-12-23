@@ -1,0 +1,29 @@
+<c-settings-layout title="Company profile" subtitle="Printed on quotations and used for every date and amount." icon="building-2">
+  <form method="post" enctype="multipart/form-data" class="space-y-4" x-data="ftDirtyForm">
+    {% csrf_token %}
+    <c-form-error-summary :form="form"></c-form-error-summary>
+    <fieldset {% if not can_edit %}disabled{% endif %} class="space-y-4">
+      <c-settings-card title="Identity" description="Shown on the letterhead.">
+        <c-form-field :field="form.company_name"></c-form-field>
+        <c-form-field :field="form.legal_name"></c-form-field>
+        <c-form-field :field="form.tin"></c-form-field>
+        <c-form-field :field="form.bin"></c-form-field>
+        <c-form-field :field="form.logo" extra_class="sm:col-span-2"></c-form-field>
+      </c-settings-card>
+      <c-settings-card title="Contact" description="How customers reach you.">
+        <c-form-field :field="form.phone"></c-form-field>
+        <c-form-field :field="form.contact_email"></c-form-field>
+        <c-form-field :field="form.website"></c-form-field>
+        <c-form-field :field="form.address" extra_class="sm:col-span-2"></c-form-field>
+      </c-settings-card>
+      <c-settings-card title="Dates and amounts" description="Applies to every page, report and PDF.">
+        <c-form-field :field="form.date_format"></c-form-field>
+        <c-form-field :field="form.time_format"></c-form-field>
+        <c-form-field :field="form.currency"></c-form-field>
+        <c-form-field :field="form.digit_grouping"></c-form-field>
+        <c-form-field :field="form.week_start"></c-form-field>
+      </c-settings-card>
+    </fieldset>
+    {% if can_edit %}<c-save-bar></c-save-bar>{% endif %}
+  </form>
+</c-settings-layout>

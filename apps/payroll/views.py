@@ -101,6 +101,7 @@ class PayrollRunListView(PayrollManagerMixin, ListView):
     model = PayrollRun
     template_name = 'payroll/payroll_run_list.html'
     context_object_name = 'runs'
+    paginate_by = 25
 
     def get_queryset(self):
         from apps.accounts.models import DataScope
@@ -686,6 +687,7 @@ class MyPayslipsView(LoginRequiredMixin, ListView):
     model = EmployeePayrollCalculation
     template_name = 'payroll/my_payslips.html'
     context_object_name = 'payslips'
+    paginate_by = 24
 
     def _resolve_linked_employee(self):
         if hasattr(self, '_cached_linked_emp'):
@@ -1675,8 +1677,9 @@ class PayrollPaymentDestinationListView(PayrollManagerMixin, View):
                     models.Q(employee_number__icontains=query)
                 )
 
+        page_obj = Paginator(employees, 25).get_page(request.GET.get('page'))
         destinations_data = []
-        for emp in employees:
+        for emp in page_obj:
             dest_info = PayrollPaymentDestinationService.get_masked_destination(emp)
             destinations_data.append({
                 'employee': emp,
@@ -1685,6 +1688,7 @@ class PayrollPaymentDestinationListView(PayrollManagerMixin, View):
 
         return render(request, 'payroll/payment_destinations.html', {
             'destinations_data': destinations_data,
+            'page_obj': page_obj,
             'query': query,
         })
 

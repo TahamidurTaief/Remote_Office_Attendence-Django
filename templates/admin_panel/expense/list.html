@@ -183,6 +183,7 @@
             </tr>
             {% endfor %}
         </c-table>
+        {% if is_paginated %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
 
         {# Expense Details Right Drawer #}
         <c-right-drawer id="expense-detail-drawer" title="Expense Claim Details" width="lg">

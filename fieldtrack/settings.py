@@ -46,7 +46,31 @@ def _parse_env_float(name, default):
 _is_prod_db = bool(os.getenv('DATABASE_URL') or os.getenv('DB_HOST'))
 DEBUG = os.getenv('DEBUG', 'False' if _is_prod_db else 'True').lower() in ('true', '1', 'yes')
 
-SECRET_KEY = os.getenv('SECRET_KEY', 'django-insecure-development-only-key-fieldtrack-attendance-2026')
+_is_running_tests = 'test' in sys.argv or 'pytest' in sys.modules
+# Secure-by-default: every production hardening switch below keys off this flag.
+IS_PRODUCTION = not DEBUG and not _is_running_tests
+
+_DEV_SECRET_KEY = 'django-insecure-development-only-key-fieldtrack-attendance-2026'
+SECRET_KEY = os.getenv('SECRET_KEY') or _DEV_SECRET_KEY
+if IS_PRODUCTION and SECRET_KEY.startswith(('django-insecure', 'change_me', 'production-secret-key')):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured(
+        'SECRET_KEY must be set to a private random value when DEBUG is off. Note that bank accounts, '
+        'backups and stored API keys are encrypted with a key derived from it, so keep it stable.'
+    )
+
+
+def _parse_env_bool(name, default=False):
+    val = os.getenv(name)
+    if val is None:
+        return default
+    norm = val.strip().lower()
+    if norm in ('true', '1', 'yes', 'on'):
+        return True
+    if norm in ('false', '0', 'no', 'off', ''):
+        return False
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured(f"Invalid boolean value for {name}: {val!r}")
 
 # Hosts Configuration (fail closed without '*' in production)
 _env_allowed = _parse_comma_separated(os.getenv('ALLOWED_HOSTS'))
@@ -55,6 +79,9 @@ ALLOWED_HOSTS = _env_allowed if _env_allowed else (
     if DEBUG else
     ['trackme.signtechlimited.com', 'localhost', '127.0.0.1']
 )
+if IS_PRODUCTION:
+    # A wildcard would re-enable Host header attacks (poisoned password-reset links).
+    ALLOWED_HOSTS = [host for host in ALLOWED_HOSTS if host != '*']
 
 # CSRF Trusted Origins
 _default_csrf_origins = [
@@ -68,7 +95,9 @@ _default_csrf_origins = [
     'http://erp-signtech.taieflab.com',
 ]
 _env_csrf_origins = _parse_comma_separated(os.getenv('CSRF_TRUSTED_ORIGINS'))
-CSRF_TRUSTED_ORIGINS = _env_csrf_origins if _env_csrf_origins else _default_csrf_origins
+CSRF_TRUSTED_ORIGINS = _env_csrf_origins if _env_csrf_origins else [
+    origin for origin in _default_csrf_origins if DEBUG or origin.startswith('https://')
+]
 
 # Reverse Proxy SSL Header (For Traefik / Coolify / Nginx)
 SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
@@ -89,12 +118,15 @@ SECURE_CONTENT_TYPE_NOSNIFF = True
 X_FRAME_OPTIONS = 'DENY'
 SECURE_REFERRER_POLICY = 'same-origin'
 
-SECURE_SSL_REDIRECT = os.getenv('SECURE_SSL_REDIRECT', 'False').lower() in ('true', '1', 'yes')
-SESSION_COOKIE_SECURE = os.getenv('SESSION_COOKIE_SECURE', 'False').lower() in ('true', '1', 'yes')
-CSRF_COOKIE_SECURE = os.getenv('CSRF_COOKIE_SECURE', 'False').lower() in ('true', '1', 'yes')
-SECURE_HSTS_SECONDS = _parse_env_int('SECURE_HSTS_SECONDS', 0)
-SECURE_HSTS_INCLUDE_SUBDOMAINS = False
-SECURE_HSTS_PRELOAD = False
+# On in production unless an environment variable explicitly turns them off.
+SECURE_SSL_REDIRECT = _parse_env_bool('SECURE_SSL_REDIRECT', IS_PRODUCTION)
+SESSION_COOKIE_SECURE = _parse_env_bool('SESSION_COOKIE_SECURE', IS_PRODUCTION)
+CSRF_COOKIE_SECURE = _parse_env_bool('CSRF_COOKIE_SECURE', IS_PRODUCTION)
+SECURE_HSTS_SECONDS = _parse_env_int('SECURE_HSTS_SECONDS', 30 * 24 * 60 * 60 if IS_PRODUCTION else 0)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = _parse_env_bool('SECURE_HSTS_INCLUDE_SUBDOMAINS', IS_PRODUCTION)
+SECURE_HSTS_PRELOAD = _parse_env_bool('SECURE_HSTS_PRELOAD', False)
+# W021: browsers only preload registrable domains; this app is served from a subdomain.
+SILENCED_SYSTEM_CHECKS = ['security.W021']
 TRUST_X_FORWARDED_FOR = os.getenv('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
 
 WEB_PUSH_PUBLIC_KEY = os.getenv('WEB_PUSH_PUBLIC_KEY', '')
@@ -116,7 +148,6 @@ INSTALLED_APPS = [
     'django_tailwind_cli',
     'imagekit',
     'django_cotton',
-    'django_browser_reload',
     
     # Local apps
     'apps.tenants',
@@ -139,7 +170,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.gzip.GZipMiddleware',
+    'fieldtrack.html_minify.HtmlWhitespaceMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    'fieldtrack.csp.ContentSecurityPolicyMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -150,13 +183,15 @@ MIDDLEWARE = [
     'apps.audit.middleware.AuditRequestContextMiddleware',
     'apps.accounts.middleware.SuspendedEmployeeMiddleware',
     'apps.accounts.middleware.SessionDeviceMiddleware',
+    'apps.accounts.middleware.SignInRulesMiddleware',
     'apps.accounts.middleware.MFARequiredMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
 
 if DEBUG:
-    MIDDLEWARE.insert(3, 'django_browser_reload.middleware.BrowserReloadMiddleware')
+    INSTALLED_APPS.append('django_browser_reload')
+    MIDDLEWARE.insert(4, 'django_browser_reload.middleware.BrowserReloadMiddleware')
 
 
 ROOT_URLCONF = 'fieldtrack.urls'
@@ -176,6 +211,7 @@ TEMPLATES = [
             'loaders': [
                 ('django.template.loaders.cached.Loader', _TEMPLATE_LOADERS),
             ] if not DEBUG else _TEMPLATE_LOADERS,
+            'builtins': ['apps.accounts.templatetags.ui_tags'],
             'context_processors': [
                 'django.template.context_processors.debug',
                 'django.template.context_processors.request',
@@ -249,6 +285,40 @@ else:
 DEFAULT_TENANT_SLUG = os.getenv('DEFAULT_TENANT_SLUG', 'signtech')
 
 
+# ── CACHE ────────────────────────────────────────────────────────────────────
+# LocMem is private to each worker process, so anything security relevant must
+# use a short lifetime unless a shared Redis cache is configured.
+REDIS_URL = os.getenv('REDIS_URL', '').strip()
+CACHES = {
+    'default': {
+        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'LOCATION': REDIS_URL,
+        'KEY_PREFIX': 'fieldtrack',
+    } if REDIS_URL else {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'fieldtrack',
+        'OPTIONS': {'MAX_ENTRIES': 5000},
+    }
+}
+# Company-wide dashboard figures may be this old. Tests always see live data.
+DASHBOARD_CACHE_SECONDS = 0 if _is_running_tests else _parse_env_int('DASHBOARD_CACHE_SECONDS', 30)
+RBAC_CACHE_TIMEOUT = _parse_env_int('RBAC_CACHE_TIMEOUT', 300 if REDIS_URL else 30)
+
+
+# ── LOGGING ──────────────────────────────────────────────────────────────────
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'filters': {'redact': {'()': 'fieldtrack.log_filters.RedactSensitiveFilter'}},
+    'formatters': {'line': {'format': '{asctime} {levelname} {name} {message}', 'style': '{'}},
+    'handlers': {
+        'console': {'class': 'logging.StreamHandler', 'formatter': 'line', 'filters': ['redact']},
+    },
+    'root': {'handlers': ['console'], 'level': os.getenv('LOG_LEVEL', 'WARNING' if DEBUG or _is_running_tests else 'INFO')},
+    'loggers': {'django': {'handlers': ['console'], 'level': 'WARNING' if _is_running_tests else 'INFO', 'propagate': False}},
+}
+
+
 # ── PASSWORD VALIDATION ──────────────────────────────────────────────────────
 
 AUTH_PASSWORD_VALIDATORS = [
@@ -256,7 +326,7 @@ AUTH_PASSWORD_VALIDATORS = [
         'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator',
     },
     {
-        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'NAME': 'apps.accounts.password_policy.CompanyPasswordValidator',
     },
     {
         'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator',
@@ -315,7 +385,6 @@ STORAGES = {
 }
 
 MEDIA_URL = '/media/'
-_is_running_tests = 'test' in sys.argv or 'pytest' in sys.modules
 if _is_running_tests:
     _test_media_dir = tempfile.mkdtemp(prefix='fieldtrack_test_media_')
     atexit.register(shutil.rmtree, _test_media_dir, ignore_errors=True)
@@ -339,7 +408,7 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 LOGIN_URL = '/login/'
 LOGIN_REDIRECT_URL = '/'
 LOGOUT_REDIRECT_URL = '/login/'
-SESSION_COOKIE_AGE = 30 * 24 * 60 * 60  # 30 days
+SESSION_COOKIE_AGE = _parse_env_int('SESSION_COOKIE_AGE', 30 * 24 * 60 * 60)  # absolute limit; idle limits come from Settings
 SESSION_SAVE_EVERY_REQUEST = False
 SESSION_EXPIRY_REFRESH_INTERVAL = 3600  # Refresh sliding expiry at most once per hour
 
@@ -372,20 +441,9 @@ WORKING_DAYS = [0, 1, 2, 3, 5, 6]
 
 # ── EMAIL CONFIGURATION ──────────────────────────────────────────────────────
 
-def _parse_env_bool(name, default=False):
-    val = os.getenv(name)
-    if val is None:
-        return default
-    norm = val.strip().lower()
-    if norm in ('true', '1', 'yes', 'on'):
-        return True
-    if norm in ('false', '0', 'no', 'off', ''):
-        return False
-    from django.core.exceptions import ImproperlyConfigured
-    raise ImproperlyConfigured(f"Invalid boolean value for {name}: {val!r}")
-
-
-EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', 'django.core.mail.backends.smtp.EmailBackend') or 'django.core.mail.backends.smtp.EmailBackend'
+EMAIL_BACKEND = os.getenv('EMAIL_BACKEND', '') or 'django.core.mail.backends.smtp.EmailBackend'
+if EMAIL_BACKEND == 'django.core.mail.backends.smtp.EmailBackend':
+    EMAIL_BACKEND = 'apps.notifications.email_backend.CompanyEmailBackend'  # SMTP server from Settings, else from here
 EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.gmail.com') or 'smtp.gmail.com'
 EMAIL_PORT = _parse_env_int('EMAIL_PORT', 587)
 EMAIL_USE_TLS = _parse_env_bool('EMAIL_USE_TLS', default=True)
@@ -406,7 +464,6 @@ COTTON_SNAKE_CASED_NAMES = False
 
 TENANCY_ENABLED = True
 TENANT_UI_ENABLED = False
-DEFAULT_TENANT_SLUG = 'signtech'
 
 
 # ── DJANGO DEBUG TOOLBAR CONFIGURATION ───────────────────────────────────────

@@ -1,4 +1,5 @@
 import csv
+import json
 import calendar as cal_mod
 from datetime import datetime, date as _date, timedelta
 from collections import defaultdict
@@ -11,6 +12,7 @@ from django.db.models import Count, Q, Prefetch
 from django.core.paginator import Paginator
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
 from dateutil.relativedelta import relativedelta
 from reportlab.lib.pagesizes import A4
 from reportlab.lib import colors
@@ -18,6 +20,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
+from apps.accounts.permissions import has_perm_cached
 from apps.accounts.rbac_models import DataScope
 from django.views.generic import TemplateView, ListView, View, FormView, DetailView, CreateView
 from apps.attendance.models import Attendance
@@ -921,7 +924,7 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
         employees = employees.filter(id=employee_id)
     if branch_id:
         employees = filter_employees_by_canonical_branch(employees, branch_id)
-    employees = {emp.id: emp for emp in employees.select_related('branch', 'branch__schedule', 'master_employee', 'user')}
+    employees = {emp.id: emp for emp in employees.select_related('branch__schedule', 'master_employee__branch__schedule', 'user')}
 
     valid_employee_ids = list(employees.keys())
     if not valid_employee_ids:
@@ -1986,7 +1989,7 @@ class ExportLeaveReportCSVView(AdminRequiredMixin, View):
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
         qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
-            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type', 'reviewed_by'
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type', 'reviewed_by'
         ).order_by('-start_date')
 
         if date_from:
@@ -2086,7 +2089,7 @@ class ExportLeaveReportPDFView(AdminRequiredMixin, View):
         is_global = request.user.is_superuser or scope in (DataScope.GLOBAL, DataScope.COMPANY)
 
         qs = get_scoped_leave_requests(request.user, permission_code='reports.export').select_related(
-            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type'
+            'employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type'
         ).order_by('-start_date')
 
         if date_from:
@@ -2222,7 +2225,7 @@ def export_leave_monthly_xlsx(request):
 
     base_employees = get_scoped_employee_queryset(request.user, permission_code='reports.export').filter(
         is_active=True
-    ).select_related('branch', 'branch__schedule', 'master_employee').order_by('full_name')
+    ).select_related('branch__schedule', 'master_employee__branch__schedule').order_by('full_name')
     employees = base_employees
     if emp_id:
         employees = employees.filter(id=emp_id)
@@ -2233,7 +2236,7 @@ def export_leave_monthly_xlsx(request):
     leave_types = list(LeaveType.objects.all().order_by('name'))
     base_leave_requests = get_scoped_leave_requests(request.user, permission_code='reports.export').filter(
         start_date__lte=month_end, end_date__gte=month_start
-    ).select_related('employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee', 'leave_type')
+    ).select_related('employee', 'employee__branch', 'employee__branch__schedule', 'employee__master_employee__branch__schedule', 'leave_type')
     leave_requests = list(base_leave_requests)
 
     branch_holidays, global_holidays, schedule_map = _build_leave_holiday_context(
@@ -4518,18 +4521,25 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
         context['role_variant'] = variant
         context['user_employee'] = getattr(self.request.user, 'employee_master', None)
 
-        if variant == 'admin':
-            context.update(get_admin_dashboard_data(self.request.user, request=self.request))
-        elif variant == 'hr':
-            context.update(get_hr_dashboard_data(self.request.user))
-        elif variant == 'manager':
-            context.update(get_manager_dashboard_data(self.request.user))
+        from .dashboard_cache import cached_dashboard_data
+        user = self.request.user
+        if variant == 'employee':
+            context.update(get_employee_dashboard_data(user))  # check-in state must be live
         else:
-            context.update(get_employee_dashboard_data(self.request.user))
+            build = {
+                'admin': lambda: get_admin_dashboard_data(user, request=self.request),
+                'hr': lambda: get_hr_dashboard_data(user),
+                'manager': lambda: get_manager_dashboard_data(user),
+            }[variant]
+            context.update(cached_dashboard_data(user, variant, build))
 
         if not skip_analytics and variant in ('admin', 'hr', 'manager'):
+            from hashlib import sha1
             from .analytics_service import get_attendance_analytics
-            context.update(get_attendance_analytics(self.request.user, self.request.GET, role_variant=variant))
+            filters = sha1(self.request.GET.urlencode().encode()).hexdigest()[:16]
+            context.update(cached_dashboard_data(
+                user, f'{variant}-attendance',
+                lambda: get_attendance_analytics(user, self.request.GET, role_variant=variant), extra=filters))
 
         return context
 
@@ -4868,11 +4878,20 @@ class AIWorkspaceView(RoleRequiredMixin, TemplateView):
 
         # If on settings submodule, provide active AISetting data
         if submodule == 'settings':
+            if not has_perm_cached(self.request.user, 'settings.view') and not has_perm_cached(self.request.user, 'settings.edit'):
+                raise PermissionDenied
             from .models import AISetting
             ai_setting = AISetting.get_settings()
             context['ai_setting'] = ai_setting
             context['provider_choices'] = AISetting.PROVIDER_CHOICES
-            context['fallback_configs'] = ai_setting.fallback_configs or []
+            # Keys stay on the server; key_ref tells the save view which stored key to keep.
+            context['fallback_configs_json'] = json.dumps([
+                {
+                    'provider': fb.get('provider', ''), 'model': fb.get('model', ''), 'label': fb.get('label', ''),
+                    'is_active': bool(fb.get('is_active', True)), 'api_key': '', 'key_ref': index,
+                }
+                for index, fb in enumerate(ai_setting.fallback_configs or [])
+            ])
 
         return context
 
@@ -4934,11 +4953,14 @@ class AISettingsSaveView(RoleRequiredMixin, View):
                 parsed_fallbacks = json.loads(fallback_json)
                 if isinstance(parsed_fallbacks, list):
                     clean_fallbacks = []
+                    stored = ai_setting.fallback_configs or []
                     for idx, fb in enumerate(parsed_fallbacks):
-                        fb_key = fb.get('api_key', '').strip()
-                        # If masked, preserve existing key if available
-                        if fb_key.startswith('••••') and idx < len(ai_setting.fallback_configs):
-                            fb_key = ai_setting.fallback_configs[idx].get('api_key', '')
+                        fb_key = str(fb.get('api_key') or '').strip()
+                        key_ref = fb.get('key_ref')
+                        if not fb_key and isinstance(key_ref, int) and 0 <= key_ref < len(stored):
+                            # Keep the stored key only for the provider it was issued for.
+                            if stored[key_ref].get('provider') == fb.get('provider'):
+                                fb_key = stored[key_ref].get('api_key', '')
 
                         clean_fallbacks.append({
                             'provider': fb.get('provider', 'groq'),

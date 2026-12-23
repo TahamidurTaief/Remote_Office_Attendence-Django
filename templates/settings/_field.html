@@ -1,0 +1,41 @@
+{% if field.kind == 'bool' %}
+<label class="sm:col-span-2 flex items-start gap-2.5 py-1 min-h-[44px] sm:min-h-0 cursor-pointer text-[13px]" style="color:var(--text)">
+  <input type="checkbox" name="{{ field.key }}" class="ft-checkbox mt-0.5" {% if value %}checked{% endif %}>
+  <span>{{ field.label }}{% if field.help %}<span class="ft-help-text block">{{ field.help }}</span>{% endif %}</span>
+</label>
+{% elif field.kind == 'multi' %}
+<fieldset class="sm:col-span-2">
+  <legend class="ft-label">{{ field.label }}</legend>
+  <div class="flex flex-wrap gap-x-4 gap-y-1">
+    {% for key, label in field.choices %}
+    <label class="flex items-center gap-2 min-h-[44px] sm:min-h-[30px] text-[13px]" style="color:var(--text)">
+      <input type="checkbox" name="{{ field.key }}" value="{{ key }}" class="ft-checkbox" {% if key in value %}checked{% endif %}>{{ label }}
+    </label>
+    {% endfor %}
+  </div>
+  {% if error %}<p class="ft-error-text">{{ error }}</p>{% endif %}
+</fieldset>
+{% else %}
+<div class="flex flex-col gap-0.5 {% if field.kind == 'textarea' or field.kind == 'networks' %}sm:col-span-2{% endif %}">
+  <label class="ft-label" for="id_{{ field.key }}">{{ field.label }}</label>
+  <div class="flex items-center gap-2">
+    {% if field.kind == 'choice' %}
+    <select name="{{ field.key }}" id="id_{{ field.key }}" class="ft-input">
+      {% for key, label in field.choices %}<option value="{{ key }}" {% if key == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    {% elif field.kind == 'textarea' or field.kind == 'networks' %}
+    <textarea name="{{ field.key }}" id="id_{{ field.key }}" rows="4" class="ft-input">{{ value|default:'' }}</textarea>
+    {% elif field.kind == 'secret' %}
+    <input type="password" name="{{ field.key }}" id="id_{{ field.key }}" class="ft-input" autocomplete="new-password"
+           placeholder="{% if value %}Saved. Type to replace it.{% else %}Not set{% endif %}">
+    {% else %}
+    <input type="{% if field.kind == 'int' %}number{% elif field.kind == 'time' %}time{% elif field.kind == 'email' %}email{% else %}text{% endif %}"
+           name="{{ field.key }}" id="id_{{ field.key }}" value="{{ value|default_if_none:'' }}" class="ft-input"
+           {% if field.min is not None %}min="{{ field.min }}"{% endif %} {% if field.kind == 'int' and field.max is not None %}max="{{ field.max }}"{% endif %}
+           {% if error %}aria-invalid="true" aria-describedby="id_{{ field.key }}-error"{% endif %}>
+    {% endif %}
+    {% if field.suffix %}<span class="text-[12px] shrink-0" style="color:var(--text-muted)">{{ field.suffix }}</span>{% endif %}
+  </div>
+  {% if error %}<p class="ft-error-text" id="id_{{ field.key }}-error">{{ error }}</p>{% elif field.help %}<p class="ft-help-text">{{ field.help }}</p>{% endif %}
+</div>
+{% endif %}

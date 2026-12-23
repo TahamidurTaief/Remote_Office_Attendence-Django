@@ -74,14 +74,14 @@
             <c-datepicker name="date_from" label="From Date" value="{{ date_from|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
             <c-datepicker name="date_to" label="To Date" value="{{ date_to|default:report_date|date:'Y-m-d' }}" extra_class="w-40" ></c-datepicker>
             
-            <c-select name="employee" label="Employee" :value="selected_employee|default:''" extra_class="w-48">
+            <c-select name="employee" label="Employee" value="{{ selected_employee|default:'' }}" extra_class="w-48">
                 <option value="">All Employees</option>
                 {% for emp in employees %}
                 <option value="{{ emp.pk }}">{{ emp.full_name }}</option>
                 {% endfor %}
             </c-select>
 
-            <c-select name="branch" label="Branch" :value="selected_branch|default:''" extra_class="w-48">
+            <c-select name="branch" label="Branch" value="{{ selected_branch|default:'' }}" extra_class="w-48">
                 <option value="">All Branches</option>
                 {% for branch in branches %}
                 <option value="{{ branch.pk }}">{{ branch.name }}</option>
@@ -156,7 +156,7 @@
                             {% if row.employee.profile_photo %}
                             <c-avatar :src="row.employee.profile_photo.url" size="sm" ></c-avatar>
                             {% else %}
-                            <c-avatar :initials="row.employee.full_name|make_list|first" size="sm" ></c-avatar>
+                            <c-avatar initials="{{ row.employee.full_name|make_list|first }}" size="sm" ></c-avatar>
                             {% endif %}
                             <div>
                                 <p class="text-sm font-medium text-slate-900 dark:text-white">{{ row.employee.full_name }}</p>

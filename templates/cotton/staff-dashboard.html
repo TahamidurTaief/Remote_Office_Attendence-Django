@@ -22,8 +22,8 @@ Props:
   {# ── 1. Mobile App Header (< 768px) ────────────────────────────────── #}
   <c-mobile-app-header :employee="employee" :active_session="active_session" :unread_notifications="unread_notifications" :now="now"></c-mobile-app-header>
 
-  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason" />
-  <c-forgot-checkout-sheet />
+  <c-unresolved-session-alert :session="unresolved_session" :pending_session="pending_forgot_checkout_session" :rejected_reason="rejected_forgot_checkout_reason"></c-unresolved-session-alert>
+  <c-forgot-checkout-sheet></c-forgot-checkout-sheet>
 
   {# ── 2. Primary Attendance Card (Image 2) ───────────────────────────── #}
   <div class="bg-white dark:bg-slate-900 rounded-2xl border border-blue-200/90 dark:border-slate-800 p-4 shadow-[0_1px_4px_rgba(15,23,42,0.05)] relative overflow-hidden">

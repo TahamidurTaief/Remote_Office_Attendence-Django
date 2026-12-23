@@ -378,7 +378,10 @@ class PayrollPaymentDestinationService:
 
     @classmethod
     def get_masked_destination(cls, employee: Employee) -> dict:
-        dest = cls.get_destination(employee)
+        if 'payment_destination' in employee._state.fields_cache:  # loaded with select_related
+            dest = employee._state.fields_cache['payment_destination']
+        else:
+            dest = cls.get_destination(employee)
         if dest:
             return dest.get_masked_destination()
         # Fallback from legacy employee fields

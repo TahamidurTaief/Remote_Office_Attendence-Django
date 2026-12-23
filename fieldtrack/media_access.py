@@ -303,18 +303,18 @@ def _serve_employee_document(request, clean_path):
 
 
 def _serve_attendance_media(request, clean_path):
-    from apps.attendance.models import Attendance, AttendanceCorrection, AttendanceLocation
+    from apps.attendance.models import Attendance, AttendanceCorrectionRequest, AttendanceLocation
 
     if clean_path.startswith('attendance_corrections/'):
         corr = (
-            AttendanceCorrection.objects
-            .select_related('employee', 'employee__master_employee', 'employee__branch')
+            AttendanceCorrectionRequest.objects
+            .select_related('attendance__employee', 'attendance__employee__master_employee', 'attendance__employee__branch')
             .filter(attachment=clean_path)
             .first()
         )
         if not corr:
             raise Http404("File not found.")
-        if not user_can_access_employee_target(request.user, 'attendance.view', employee_profile=corr.employee):
+        if not user_can_access_employee_target(request.user, 'attendance.view', employee_profile=corr.attendance.employee):
             return HttpResponseForbidden("Permission Denied.")
         if not corr.attachment.storage.exists(corr.attachment.name):
             raise Http404("File not found.")
@@ -465,7 +465,60 @@ def _serve_project_media(request, clean_path):
     )
 
 
+THUMBNAIL_SIZE = (160, 160)
+THUMBNAIL_DIR = 'thumbnails'
+
+
+def _thumbnail_response(request, clean_path):
+    """A small WebP of a photo the caller was already allowed to open; browsers may keep it privately."""
+    from hashlib import sha1
+    from io import BytesIO
+
+    from django.core.files.base import ContentFile
+    from django.http import HttpResponseNotModified
+    from django.utils.http import parse_etags, quote_etag
+    from PIL import Image, ImageOps
+
+    version = f'{clean_path}:{default_storage.get_modified_time(clean_path).timestamp()}:{THUMBNAIL_SIZE}'
+    digest = sha1(version.encode()).hexdigest()
+    etag = quote_etag(digest)
+    if etag in parse_etags(request.META.get('HTTP_IF_NONE_MATCH', '')):
+        response = HttpResponseNotModified()
+    else:
+        thumb_path = f'{THUMBNAIL_DIR}/{digest[:2]}/{digest}.webp'
+        if not default_storage.exists(thumb_path):
+            try:
+                with default_storage.open(clean_path) as source, Image.open(source) as image:
+                    image.draft('RGB', THUMBNAIL_SIZE)
+                    small = ImageOps.exif_transpose(image).convert('RGB')
+                    small.thumbnail(THUMBNAIL_SIZE)
+                    buffer = BytesIO()
+                    small.save(buffer, 'WEBP', quality=78)
+            except (OSError, ValueError, Image.DecompressionBombError):
+                return None  # not an image we can read: send the original
+            default_storage.save(thumb_path, ContentFile(buffer.getvalue()))
+        response = stream_private_file(default_storage.open(thumb_path), content_type='image/webp')
+        del response['Pragma']
+    response['ETag'] = etag
+    response['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
 def protected_media_view(request, path):
+    """``?thumb=1`` on an attendance photo returns a thumbnail, after the same access check."""
+    response = _serve_media(request, path)
+    if request.GET.get('thumb') and response.status_code == 200:
+        clean_path = validate_media_relpath(path)
+        if clean_path.startswith('attendance/photos/'):
+            thumbnail = _thumbnail_response(request, clean_path)
+            if thumbnail is not None:
+                # Not response.close(): that signals the end of the request and drops the DB connection.
+                response.file_to_stream.close()
+                return thumbnail
+    return response
+
+
+def _serve_media(request, path):
     """
     Enforce traversal protection and object-level access control for private
     uploaded media in both DEBUG and non-DEBUG configurations.
@@ -476,6 +529,11 @@ def protected_media_view(request, path):
 
     if clean_path.startswith(PUBLIC_MEDIA_PREFIXES):
         return serve(request, path=clean_path, document_root=settings.MEDIA_ROOT)
+
+    # Generated copies of private photos: thumbnails are served only through ?thumb=1, which checks access.
+    # "cache/" holds the ones older versions made.
+    if clean_path.lower().startswith((f'{THUMBNAIL_DIR}/', 'cache/')):
+        raise Http404("File not found.")
 
     is_private_prefix = clean_path.startswith(PRIVATE_MEDIA_PREFIXES)
     private_asset = None
@@ -488,6 +546,8 @@ def protected_media_view(request, path):
             .first()
         )
         if not private_asset:
+            if not request.user.is_authenticated:
+                return HttpResponseForbidden("Authentication required.")
             return serve(request, path=clean_path, document_root=settings.MEDIA_ROOT)
 
     if not request.user.is_authenticated:

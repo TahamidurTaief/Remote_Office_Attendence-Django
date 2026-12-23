@@ -1,0 +1,18 @@
+<c-settings-layout title="Settings" subtitle="What needs your attention, and every settings page.">
+  <section class="ft-card p-4 sm:p-5">
+    <h2 class="text-[14px] font-semibold mb-2" style="color:var(--text)">Settings health</h2>
+    <ul class="divide-y" style="border-color:var(--border)">
+      {% for check in checks %}
+      <li class="flex items-center gap-3 py-2.5">
+        <i data-lucide="{% if check.state == 'good' %}check-circle{% else %}alert-triangle{% endif %}" class="w-4 h-4 shrink-0"
+           style="color:{% if check.state == 'good' %}var(--accent){% elif check.state == 'bad' %}var(--danger){% else %}var(--warning){% endif %}"></i>
+        <div class="min-w-0 mr-auto">
+          <p class="text-[13px] font-medium" style="color:var(--text)">{{ check.title }}</p>
+          <p class="text-[12px]" style="color:var(--text-muted)">{{ check.detail }}</p>
+        </div>
+        {% if check.url and check.state != 'good' %}<a href="{{ check.url }}" class="ft-btn ft-btn-secondary ft-btn-sm shrink-0">Fix</a>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+</c-settings-layout>

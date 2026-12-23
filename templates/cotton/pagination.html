@@ -12,7 +12,8 @@
    - extra_class: additional classes on wrapper
 {% endcomment %}
 
-{% with curr=current_page|default:page_obj.number|default:1|add:0 total=total_pages|default:page_obj.paginator.num_pages|default:1|add:0 url=base_url|default:"?page=" swap=hx_swap|default:"outerHTML" %}
+{% load ui_tags %}{% page_base as default_base %}
+{% with curr=current_page|default:page_obj.number|default:1|add:0 total=total_pages|default:page_obj.paginator.num_pages|default:1|add:0 url=base_url|default:default_base swap=hx_swap|default:"outerHTML" %}
 {% with prev_p=curr|add:"-1" next_p=curr|add:"1" %}
 <div class="flex flex-col sm:flex-row items-center justify-between gap-3 w-full py-2 px-1 {{ extra_class }}" aria-label="Pagination">
 

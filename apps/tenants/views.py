@@ -35,11 +35,7 @@ class CompanyConfigurationView(AccessMixin, View):
         if request.headers.get('Accept') == 'application/json' or request.GET.get('format') == 'json':
             return JsonResponse({'status': 'success', 'data': data})
 
-        return render(request, 'tenants/company_settings.html', {
-            'config': config,
-            'config_data': data,
-            'canonical_tenant': config.tenant,
-        })
+        return redirect('settings:company')  # the page moved; this URL stays for the JSON API
 
     def post(self, request, *args, **kwargs):
         is_json = request.content_type == 'application/json' or request.headers.get('Accept') == 'application/json'

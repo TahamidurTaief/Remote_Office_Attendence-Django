@@ -43,7 +43,7 @@
           {# AI Settings & Behavior Configuration Form #}
           <form method="post" action="{% url 'admin_panel:ai_settings_save' %}" class="space-y-4"
                 x-data="{
-                  fallbacks: {{ fallback_configs|default:'[]'|safe }},
+                  fallbacks: {{ fallback_configs_json|default:'[]' }},
                   newProvider: 'groq',
                   newModel: 'llama-3.3-70b-versatile',
                   newApiKey: '',

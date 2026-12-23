@@ -68,7 +68,12 @@ class SessionDeviceMiddleware:
                         return redirect('/login/?device_notice=logged_in_elsewhere')
 
                 # Update last_activity timestamp (throttled to avoid DB thrashing)
-                if user_session:
+                # Background polls only count as activity when the person used the page.
+                is_background_poll = (
+                    request.path in ('/notifications/feed/', '/security/heartbeat/')
+                    and request.headers.get('X-FT-User-Active') != '1'
+                )
+                if user_session and not is_background_poll:
                     now = timezone.now()
                     if not user_session.last_activity or (now - user_session.last_activity) > timedelta(seconds=60):
                         user_session.last_activity = now
@@ -84,6 +89,47 @@ class SessionDeviceMiddleware:
             request.headers.get('HX-Request') == 'true' or
             request.headers.get('Accept') == 'application/json'
         )
+
+
+class SignInRulesMiddleware:
+    """Absolute session lifetime and the office-network limit from Settings > Sign-in & passwords."""
+    ADMIN_PREFIXES = ('/admin-panel/', '/admin/', '/dashboard/', '/settings/', '/crm/', '/payroll/', '/backups/', '/audit/',
+                      '/tenants/')
+    STAFF_PREFIXES = ('/payroll/my-payslips/', '/payroll/payslips/', '/settings/personal/', '/audit/media/')
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.user.is_authenticated:
+            from apps.tenants.app_settings import section_values
+            rules = section_values('security')
+            now = int(timezone.now().timestamp())
+            started = request.session.get('signed_in_at')
+            if started is None:
+                request.session['signed_in_at'] = now
+            elif now - started > rules['session_max_days'] * 86400:
+                logout(request)
+                return redirect('/login/?device_notice=session_expired')
+            if rules['admin_networks'] and self.is_admin_path(request.path) \
+                    and not self.is_allowed(request, rules['admin_networks']):
+                from django.http import HttpResponseForbidden
+                return HttpResponseForbidden('The admin area can only be opened from the office network.')
+        return self.get_response(request)
+
+    @classmethod
+    def is_admin_path(cls, path):
+        return path.startswith(cls.ADMIN_PREFIXES) and not path.startswith(cls.STAFF_PREFIXES)
+
+    @staticmethod
+    def is_allowed(request, networks):
+        import ipaddress
+        from apps.audit.utils import get_trusted_client_ip
+        try:
+            address = ipaddress.ip_address(get_trusted_client_ip(request))
+        except ValueError:
+            return False
+        return any(address in ipaddress.ip_network(line, strict=False) for line in networks.split())
 
 
 # Paths exempt from MFA forced-setup redirect

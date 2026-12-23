@@ -84,6 +84,10 @@ class Role(models.Model):
         help_text="Protected bootstrap role (System Owner). Non-deletable, non-renamable."
     )
     is_active = models.BooleanField(default=True)
+    defaults_applied_at = models.DateTimeField(
+        null=True, blank=True, editable=False,
+        help_text="When bootstrap_rbac first applied default permissions. Later runs only add newly introduced permissions."
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

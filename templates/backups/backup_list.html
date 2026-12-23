@@ -105,7 +105,12 @@
 
             <div>
               <label class="block text-xs font-medium mb-1.5" style="color:var(--text)">Service Account JSON Credentials</label>
-              <textarea name="service_account_json" rows="6" class="ft-input w-full font-mono text-[11px] resize-none" placeholder="Paste your Google Service Account JSON key here...">{{ config.service_account_json }}</textarea>
+              <textarea name="service_account_json" rows="6" class="ft-input w-full font-mono text-[11px] resize-none" placeholder="{% if config.service_account_json %}A key is saved and encrypted. Leave blank to keep it.{% else %}Paste your Google Service Account JSON key here...{% endif %}"></textarea>
+              {% if config.service_account_json %}
+              <label class="flex items-center gap-2 text-[11px] mt-1" style="color:var(--text-secondary)">
+                <input type="checkbox" name="remove_service_account" class="rounded"> Remove the saved key
+              </label>
+              {% endif %}
               <p class="text-[11px] mt-1" style="color:var(--text-muted)">Service account key must have Drive file write access.</p>
             </div>
 

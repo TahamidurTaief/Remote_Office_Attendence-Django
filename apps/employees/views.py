@@ -1382,6 +1382,7 @@ class AssetListView(RoleRequiredMixin, ListView):
     model = Asset
     template_name = 'employees/asset_list.html'
     context_object_name = 'assets'
+    paginate_by = 25
 
     def get_queryset(self):
         qs = Asset.objects.prefetch_related('assignments__employee')
@@ -2692,6 +2693,7 @@ class ManagerDelegationListView(AdminRequiredMixin, ListView):
     model = ManagerDelegation
     template_name = 'employees/delegation_list.html'
     context_object_name = 'delegations'
+    paginate_by = 25
 
     def get_queryset(self):
         scoped_emps = get_scoped_employee_queryset(

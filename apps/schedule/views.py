@@ -18,6 +18,31 @@ from apps.branches.models import Holiday, Branch
 from apps.notifications.models import Notification
 from apps.notifications.dispatch import send_email_notification
 
+_CALENDAR_FIELDS = (
+    'id', 'title', 'source_type', 'category_label', 'edit_url', 'time_str', 'description',
+    'assigned_employees', 'project_name',
+)
+
+
+def _compact_calendar_data(weeks_data):
+    """Month data for the browser: sent once, without empty values, with styles referenced by index."""
+    styles, days = [], {}
+    for week in weeks_data:
+        for day in week:
+            items = []
+            for event in day['all_events']:
+                style = [event['color_classes'], event['dot_color_class']]
+                if style not in styles:
+                    styles.append(style)
+                item = {field: str(event[field]) for field in _CALENDAR_FIELDS if event.get(field)}
+                item['style'] = styles.index(style)
+                items.append(item)
+            if items:
+                days[day['date_str']] = items
+    return {'styles': styles, 'days': days}
+
+
+
 class CalendarMonthView(RoleRequiredMixin, View):
     required_permission = 'schedule.view'
     action_type = 'view'
@@ -601,6 +626,8 @@ class CalendarMonthView(RoleRequiredMixin, View):
                 })
             weeks_data.append(week_data)
 
+        calendar_data = _compact_calendar_data(weeks_data)
+
         # Compute next/prev months
         if month == 1:
             prev_month = 12
@@ -623,6 +650,7 @@ class CalendarMonthView(RoleRequiredMixin, View):
 
         context = {
             'weeks_data': weeks_data,
+            'calendar_data': calendar_data,
             'current_year': year,
             'current_month': month,
             'month_name': month_name,

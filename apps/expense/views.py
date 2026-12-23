@@ -185,6 +185,7 @@ class AdminExpenseListView(AdminRequiredMixin, ListView):
     model = Expense
     template_name = 'admin_panel/expense/list.html'
     context_object_name = 'expenses'
+    paginate_by = 25
 
     def get_queryset(self):
         self._authorized_base_qs = get_scoped_expense_queryset(

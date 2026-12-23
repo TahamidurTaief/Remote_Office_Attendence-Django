@@ -357,6 +357,33 @@ def get_workflow_history(target_object):
         
     return list(WorkflowAction.objects.filter(instance=instance).order_by('timestamp'))
 
+def _workflow_object_type(target_object):
+    model_name = target_object._meta.model_name
+    return 'leave_request' if model_name == 'leaverequest' else model_name
+
+
+def prefetch_workflow_timelines(objects):
+    """Load the workflow of every object on a page with a fixed number of queries."""
+    from apps.workflow.models import WorkflowInstance
+
+    objects = list(objects)
+    if not objects:
+        return objects
+    instances = {}
+    queryset = (
+        WorkflowInstance.objects
+        .filter(object_type=_workflow_object_type(objects[0]), object_id__in=[str(obj.pk) for obj in objects])
+        .select_related('definition')
+        .prefetch_related('definition__steps', 'actions__actor', 'actions__delegated_by')
+        .order_by('-initiated_at')  # newest first, as WorkflowInstance.Meta orders .first()
+    )
+    for instance in queryset:
+        instances.setdefault(instance.object_id, instance)
+    for obj in objects:
+        obj._prefetched_timeline_instance = instances.get(str(obj.pk))
+    return objects
+
+
 def get_workflow_timeline(target_object):
     """
     Returns a structured, display-ready list of timeline steps and their statuses.
@@ -369,16 +396,24 @@ def get_workflow_timeline(target_object):
     """
     from apps.workflow.models import WorkflowInstance, WorkflowAction
     
-    model_name = target_object._meta.model_name
-    object_type = 'leave_request' if model_name == 'leaverequest' else model_name
-    object_id = str(target_object.id)
-    
-    instance = WorkflowInstance.objects.filter(object_type=object_type, object_id=object_id).first()
+    prefetched = getattr(target_object, '_prefetched_timeline_instance', False)
+    if prefetched is not False:
+        instance = prefetched
+    else:
+        instance = WorkflowInstance.objects.filter(
+            object_type=_workflow_object_type(target_object), object_id=str(target_object.id)
+        ).first()
     if not instance:
         return []
-        
-    steps = list(instance.definition.steps.all().order_by('step_number'))
-    actions = list(WorkflowAction.objects.filter(instance=instance).order_by('timestamp'))
+
+    steps = sorted(instance.definition.steps.all(), key=lambda step: step.step_number)
+    if prefetched is not False:
+        actions = sorted(instance.actions.all(), key=lambda action: action.timestamp)
+    else:
+        actions = list(
+            WorkflowAction.objects.filter(instance=instance)
+            .select_related('actor', 'delegated_by').order_by('timestamp')
+        )
     
     timeline = []
     

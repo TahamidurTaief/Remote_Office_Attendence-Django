@@ -35,7 +35,7 @@ def reconcile_attendance_coverage(target_date, employee_queryset=None, now=None,
     if employee_queryset is None:
         employees = list(
             EmployeeProfile.objects.filter(is_active=True).select_related(
-                "branch", "branch__schedule", "master_employee"
+                "branch", "branch__schedule", "master_employee__branch__schedule"
             )
         )
     else:
@@ -164,7 +164,7 @@ def get_daily_attendance_job_health(today=None):
 
     employees = list(
         EmployeeProfile.objects.filter(is_active=True).select_related(
-            "branch", "branch__schedule", "master_employee"
+            "branch", "branch__schedule", "master_employee__branch__schedule"
         )
     )
     missing_dates = set()

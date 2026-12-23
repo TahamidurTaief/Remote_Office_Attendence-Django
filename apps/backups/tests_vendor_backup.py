@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TransactionTestCase
 
 from apps.backups import utils as backup_utils
 from apps.backups.models import BackupRecord, GoogleDriveConfig
@@ -17,9 +17,11 @@ from apps.employees.models import EmployeeProfile
 User = get_user_model()
 
 
-class VendorAwareBackupTests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
+class VendorAwareBackupTests(TransactionTestCase):
+    """SQLite cannot copy a database while a write transaction is open, and TestCase always holds one."""
+
+    def create_records(self):
+        cls = self
         cls.branch = Branch.objects.create(
             name="Backup Synthetic Branch", latitude=23.81, longitude=90.41, radius_meters=200
         )
@@ -35,6 +37,7 @@ class VendorAwareBackupTests(TestCase):
         )
 
     def setUp(self):
+        self.create_records()
         self.tmp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp_dir.cleanup)
         self.patch_dir = patch.object(backup_utils, "BACKUP_DIR", self.tmp_dir.name)
@@ -150,3 +153,12 @@ class VendorAwareBackupTests(TestCase):
         self.assertEqual(rec_up.status, "completed")
         self.assertFalse(rec_up.gdrive_uploaded)
         self.assertIn("Drive upload failed", rec_up.error_message)
+
+    def test_6_open_write_transaction_gives_an_error_instead_of_hanging(self):
+        from django.db import transaction
+        path = os.path.join(self.tmp_dir.name, "locked.sqlite3")
+        with patch.object(backup_utils, "SQLITE_BACKUP_TIMEOUT", 0.2), transaction.atomic():
+            Branch.objects.create(name="Uncommitted", latitude=1, longitude=1, radius_meters=50)
+            with self.assertRaisesMessage(RuntimeError, "database is busy"):
+                backup_utils._backup_sqlite(path)
+        self.assertEqual([f for f in os.listdir(self.tmp_dir.name) if f.endswith(".tmp")], [])

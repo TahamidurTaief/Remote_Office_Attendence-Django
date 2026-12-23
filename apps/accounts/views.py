@@ -681,7 +681,7 @@ class AdminLoginActivityView(LoginRequiredMixin, View):
     """
     def get(self, request):
         from apps.accounts.engine import PermissionEngine
-        if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'notifications.view').allowed):
+        if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'accounts.view').allowed):
             return redirect('/')
 
         status_filter = request.GET.get('status')
@@ -700,7 +700,7 @@ class AdminLoginActivityView(LoginRequiredMixin, View):
 
     def post(self, request):
         from apps.accounts.engine import PermissionEngine
-        if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'notifications.edit').allowed):
+        if not (request.user.is_superuser or PermissionEngine.evaluate(request.user, 'accounts.edit').allowed):
             return JsonResponse({'status': 'error', 'message': 'Forbidden'}, status=403)
 
         ids = request.POST.getlist('ids') or request.POST.get('ids', '').split(',')

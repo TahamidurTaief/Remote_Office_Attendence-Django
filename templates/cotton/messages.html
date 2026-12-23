@@ -1,0 +1,8 @@
+{% comment %} c-messages: Django messages of this request, announced to screen readers. {% endcomment %}
+{% if messages %}
+<div class="space-y-2" role="status">
+  {% for message in messages %}
+  <c-alert variant="{% if message.level_tag == 'error' %}error{% elif message.level_tag == 'warning' %}warning{% elif message.level_tag == 'info' %}info{% else %}success{% endif %}" message="{{ message }}"></c-alert>
+  {% endfor %}
+</div>
+{% endif %}
