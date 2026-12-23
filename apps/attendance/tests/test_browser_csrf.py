@@ -19,13 +19,13 @@ from playwright.sync_api import sync_playwright
 
 from apps.employees.models import EmployeeProfile
 from apps.branches.models import Branch
-from fieldtrack.testing import wait_for_server_threads
+from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 from apps.attendance.models import Attendance, AttendancePolicy, AttendanceLocation
 
 User = get_user_model()
 
 
-class CSRFBrowserIntegrationTests(StaticLiveServerTestCase):
+class CSRFBrowserIntegrationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
     """
     Automated browser test suite using real headless Chrome & Playwright:
     1. Masked token provider without document.cookie access (HttpOnly preserved).

@@ -20,14 +20,14 @@ from playwright.sync_api import sync_playwright
 
 from apps.employees.models import EmployeeProfile
 from apps.branches.models import Branch
-from fieldtrack.testing import wait_for_server_threads
+from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 from apps.attendance.models import Attendance, AttendancePolicy
 from apps.accounts.models import UserSession
 
 User = get_user_model()
 
 
-class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
+class PhotoPrepBrowserRegressionTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
     """
     Automated Playwright browser test suite verifying:
     1. 4032x3024 camera photo -> correctly oriented 1280x960 JPEG, never upscaled.

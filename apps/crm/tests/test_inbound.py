@@ -19,7 +19,7 @@ from django.utils import timezone
 
 from apps.crm.models import InboundKey, InboundRequest, Lead
 from apps.crm.services import inbound
-from fieldtrack.testing import wait_for_server_threads
+from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 
 from .base import CRMTestCase
 
@@ -179,7 +179,7 @@ class InboundTests(CRMTestCase):
         self.assertTrue(re.search('inbound', str(urls.urlpatterns)))
 
 
-class DocumentedExampleTests(LiveServerTestCase):
+class DocumentedExampleTests(LiveServerDatabaseMixin, LiveServerTestCase):
     """The examples of docs/crm_inbound_api.md run exactly as printed. Only the server name is replaced."""
     TOOLS = {'bash': ('bash', 'openssl', 'curl'), 'js': ('node',), 'php': ('php',)}
 
