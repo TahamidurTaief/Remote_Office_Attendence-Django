@@ -1,7 +1,6 @@
 import logging
 from decimal import Decimal
 from typing import Optional, Tuple, Dict, Any, List
-from django.core.cache import cache
 from django.core.exceptions import ValidationError, PermissionDenied
 from django.db import transaction
 from django.utils import timezone
@@ -28,33 +27,16 @@ class PayrollConfigurationService:
     and permission-controlled AI simulation/actions.
     """
 
-    CACHE_TIMEOUT = 3600  # 1 hour
-
-    @classmethod
-    def get_cache_key(cls, tenant_id: int) -> str:
-        return f"payroll_config:tenant_{tenant_id}:active"
-
-    @classmethod
-    def invalidate_cache(cls, tenant_id: int):
-        cache.delete(cls.get_cache_key(tenant_id))
-
     @classmethod
     def get_active_config(cls, tenant: Optional[Tenant], create_if_missing: bool = True) -> Optional[PayrollConfiguration]:
         """
         Retrieves the current active PayrollConfiguration for a tenant.
-        Cached per-tenant for sub-millisecond lookups.
+        Read from the database each time: money must never be computed with rules another worker has replaced, and a
+        cached copy needs a query to be checked anyway.
         If no configuration exists and create_if_missing is True, initializes v1 default.
         """
         if not tenant:
             return None
-
-        cache_key = cls.get_cache_key(tenant.id)
-        cached = cache.get(cache_key)
-        if cached and getattr(cached, 'tenant_id', None) == tenant.id:
-            if PayrollConfiguration.objects.filter(id=cached.id, is_active=True).exists():
-                return cached
-            else:
-                cache.delete(cache_key)
 
         config = PayrollConfiguration.objects.filter(
             tenant=tenant,
@@ -69,9 +51,6 @@ class PayrollConfigurationService:
                 ).first()
                 if not config:
                     config = cls._initialize_default_config(tenant)
-
-        if config:
-            cache.set(cache_key, config, cls.CACHE_TIMEOUT)
 
         return config
 
@@ -109,7 +88,6 @@ class PayrollConfigurationService:
             actor=None,
             reason="Auto-initialized default tenant payroll configuration v1"
         )
-        cls.invalidate_cache(tenant.id)
         return config
 
     @classmethod
@@ -183,7 +161,6 @@ class PayrollConfigurationService:
                 **sanitized
             )
 
-            cls.invalidate_cache(tenant.id)
             cls._log_audit(
                 action='version_created',
                 instance=new_config,
@@ -200,7 +177,6 @@ class PayrollConfigurationService:
                 setattr(active_config, k, v)
             active_config.save()
 
-            cls.invalidate_cache(tenant.id)
             cls._log_audit(
                 action='updated',
                 instance=active_config,
