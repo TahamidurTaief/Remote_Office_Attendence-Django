@@ -1,3 +1,4 @@
+import shutil
 import os
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
@@ -49,7 +50,7 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(
             headless=True,
-            executable_path='/usr/bin/google-chrome',
+            executable_path=os.getenv('PLAYWRIGHT_CHROME') or shutil.which('google-chrome'),
             args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu']
         )
 

@@ -148,7 +148,11 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
         self.assertEqual(AttendanceLocation.objects.filter(attendance=att, event="check_out").count(), 1)
 
     def test_concurrent_yesterday_checkout_and_today_checkin(self):
-        """Concurrent checkout of yesterday's session and today's new check-in preserve both cleanly."""
+        """Concurrent checkout of yesterday's session and today's new check-in preserve both cleanly.
+
+        Whoever gets the row lock first decides. If the check-in does, yesterday is still open and it has to be
+        refused; the same check-in then succeeds, because the checkout went through.
+        """
         today = timezone.localdate()
         yesterday = today - timedelta(days=1)
         y_att = Attendance.objects.create(
@@ -180,7 +184,16 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
                 ),
             ])
 
-        self.assertEqual(errors, [None, None])
+            self.assertIsNone(errors[0])
+            if errors[1] is not None:
+                self.assertIsInstance(errors[1], AttendanceTransactionError)
+                self.assertIn("unresolved previous check-in", str(errors[1]))
+                self.assertFalse(Attendance.objects.filter(employee=self.employee, date=today).exists())
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "type": "office"},
+                    validate_photo=False,
+                )
         y_att.refresh_from_db()
         self.assertEqual(y_att.check_out_time, overnight_out)
         self.assertEqual(
