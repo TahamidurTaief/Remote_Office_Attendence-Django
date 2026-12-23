@@ -1,0 +1,33 @@
+# PART 3 of 3 — Page weight/speed, full browser QA, release notes, pull request
+(Target: Claude Code, Opus 5.6. Short, single-run part of a 3-part plan. Do not ask questions; decide, record the decision, continue. Never claim what you did not run.)
+
+## Common rules (same in all 3 parts)
+- Work on branch `feat/crm-settings-navigation` (check it out; HEAD was `3f8cdb0`; if earlier parts already added commits, continue from the tip). Read `docs/prompts/crm-module-master-prompt.md` (original product spec, branch `claude/project-thread-2rb2ou`) and, if present, `docs/CRM_RELEASE_NOTES.md` (what earlier parts did).
+- Stack fixed: Django 5, django-cotton (never self-closing `<c-x />`), Tailwind, Alpine.js, HTMX, lucide. Tenant isolation + RBAC + audit for any new code.
+- Environment: fresh venv outside repo; PostgreSQL 16 on a local port (initdb in /tmp) with `DATABASE_URL`, long random `SECRET_KEY`, `DEBUG=True` for tests, `REQUIRE_POSTGRES_TESTS=1`. Run tests on PostgreSQL AND SQLite. Playwright + Chromium preinstalled (`/opt/pw-browsers/chromium`, `--no-sandbox`). Stop every server/DB you start.
+- Before each commit: `python scripts/verify_ui.py` + the tests of what you touched; full suite once at the end of the part. Test-first for defects. Never skip/disable a test to get green (only `skipUnless` for a truly backend-specific test, with a reason). Re-run only failing tests while fixing.
+- Small commits, push after each. Commit trailers as given by the harness. Do not rewrite git history. No images/scratch files committed.
+- At the end of the part, append a short section to `docs/CRM_RELEASE_NOTES.md` (what changed, numbers, test counts, open items) so the next part can start from it, then push. Final message to user ≤ 150 words.
+
+Parts 1 (security + green tests) and 2 (HTMX/Alpine SPA navigation) are done before this part; read their sections in `docs/CRM_RELEASE_NOTES.md`. If something from them is clearly missing, fix it first and note it.
+
+## 1. Page weight and queries (targets)
+Every authenticated page ≤ 120 KB HTML (raw) as a FULL load, partial loads (Part 2) much smaller; ≤ 30 queries (dashboards ≤ 12 on repeat visit); server p95 < 300 ms on seeded data. Known offenders at last measure: schedule month 663 KB; expenses, leave balances, tasks, attendance, employees lists 200–354 KB (admin dashboard 118 KB — keep). Build a crawler script (`scripts/measure_pages.py`) that logs in as admin and visits all non-parameterised nav URLs + list pages (page 1 and 2) + a sample of detail pages, records bytes and query counts, and run it BEFORE and AFTER. Typical root causes to remove: inline JSON of whole datasets, repeated inline `<script>`/`<style>` (move to cached static files), base64 images, giant `<select>` option lists (use async pickers), per-row modals/menus (render once, fill via data attributes), unpaginated loops, whitespace. Schedule month: render only the visible month, lazy-load event details on click via HTMX. Add per-page regression tests (`assertLess(len(content), N)` + `CaptureQueriesContext` limits). Do not just raise limits.
+
+## 2. Backend performance
+- Seed PG with 20,000 leads / 5,000 accounts / 200 employees / a year of attendance. Lists ≤ 150 ms DB time, kanban ≤ 200 ms, reports ≤ 500 ms, CSV export streams (50k rows, flat memory), import 5,000 rows in chunks. Add missing indexes (tenant+status+owner, tenant+created_at, normalised phone, etc.); record before/after.
+- Static: hashed + compressed + far-future cache; scripts deferred; lucide trimmed to used icons; fonts preloaded; images lazy; thumbnails cached (attendance photos) with private caching + ETag; one visibility-aware poller (the lock-screen heartbeat is still a second poller — merge it); dashboard aggregates cached per user 30 s in production (never in tests).
+- Lighthouse (mobile emulation) ≥ 85 performance on dashboard, CRM leads list, employees list.
+
+## 3. Full browser QA (Playwright, Chromium)
+Widths 360, 390, 768, 1024, 1280; light and dark. All pages: login, forgot/reset password, staff home + check-in, admin dashboard, sidebar (open/close/collapse/keyboard/mobile drawer/search), every Settings section, every CRM screen (overview, leads list/detail/create/convert/lost, pipeline drag-drop with required-field rejection, accounts, contacts, activities, quotation builder + PDF + approval flow, surveys, AMC/service, reports + exports, import wizard), employees, attendance reports, payroll, projects, schedule month, trash, role editor + copy role + permission preview. For each: zero console errors, zero failed requests (except expected), no horizontal scroll, no clipped/overlapping text, tap targets ≥ 44 px, visible focus, correct empty state. Fix at the shared-component level. Delete confirmation dialog verified at every call site (grep proves no `confirm()`/`alert()` left): name shown as text, Esc/Cancel, focus trap + restore, Enter doesn't confirm destructive action, works in swapped content, Undo toast restores CRM soft-deletes. Known visual items to confirm fixed: header Back/Zoom overlapping the clock on laptop widths; "Today Present" card title; roles cards overflow; dashboard block spacing; double-escaped "AMC &amp; Service" title.
+Also confirm closed (test or recorded check): dead buttons/mocks gone (Employees "Export JSON", AI chat invented sessions, "Sync Intelligence", fake insights); values passed with filters into inputs/selects not blank (guard test); Settings: every setting persisted + audited + actually used; scheduler commands idempotent and documented in `docs/scheduling.md` (crontab lines in Asia/Dhaka; "last run" in Settings health).
+
+## 4. Final gate and release
+1. Full suite on PG AND SQLite green (0 failures/errors, skips justified), `check --deploy` 0 warnings, `makemigrations --check --dry-run`, migrate from zero on PG and from a copy of an old seeded DB, `collectstatic --noinput`, `pip-audit`, `verify_ui.py`, secrets guard script, Playwright smoke at 3 widths.
+2. Write `docs/CRM_RELEASE_NOTES.md` final form: what shipped (CRM, sidebar, Settings, security, SPA navigation), before/after numbers table, test counts per backend, deploy steps (env vars, migrations, collectstatic, cron lines, worker restart, SW cache version), rollback plan, pointer to `docs/SECURITY_ROTATION.md`, known limits.
+3. Clean tree: no scratch/db/screenshot files, `git status` clean, no server/DB/container left running.
+4. Push, then open the PR to the default branch (PR body: summary, risks, test evidence, deploy steps). If `gh` is unauthenticated, give the compare URL instead.
+
+## 5. Done when
+All targets in sections 1–3 met with numbers recorded; gate in section 4 fully green; PR (or compare URL) delivered.
