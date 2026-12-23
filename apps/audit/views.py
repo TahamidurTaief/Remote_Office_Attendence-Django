@@ -1,3 +1,4 @@
+from fieldtrack.redirects import came_from
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -65,7 +66,7 @@ class TrashRestoreView(LoginRequiredMixin, RoleRequiredMixin, View):
         messages.success(request, f"Restored {entry.object_label}.")
         if request.headers.get("HX-Request") == "true":
             response = HttpResponse(status=204)
-            response["HX-Redirect"] = request.META.get("HTTP_REFERER", "/audit/trash/")
+            response["HX-Redirect"] = came_from(request, "/audit/trash/")
             return response
         return redirect("audit:trash_list")
 
@@ -86,7 +87,7 @@ class TrashPermanentDeleteView(LoginRequiredMixin, View):
             messages.error(request, "Unable to permanently delete this employee due to active historical or business dependencies.")
         if request.headers.get("HX-Request") == "true":
             response = HttpResponse(status=204)
-            response["HX-Redirect"] = request.META.get("HTTP_REFERER", "/audit/trash/")
+            response["HX-Redirect"] = came_from(request, "/audit/trash/")
             return response
         return redirect("audit:trash_list")
 
@@ -299,7 +300,7 @@ class PinMenuView(LoginRequiredMixin, View):
             response["HX-Trigger"] = "pinned-updated"
             return response
             
-        return redirect(request.META.get("HTTP_REFERER", "/"))
+        return redirect(came_from(request, "/"))
 
 
 class UnpinMenuView(LoginRequiredMixin, View):
@@ -318,7 +319,7 @@ class UnpinMenuView(LoginRequiredMixin, View):
             response["HX-Trigger"] = "pinned-updated"
             return response
             
-        return redirect(request.META.get("HTTP_REFERER", "/"))
+        return redirect(came_from(request, "/"))
 
 
 class SidebarPartialView(LoginRequiredMixin, View):

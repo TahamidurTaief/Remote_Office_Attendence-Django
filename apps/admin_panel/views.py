@@ -3,6 +3,7 @@ import json
 import calendar as cal_mod
 from datetime import datetime, date as _date, timedelta
 from collections import defaultdict
+from fieldtrack.redirects import came_from
 from fieldtrack.spreadsheets import csv_writer, save_workbook
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
@@ -20,6 +21,7 @@ from reportlab.lib import colors
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
+from apps.audit.utils import get_trusted_client_ip
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
 from apps.accounts.permissions import has_perm_cached
 from apps.accounts.rbac_models import DataScope
@@ -3910,6 +3912,13 @@ class AbsentReportView(AdminRequiredMixin, ListView):
         return context
 
 
+def _day_or_none(text):
+    try:
+        return datetime.strptime(text or '', '%Y-%m-%d').date()
+    except ValueError:
+        return None
+
+
 class ExportAbsentReportExcelView(AdminRequiredMixin, View):
     required_permission = 'reports.export'
     action_type = 'export'
@@ -3923,14 +3932,14 @@ class ExportAbsentReportExcelView(AdminRequiredMixin, View):
         import openpyxl
         from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 
-        date_from = request.GET.get('date_from')
-        date_to = request.GET.get('date_to')
+        date_from = _day_or_none(request.GET.get('date_from'))
+        date_to = _day_or_none(request.GET.get('date_to'))
         emp_id = request.GET.get('employee')
         branch_id = request.GET.get('branch')
         lt_id = request.GET.get('leave_type')
 
         scoped_employees = get_historical_scoped_employee_queryset(
-            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+            request.user, start_date=date_from, end_date=date_to, permission_code='reports.export', action='export'
         )
 
         deductions = get_unified_deductions(
@@ -4042,14 +4051,14 @@ class ExportAbsentReportPDFView(AdminRequiredMixin, View):
         from apps.leave.models import LeaveBalance
         from django.utils import timezone
 
-        date_from = request.GET.get('date_from')
-        date_to = request.GET.get('date_to')
+        date_from = _day_or_none(request.GET.get('date_from'))
+        date_to = _day_or_none(request.GET.get('date_to'))
         emp_id = request.GET.get('employee')
         branch_id = request.GET.get('branch')
         lt_id = request.GET.get('leave_type')
 
         scoped_employees = get_historical_scoped_employee_queryset(
-            request.user, start_date=date_from_obj, end_date=date_to_obj, permission_code='reports.export', action='export'
+            request.user, start_date=date_from, end_date=date_to, permission_code='reports.export', action='export'
         )
 
         deductions = get_unified_deductions(
@@ -4593,7 +4602,7 @@ class AdminLeaveRequestCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             action='leave_request_create',
             target=instance,
             summary=f"Admin created LeaveRequest for {instance.employee.full_name}: {instance.start_date} to {instance.end_date} status {instance.status}",
-            ip=self.request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
             return HttpResponse('<script>window.location.reload();</script>')
@@ -4621,7 +4630,7 @@ class AdminLeaveRequestUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             action='leave_request_edit',
             target=instance,
             summary=f"Admin updated LeaveRequest for {instance.employee.full_name}: {instance.start_date} to {instance.end_date} status {instance.status}",
-            ip=self.request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
             return HttpResponse('<script>window.location.reload();</script>')
@@ -4640,7 +4649,7 @@ class AdminLeaveRequestDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             action='leave_request_delete',
             target=instance,
             summary=f"Admin deleted LeaveRequest for {instance.employee.full_name}: {instance.start_date} to {instance.end_date}",
-            ip=request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(request) or None
         )
         instance.delete()
         if request.headers.get('HX-Request') == 'true':
@@ -4665,7 +4674,7 @@ class AdminLeaveBalanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             action='leave_balance_edit',
             target=instance,
             summary=f"Admin adjusted LeaveBalance for {instance.employee.full_name} ({instance.leave_type.name}): Total={instance.total_days}, Used={instance.used_days}",
-            ip=self.request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
             return HttpResponse('<script>window.location.reload();</script>')
@@ -4711,7 +4720,7 @@ class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Cr
             action='attendance_create',
             target=instance,
             summary=f"Admin created Attendance for {instance.employee.full_name} on {instance.date}",
-            ip=self.request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
             response = HttpResponse()
@@ -4767,7 +4776,7 @@ class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Up
             action='attendance_edit',
             target=instance,
             summary=f"Admin updated Attendance for {instance.employee.full_name} on {instance.date}",
-            ip=self.request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
             response = HttpResponse()
@@ -4815,13 +4824,13 @@ class ApproveTimeCheckView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
             action='attendance_time_check_approved',
             target=attendance,
             summary=f"Approved Time Check for {attendance.employee.full_name} on {attendance.date}",
-            ip=request.META.get('REMOTE_ADDR'),
+            ip=get_trusted_client_ip(request) or None,
         )
         if request.headers.get('HX-Request') == 'true':
             response = HttpResponse()
             response['HX-Refresh'] = 'true'
             return response
-        return redirect(request.META.get('HTTP_REFERER') or 'admin_panel:reports_daily')
+        return redirect(came_from(request) or 'admin_panel:reports_daily')
 
 
 class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
@@ -4836,7 +4845,7 @@ class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, Vi
             action='attendance_delete',
             target=instance,
             summary=f"Admin deleted Attendance for {instance.employee.full_name} on {instance.date}",
-            ip=request.META.get('REMOTE_ADDR')
+            ip=get_trusted_client_ip(request) or None
         )
         instance.delete()
         if request.headers.get('HX-Request') == 'true':

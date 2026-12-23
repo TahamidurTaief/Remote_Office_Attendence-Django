@@ -1,6 +1,8 @@
 import json
 import uuid
 from datetime import date, timedelta
+from fieldtrack.redirects import came_from
+from fieldtrack.spreadsheets import csv_writer
 from django.http import JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
@@ -952,7 +954,7 @@ class ProjectApplyTemplateView(AdminRequiredMixin, View):
                 select_for_update=True
             )
             template_id = request.POST.get('template_id')
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
 
             if not template_id:
                 messages.error(request, 'No template selected.')
@@ -1660,16 +1662,6 @@ class ProjectTypeDeleteView(AdminRequiredMixin, DeleteView):
         return super().post(request, *args, **kwargs)
 
 
-def _sanitize_csv_cell(value):
-    """Neutralize CSV/Excel formula injection on exported string cells."""
-    if value is None:
-        return ''
-    s = str(value)
-    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
-        return "'" + s
-    return s
-
-
 class _CsvEchoBuffer:
     def write(self, value):
         return value
@@ -1677,7 +1669,7 @@ class _CsvEchoBuffer:
 
 def _stream_csv(rows_iter, filename):
     from django.http import StreamingHttpResponse
-    writer = csv.writer(_CsvEchoBuffer())
+    writer = csv_writer(_CsvEchoBuffer())
     response = StreamingHttpResponse(
         (writer.writerow(row) for row in rows_iter),
         content_type='text/csv',
@@ -1729,18 +1721,18 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
                 resp_name = task.responsible_person.full_name if task.responsible_person else '-'
                 yield [
                     task.order,
-                    _sanitize_csv_cell(task.activity),
-                    _sanitize_csv_cell(resp_name),
+                    task.activity,
+                    resp_name,
                     task.planned_start or '-',
                     task.planned_finish or '-',
                     task.actual_start or '-',
                     task.actual_finish or '-',
                     task.duration_days if task.duration_days is not None else '-',
                     f"{task.progress_percent}%",
-                    _sanitize_csv_cell(task.status),
-                    _sanitize_csv_cell(task_effective_status(task)),
+                    task.status,
+                    task_effective_status(task),
                     'Yes' if task.is_milestone else 'No',
-                    _sanitize_csv_cell(task.remarks or ''),
+                    task.remarks or '',
                 ]
 
         return _stream_csv(_rows(), filename)
@@ -1763,7 +1755,7 @@ class ExportProjectManpowerCSVView(AdminRequiredMixin, View):
             for log in logs.iterator(chunk_size=200):
                 yield [
                     log.date,
-                    _sanitize_csv_cell(log.trade),
+                    log.trade,
                     log.required_count if log.required_count is not None else '-',
                     log.present_count if log.present_count is not None else '-',
                 ]
@@ -1787,12 +1779,12 @@ class ExportProjectMaterialsCSVView(AdminRequiredMixin, View):
             yield ['Material Name', 'Unit', 'Required Qty', 'Received Qty', 'Balance', 'Remarks']
             for mat in materials.iterator(chunk_size=200):
                 yield [
-                    _sanitize_csv_cell(mat.material_name),
-                    _sanitize_csv_cell(mat.unit),
+                    mat.material_name,
+                    mat.unit,
                     mat.required_qty,
                     mat.received_qty,
                     mat.balance,
-                    _sanitize_csv_cell(mat.remarks or ''),
+                    mat.remarks or '',
                 ]
 
         return _stream_csv(_rows(), f"project_{project.id}_materials.csv")
@@ -2484,7 +2476,7 @@ def task_approve_api(request, pk):
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
-        task = ProjectTask.objects.select_related('project', 'responsible_person__user').select_for_update(of=('self',)).get(pk=pk)
+        task = ProjectTask.objects.select_for_update().get(pk=pk)
 
         has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
 
@@ -3031,7 +3023,7 @@ class TaskDependencyCreateView(AdminRequiredMixin, View):
                     for err in errors:
                         messages.error(request, f'{err}')
 
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
             if referer:
                 return redirect(referer)
             if project:
@@ -3050,7 +3042,7 @@ class TaskDependencyDeleteView(AdminRequiredMixin, View):
             project_pk = dep.successor.project.pk if dep.successor.project else None
             dep.delete()
             messages.success(request, 'Task dependency removed.')
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
             if referer:
                 return redirect(referer)
             if project_pk:

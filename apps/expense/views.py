@@ -1,5 +1,8 @@
 import json
 import uuid
+from django.core.exceptions import ValidationError
+from fieldtrack.uploads import DOCUMENTS, MB, check_upload
+from fieldtrack.redirects import came_from
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, View
 from django.urls import reverse_lazy
@@ -386,7 +389,7 @@ class AdminExpenseUpdateView(AdminRequiredMixin, View):
             return JsonResponse({'success': True, 'id': expense.id})
 
         messages.success(request, f"Expense claim #{expense.id} updated successfully.")
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('expense:admin_expense_list')
@@ -571,7 +574,7 @@ class ApproveExpenseView(BaseProcessExpenseView, View):
             else:
                 messages.error(request, "This request has already been processed.")
             
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('expense:admin_expense_list')
@@ -627,7 +630,7 @@ class RejectExpenseView(BaseProcessExpenseView, View):
             else:
                 messages.error(request, "This request has already been processed.")
             
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('expense:admin_expense_list')
@@ -640,7 +643,7 @@ class ReturnExpenseView(BaseProcessExpenseView, View):
         reason = request.POST.get('reason')
         if not reason:
             messages.error(request, "Reason is required to return an expense.")
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
             if referer:
                 return redirect(referer)
             return redirect('expense:admin_expense_list')
@@ -656,6 +659,12 @@ class ReturnExpenseView(BaseProcessExpenseView, View):
                 pass
                 
         attachment = request.FILES.get('attachment')
+        if attachment:
+            try:
+                check_upload(attachment, allowed=DOCUMENTS, max_bytes=5 * MB)
+            except ValidationError as error:
+                messages.error(request, error.messages[0])
+                return redirect(came_from(request) or 'expense:admin_expense_list')
         
         wf_instance = expense.workflow_instance
         if wf_instance and not wf_instance.completed_at:
@@ -727,7 +736,7 @@ class ReturnExpenseView(BaseProcessExpenseView, View):
                     notify_users=[expense.employee.user]
                 )
             
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('expense:admin_expense_list')

@@ -3,6 +3,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
 import calendar
+from apps.audit.utils import get_trusted_client_ip
 from apps.attendance.models import Attendance
 from apps.employees.models import EmployeeProfile
 
@@ -597,7 +598,7 @@ def staff_change_password(request):
                 reason="Staff member updated account password",
                 request=request
             )
-            client_ip = request.META.get('REMOTE_ADDR')
+            client_ip = get_trusted_client_ip(request) or None
             log_audit(user, 'password_change', target=user, summary="Staff member updated account password", ip=client_ip)
 
             # Revoke other device sessions

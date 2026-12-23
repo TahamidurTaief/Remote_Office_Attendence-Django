@@ -12,7 +12,7 @@ from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
+from fieldtrack.redirects import local_path
 from django.http import JsonResponse
 from django.db.models import Q
 from django.contrib.sessions.models import Session
@@ -1365,9 +1365,7 @@ class SecurityReauthView(LoginRequiredMixin, View):
     """
     def post(self, request):
         credential = request.POST.get('reauth_credential', '').strip()
-        target_url = request.POST.get('target_url') or request.session.get('pending_reauth_target') or '/'
-        if not url_has_allowed_host_and_scheme(target_url, allowed_hosts={request.get_host()}, require_https=request.is_secure()):
-            target_url = '/'
+        target_url = local_path(request, request.POST.get('target_url') or request.session.get('pending_reauth_target'))
         reauth_scope = request.POST.get('reauth_scope', '').strip()
         sec_prof = getattr(request.user, 'security_profile', None)
 

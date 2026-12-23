@@ -97,23 +97,20 @@ def diff_snapshots(before, after):
     return changed
 
 
-_PROXY_NETWORKS = tuple(ipaddress.ip_network(net) for net in (
-    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7"))
-
-
-def _is_internal(text):
+def _is_proxy(text):
     try:
         address = ipaddress.ip_address(text)
     except ValueError:
         return False
-    return any(address in net for net in _PROXY_NETWORKS if net.version == address.version)
+    networks = (ipaddress.ip_network(net, strict=False) for net in settings.TRUSTED_PROXY_NETWORKS)
+    return any(address in net for net in networks if net.version == address.version)
 
 
 def get_trusted_client_ip(request):
     """The visitor's address, which the visitor cannot choose.
 
-    X-Forwarded-For counts only when the request reached us through a proxy on our own network. The proxy adds the
-    address it saw at the end, so the last outside address is the real one; anything before it was sent by the visitor.
+    X-Forwarded-For counts only when the request reached us from an address in TRUSTED_PROXY_NETWORKS. The proxy adds
+    the address it saw at the end, so the last other address is the real one; anything before it was sent by the visitor.
     TRUST_X_FORWARDED_FOR=True takes the first address instead, for a chain of proxies that rewrites the header.
     """
     if not request or not hasattr(request, "META"):
@@ -121,10 +118,10 @@ def get_trusted_client_ip(request):
     remote = request.META.get("REMOTE_ADDR") or ""
     hops = [hop.strip() for hop in request.META.get("HTTP_X_FORWARDED_FOR", "").split(",") if hop.strip()]
     if hops and getattr(settings, "TRUST_X_FORWARDED_FOR", False):
-        return hops[0]
-    if hops and _is_internal(remote):
+        return hops[0] if _is_address(hops[0]) else remote
+    if hops and _is_proxy(remote):
         for hop in reversed(hops):
-            if not _is_internal(hop):
+            if not _is_proxy(hop):
                 return hop if _is_address(hop) else remote
         return hops[0] if _is_address(hops[0]) else remote
     return remote

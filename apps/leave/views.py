@@ -1,4 +1,5 @@
 import json
+from fieldtrack.redirects import came_from
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, View, TemplateView
@@ -251,7 +252,7 @@ class ApproveLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.error(request, "This request has already been processed.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('leave:admin_dashboard')
@@ -280,7 +281,7 @@ class RejectLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.error(request, "This request has already been processed.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('leave:admin_dashboard')
@@ -302,7 +303,7 @@ class ReturnLeaveRequestView(BaseProcessLeaveRequestView):
                 messages.error(request, "This request cannot be returned.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = request.META.get('HTTP_REFERER')
+        referer = came_from(request)
         if referer:
             return redirect(referer)
         return redirect('leave:admin_dashboard')
