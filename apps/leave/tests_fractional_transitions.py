@@ -7,6 +7,7 @@ from django.db import IntegrityError, connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 
+from fieldtrack.testing import migrate_to_latest
 from apps.attendance.models import AttendanceCoverageRecord, AttendancePolicy
 from apps.branches.models import Branch, Holiday, OfficeSchedule
 from apps.employees.models import Employee, EmployeeProfile
@@ -265,6 +266,7 @@ class LeaveBalanceMigrationPreservationTests(TransactionTestCase):
             joined_date=date(2026, 1, 1),
         )
 
+        self.addCleanup(migrate_to_latest)
         executor = MigrationExecutor(connection)
         executor.migrate(self.migrate_from)
         old_apps = executor.loader.project_state(self.migrate_from).apps

@@ -8,6 +8,7 @@ from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
+from fieldtrack.testing import migrate_to_latest
 from apps.attendance.models import Attendance, AttendanceCoverageRecord, OvertimeRequest
 from apps.branches.models import Branch, OfficeSchedule
 from apps.employees.models import Department, Designation, Employee, EmployeeProfile, EmployeeStatus, EmploymentHistory
@@ -1491,6 +1492,7 @@ class PayrollSyncSummaryMigrationTests(TransactionTestCase):
         from django.db import connection
         from django.db.migrations.executor import MigrationExecutor
 
+        self.addCleanup(migrate_to_latest)
         executor = MigrationExecutor(connection)
         executor.migrate(self.migrate_from)
         old_apps = executor.loader.project_state(self.migrate_from).apps

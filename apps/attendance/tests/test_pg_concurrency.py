@@ -188,7 +188,8 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
             self.assertIsNone(errors[0])
             if errors[1] is not None:
                 self.assertIsInstance(errors[1], AttendanceTransactionError)
-                self.assertIn("unresolved previous check-in", str(errors[1]))
+                # Which of the two depends on how long ago yesterday's shift ended, so on the time of day.
+                self.assertRegex(str(errors[1]), "unresolved previous check-in|already checked in")
                 self.assertFalse(Attendance.objects.filter(employee=self.employee, date=today).exists())
                 AttendanceTransactionService.check_in(
                     self.user,

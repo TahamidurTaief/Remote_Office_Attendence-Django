@@ -135,10 +135,10 @@ def receive(key, nonce, idempotency_key, body):
             entry = InboundRequest.objects.create(tenant=key.tenant, key=key, nonce=nonce, idempotency_key='')
     except IntegrityError:
         raise Refused(409, 'replayed')
+    # Every request locks the key first and the business unit second (in leads.capture). With a different order for some of
+    # them, two requests wait for each other. It also makes the same submission arriving twice at once wait for the first.
+    InboundKey.objects.select_for_update(of=('self',)).get(pk=key.pk)
     if idempotency_key:
-        # The key row is locked, so the same submission arriving twice at once waits here for the first.
-        # NO KEY: the entry above already holds a shared lock on that row, and so does the one of the other request.
-        InboundKey.objects.select_for_update(of=('self',), no_key=True).get(pk=key.pk)
         earlier = InboundRequest.objects.filter(key=key, idempotency_key=idempotency_key).select_related('lead').first()
         if earlier:
             return earlier.lead, False

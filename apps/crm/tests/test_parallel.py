@@ -80,7 +80,7 @@ class ParallelTests(TransactionTestCase):
     def post_lead(self, key, secret, phone, repeat=None):
         body, stamp, nonce = json.dumps({'name': 'Karim', 'phone': phone}).encode(), str(int(time.time())), secrets.token_hex(16)
         headers = {'X-CRM-Key': key.key_id, 'X-CRM-Timestamp': stamp, 'X-CRM-Nonce': nonce,
-                   'X-CRM-Signature': inbound.signature(secret, stamp, nonce, body), 'Idempotency-Key': repeat or secrets.token_hex(8)}
+                   'X-CRM-Signature': inbound.signature(secret, stamp, nonce, body), 'Idempotency-Key': secrets.token_hex(8) if repeat is None else repeat}
         return Client().post(URL, body, content_type='application/json', headers=headers).status_code
 
     def test_inbound_leads_at_once_are_shared_out_without_deadlock(self):
@@ -90,6 +90,12 @@ class ParallelTests(TransactionTestCase):
         statuses = self.together(*[lambda number=number: self.post_lead(key, secret, f'017110001{number:02d}') for number in range(16)])
         self.assertEqual(statuses, [201] * 16)
         self.assertEqual(Counter(Lead.objects.values_list('owner_id', flat=True)), {self.seller.pk: 8, self.colleague.pk: 8})
+
+    def test_submissions_with_and_without_a_repeat_key_do_not_block_each_other(self):
+        key, secret = inbound.create_key(self.tenant, name='Site', unit=self.display, source=self.website)
+        statuses = self.together(*[lambda number=number: self.post_lead(key, secret, f'017110002{number:02d}', '' if number % 2 else None)
+                                   for number in range(16)])
+        self.assertEqual(statuses, [201] * 16)
 
     def test_the_same_person_at_once_is_one_lead(self):
         key, secret = inbound.create_key(self.tenant, name='Site', unit=self.display, source=self.website)
