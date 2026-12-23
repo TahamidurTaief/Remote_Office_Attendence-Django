@@ -1,3 +1,4 @@
+from fieldtrack.uploads import DOCUMENTS, MB, check_upload
 from django import forms
 from django.core.exceptions import ValidationError
 from .models import Expense, ExpenseCategory
@@ -20,14 +21,8 @@ class ExpenseForm(forms.ModelForm):
 
     def clean_attachment(self):
         attachment = self.cleaned_data.get('attachment')
-        if attachment:
-            if attachment.size > 5 * 1024 * 1024:
-                raise ValidationError("File size cannot exceed 5MB.")
-            import os
-            ext = os.path.splitext(attachment.name)[1].lower()
-            allowed = ['.pdf', '.jpg', '.jpeg', '.png', '.webp']
-            if ext not in allowed:
-                raise ValidationError("Only PDF and Image files (JPG, PNG, WEBP) are allowed.")
+        if attachment and 'attachment' in self.changed_data:
+            check_upload(attachment, allowed=DOCUMENTS, max_bytes=5 * MB)
         return attachment
 
     def clean(self):

@@ -1,4 +1,5 @@
 import uuid
+from fieldtrack.uploads import check_upload
 from datetime import date as _date
 from django.db import models
 from django.conf import settings
@@ -18,6 +19,8 @@ def validate_task_attachment(file):
     limit = 10 * 1024 * 1024
     if file.size > limit:
         raise ValidationError('File size too large. Maximum size allowed is 10MB.')
+    if not getattr(file, '_committed', False):  # new, not a file that was stored earlier
+        check_upload(file, allowed=('jpg', 'jpeg', 'png', 'pdf'))
 
 class ProjectType(models.Model):
     name = models.CharField(max_length=100, unique=True)
