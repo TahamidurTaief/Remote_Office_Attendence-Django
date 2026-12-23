@@ -89,7 +89,10 @@ class EmployeeObjectAuthorizationTests(TestCase):
             email="target_b@example.com", password="Password123!", role="staff"
         )
 
+        # Tests open profile and user ids of others as if they were employee ids. PostgreSQL counts each table on its own, so
+        # one of them could be the editor's own employee id, which may be opened. This number is out of reach.
         cls.emp_a = Employee.objects.create(
+            pk=900_001,
             user=cls.user_a,
             employee_number="AUTH-A-001",
             first_name="Alice",
