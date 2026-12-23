@@ -93,3 +93,16 @@ app/build/
 # One-off audit scripts and their output (contain real staff names)
 /scratch_audit*
 /backups/pre_seed/
+
+# Passenger restart trigger and other runtime scratch files
+/tmp/
+
+# Further database copies, dumps and key material (see scripts/check_secrets.py)
+*.db
+*.sqlite3-journal
+*.sql.gz
+*.pfx
+/backups/staging/
+*service-account*.json
+*service_account*.json
+client_secret*.json

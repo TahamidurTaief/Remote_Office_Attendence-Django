@@ -61,4 +61,6 @@ jobs:
             apps.attendance.tests.test_retention_history \
             apps.attendance.tests.test_pdf_export \
             apps.attendance.tests.test_csrf_remediation \
+            apps.crm.tests.test_parallel \
+            apps.accounts.tests_role_matrix \
             --verbosity=2

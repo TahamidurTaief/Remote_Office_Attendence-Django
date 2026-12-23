@@ -429,6 +429,11 @@ def check_project_cotton_ui_compliance():
         print(f"PASSED: All {len(target_files)} project templates strictly adhere to Cotton architecture, 11-13px typography, and zero inline styles.", flush=True)
         return True
 
+def check_no_tracked_secrets():
+    print("\n--- 12. NO SECRETS OR DATABASE COPIES IN GIT ---", flush=True)
+    from scripts import check_secrets
+    return check_secrets.main([]) == 0
+
 def main():
     print("==================================================", flush=True)
     print("      STANDING PRE-COMMIT VERIFICATION GATE       ", flush=True)
@@ -458,6 +463,7 @@ def main():
             check_no_container_gradients(),
             check_no_self_closing_cotton_tags(),
             check_project_cotton_ui_compliance(),
+            check_no_tracked_secrets(),
         ]
     finally:
         if initial_db_bytes:
