@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.tenants.app_settings import get_setting
-from apps.tenants.query import for_tenant
+from apps.tenants.query import for_tenant, locked
 
 from ..models import Account, BusinessUnit, Contact, ContactPhone, Lead, Opportunity
 from ..phones import normalize_phone
@@ -95,7 +95,7 @@ def capture(tenant, unit, *, actor=None, owner=None, merge_repeats=True, assign_
     tags = data.pop('tags', None)
 
     # Locking the unit makes two identical enquiries at the same moment queue up instead of both being "new".
-    BusinessUnit.objects.select_for_update().get(pk=unit.pk)
+    BusinessUnit.objects.select_for_update(no_key=True).get(pk=unit.pk)
     existing = find_repeat(tenant, unit, data['phone'], data['email']) if merge_repeats else None
     if existing:
         return _add_repeat(existing, data, actor), False
@@ -179,7 +179,7 @@ def matches(lead):
 @transaction.atomic
 def convert(lead, *, actor, account=None, contact=None, deal_name='', amount=None, stage=None):
     """Lead -> customer, contact and deal, all or nothing. A second call returns the first deal."""
-    lead = Lead.objects.select_for_update(of=('self',)).select_related('unit', 'owner').get(pk=lead.pk)
+    lead = locked(lead)
     if lead.status == Lead.CONVERTED:
         return lead.opportunity
     if not lead.is_open:

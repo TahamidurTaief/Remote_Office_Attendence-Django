@@ -261,6 +261,7 @@ class WorkflowTests(Records):
         response = self.client.get(item.file.url)
         self.assertEqual(response.status_code, 200)
         self.assertIn('attachment', response['Content-Disposition'])
+        self.assertEqual(response.getvalue(), b'%PDF-1.4 x')  # reading to the end closes the file; Windows cannot delete an open one
         self.client.force_login(self.outsider.user)
         self.assertEqual(self.client.get(item.file.url).status_code, 404)
 

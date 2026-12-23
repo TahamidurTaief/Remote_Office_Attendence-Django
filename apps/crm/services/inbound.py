@@ -137,7 +137,8 @@ def receive(key, nonce, idempotency_key, body):
         raise Refused(409, 'replayed')
     if idempotency_key:
         # The key row is locked, so the same submission arriving twice at once waits here for the first.
-        InboundKey.objects.select_for_update(of=('self',)).get(pk=key.pk)
+        # NO KEY: the entry above already holds a shared lock on that row, and so does the one of the other request.
+        InboundKey.objects.select_for_update(of=('self',), no_key=True).get(pk=key.pk)
         earlier = InboundRequest.objects.filter(key=key, idempotency_key=idempotency_key).select_related('lead').first()
         if earlier:
             return earlier.lead, False

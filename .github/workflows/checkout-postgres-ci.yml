@@ -44,6 +44,9 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
+      - name: No secrets or database copies in tracked files
+        run: python scripts/check_secrets.py
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip

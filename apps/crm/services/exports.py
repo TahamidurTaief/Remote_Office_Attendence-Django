@@ -1,5 +1,4 @@
 """One way to write tables to files, so CSV, XLSX and PDF always hold the same rows."""
-import csv
 import io
 from datetime import date, datetime
 from decimal import Decimal
@@ -7,12 +6,7 @@ from decimal import Decimal
 from django.http import HttpResponse
 from django.utils import timezone
 
-DANGEROUS = ('=', '+', '-', '@', '\t', '\r')
-
-
-def safe_text(value):
-    """Spreadsheets run text starting with these characters as a formula; a leading apostrophe stops that."""
-    return f"'{value}" if value and value[0] in DANGEROUS else value
+from fieldtrack.spreadsheets import csv_writer, safe_text, save_workbook
 
 
 def plain(value):
@@ -29,7 +23,7 @@ def plain(value):
 
 def csv_bytes(header, rows):
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = csv_writer(out)
     writer.writerow(header)
     for row in rows:
         writer.writerow([f'{value:%Y-%m-%d %H:%M}' if isinstance(value, datetime) else value for value in map(plain, row)])
@@ -52,7 +46,7 @@ def xlsx_bytes(header, rows, title='Export'):
     for row in rows:
         sheet.append([float(value) if isinstance(value, Decimal) else value for value in map(plain, row)])
     out = io.BytesIO()
-    book.save(out)
+    save_workbook(book, out)
     return out.getvalue()
 
 

@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.services import AuditService
+from apps.tenants.query import locked
 
 from ..models import AMCContract, AMCVisit, ServiceTicket
 from .activities import log
@@ -169,7 +170,7 @@ def complete_visit(visit, *, actor, report, signed_by='', signature=''):
 @transaction.atomic
 def renew_contract(contract, *, actor):
     """Follow-on contract of the same length, starting the next day. Asking twice returns the same one."""
-    contract = AMCContract.objects.select_for_update(of=('self',)).select_related('account', 'unit').get(pk=contract.pk)
+    contract = locked(contract)
     existing = AMCContract.objects.filter(renewed_from=contract).first()
     if existing:
         return existing
