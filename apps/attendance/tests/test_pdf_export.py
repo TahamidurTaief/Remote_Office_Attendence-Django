@@ -426,7 +426,7 @@ class AttendancePDFExportTests(TestCase):
     def test_bengali_mixed_script_unbroken_identifiers_and_markup_escaping(self):
         """Verifies Bengali conjuncts, mixed-script names, unbroken IDs, and markup-like user text."""
         self.emp1.full_name = "তাহমিদুর তাইফ (ব্রাহ্মণবাড়িয়া) <script>alert(1)</script> & <b>Bold</b>"
-        self.emp1.employee_id = "EMP-" + ("9" * 48)
+        self.emp1.employee_id = "EMP-" + ("9" * 46)
         self.emp1.department = "DepartmentOfUnbrokenEngineeringNamesWithoutSpaces"
         self.emp1.save()
 

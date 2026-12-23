@@ -7,6 +7,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+import unittest
+from django.db import connection
 from django.test import TransactionTestCase
 
 from apps.backups import utils as backup_utils
@@ -47,6 +49,7 @@ class VendorAwareBackupTests(TransactionTestCase):
         self.addCleanup(self.patch_dir.stop)
         self.addCleanup(self.patch_cleanup.stop)
 
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-only backup path")
     def test_1_sqlite_backup_round_trip_contains_synthetic_records(self):
         record = backup_utils.create_backup(backup_type="manual", created_by=self.user)
         self.assertEqual(record.status, "completed")
@@ -154,6 +157,7 @@ class VendorAwareBackupTests(TransactionTestCase):
         self.assertFalse(rec_up.gdrive_uploaded)
         self.assertIn("Drive upload failed", rec_up.error_message)
 
+    @unittest.skipUnless(connection.vendor == "sqlite", "SQLite-only backup path")
     def test_6_open_write_transaction_gives_an_error_instead_of_hanging(self):
         from django.db import transaction
         path = os.path.join(self.tmp_dir.name, "locked.sqlite3")
