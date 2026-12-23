@@ -51,4 +51,4 @@ def invalidate_role_cache(sender, instance, **kwargs):
 def invalidate_new_or_deleted_user_cache(sender, instance, created=True, **kwargs):
     """SQLite reuses the id of a deleted user; the next account must not start with their cached rights."""
     if created:
-        PermissionEngine.invalidate_user_ids([instance.pk])
+        PermissionEngine.forget_account(instance.pk, instance.rbac_version)

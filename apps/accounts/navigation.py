@@ -291,17 +291,12 @@ def _visible_for(user, shell):
     from django.conf import settings
     from django.core.cache import cache
 
-    key = f'nav:v1:{shell}:{user.pk}'
+    key = f'nav:v2:{shell}:{user.pk}:{getattr(user, "rbac_version", 0)}'
     items = cache.get(key)
     if items is None:
         items = visible_items(nav_for_shell(shell), user)
         cache.set(key, items, getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
     return items
-
-
-def invalidate_navigation(user_id):
-    from django.core.cache import cache
-    cache.delete_many([f'nav:v1:{shell}:{user_id}' for shell in ('admin', 'staff')])
 
 
 def pinned_navigation(user):
