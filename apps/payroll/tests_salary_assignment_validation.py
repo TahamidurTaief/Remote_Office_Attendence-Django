@@ -5,7 +5,7 @@ from decimal import Decimal
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections, connection
+from django.db import connections, connection
 from django.test import Client, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -252,7 +252,7 @@ class SalaryAssignmentConcurrencyTests(TransactionTestCase):
         results = []
 
         def _worker():
-            close_old_connections()
+            connections.close_all()
             barrier.wait()
             try:
                 PayrollService.save_salary_assignment(
@@ -267,7 +267,7 @@ class SalaryAssignmentConcurrencyTests(TransactionTestCase):
             except ValidationError:
                 results.append("rejected")
             finally:
-                close_old_connections()
+                connections.close_all()
 
         t1 = threading.Thread(target=_worker)
         t2 = threading.Thread(target=_worker)
