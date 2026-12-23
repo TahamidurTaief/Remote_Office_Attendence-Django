@@ -209,10 +209,12 @@ class PostgresBackupRestoreTests(TransactionTestCase):
 
     def test_round_trip_keeps_every_row(self):
         from apps.audit.models import AuditEvent
+        from apps.backups.models import GoogleDriveConfig
         from apps.crm.models import Account
         from apps.tenants.models import Tenant
         tenant = Tenant.objects.create(name="Backup tenant", slug="backup-tenant")
         Account.objects.create(tenant=tenant, name="আলোক স্কুল")
+        GoogleDriveConfig.get_config()  # otherwise made on first use, which is after the dump
         audited = AuditEvent.objects.count()
         self.assertGreater(audited, 0)
         record = backup_utils.create_backup(backup_type="manual", created_by=self.user)

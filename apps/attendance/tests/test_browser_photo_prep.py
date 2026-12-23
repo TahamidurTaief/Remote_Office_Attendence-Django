@@ -20,6 +20,7 @@ from playwright.sync_api import sync_playwright
 
 from apps.employees.models import EmployeeProfile
 from apps.branches.models import Branch
+from fieldtrack.testing import wait_for_server_threads
 from apps.attendance.models import Attendance, AttendancePolicy
 from apps.accounts.models import UserSession
 
@@ -58,12 +59,12 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
     def tearDownClass(cls):
         try:
             cls.browser.close()
+        finally:
             cls.playwright.stop()
-        except Exception:
-            pass
+        super().tearDownClass()
+        wait_for_server_threads()
         cls._media_override.disable()
         cls._temp_media.cleanup()
-        super().tearDownClass()
 
     def setUp(self):
         uid = uuid.uuid4().hex[:8]

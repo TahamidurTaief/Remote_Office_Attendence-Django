@@ -163,7 +163,8 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
             type="office",
             status="on_time",
         )
-        overnight_out = datetime(today.year, today.month, today.day, 2, 0, tzinfo=BD_TZ)
+        # 02:00, or a minute ago when the test itself runs right after midnight.
+        overnight_out = min(datetime(today.year, today.month, today.day, 2, 0, tzinfo=BD_TZ), timezone.now() - timedelta(minutes=1))
 
         with patch("apps.attendance.transaction_service.notify_admins"):
             results, errors = self._run_concurrent([

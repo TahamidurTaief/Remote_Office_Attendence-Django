@@ -19,6 +19,7 @@ from django.utils import timezone
 
 from apps.crm.models import InboundKey, InboundRequest, Lead
 from apps.crm.services import inbound
+from fieldtrack.testing import wait_for_server_threads
 
 from .base import CRMTestCase
 
@@ -193,6 +194,11 @@ class DocumentedExampleTests(LiveServerTestCase):
                          for language, code in re.findall(r'```(\w+)\n(.*?)```', text, re.S)}
 
     person = CRMTestCase.__dict__['person']
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        wait_for_server_threads()
 
     def run_example(self, language, *command, before='', after=''):
         missing = [tool for tool in self.TOOLS[language] if not shutil.which(tool)]

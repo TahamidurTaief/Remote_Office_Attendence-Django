@@ -51,7 +51,7 @@ class Overview(CRMView):
         new = list(waiting.exclude(response_due_at__lt=now).select_related('unit').order_by('response_due_at')[:max(2, 8 - len(late))])
         return self.render('crm/overview.html', {
             'late_leads': late, 'new_leads': new, 'lead_groups': [{'late': True, 'rows': late}, {'late': False, 'rows': new}],
-            'followups': mine.filter(due_at__lt=end).select_related('lead', 'opportunity', 'account').order_by('due_at')[:8],
+            'followups': mine.filter(due_at__lt=end).select_related('lead', 'opportunity', 'account', 'assignee').order_by('due_at')[:8],
             'followup_count': mine.filter(due_at__lt=end).count(),
             'late_count': waiting.filter(response_due_at__lt=now).count(), 'open_leads': open_leads.count(),
             'unassigned': open_leads.filter(owner=None).count(),
