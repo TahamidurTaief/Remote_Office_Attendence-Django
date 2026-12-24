@@ -11,7 +11,7 @@ ftPage.alpine(() => {
 
   // Lists: which columns show (kept in a cookie, because the server draws them) and which rows are ticked.
   Alpine.data('crmList', (page, columns) => ({
-    columns, chosen: [],
+    columns, chosen: [], onSwap: null,
     init() {
       this.onSwap = (event) => { if (event.detail.target.id === 'crm-list') this.chosen = []; };
       document.body.addEventListener('htmx:afterSwap', this.onSwap);
@@ -31,7 +31,7 @@ ftPage.alpine(() => {
 
   // Type-to-search field. The hidden input holds the id.
   Alpine.data('crmPicker', (url, id, text) => ({
-    url, id, text, query: text, items: [], open: false, index: -1, busy: false, failed: false,
+    url, id, text, query: text, items: [], open: false, index: -1, busy: false, failed: false, form: null, wanted: '',
     init() {
       // A chosen customer narrows contacts and deals of the same form.
       this.form = this.$root.closest('form');
@@ -131,7 +131,7 @@ ftPage.alpine(() => {
 
   // Quotation lines with live totals. The server calculates again; this is only the preview.
   Alpine.data('crmQuote', (lines, limit) => ({
-    lines: lines.map((line, index) => ({ ...line, _key: index, items: [], open: false })), next: lines.length, limit, discount: 0,
+    lines: lines.map((line, index) => ({ ...line, _key: index, items: [], open: false })), next: lines.length, limit, discount: 0, discountInput: null,
     init() {
       this.discountInput = this.$root.querySelector('[name="discount_percent"]');
       const read = () => { this.discount = this.number(this.discountInput.value); };
@@ -171,7 +171,7 @@ ftPage.alpine(() => {
 
   // Reports from the field: kept on the phone while typing, sent as soon as there is a connection.
   Alpine.data('crmFieldForm', (key) => ({
-    state: '', error: '',
+    state: '', error: '', key: '', onOnline: null,
     init() {
       this.key = `crm-form:${key}`;
       this.restore();
@@ -222,7 +222,7 @@ ftPage.alpine(() => {
   }));
 
   Alpine.data('crmSignature', () => ({
-    empty: true, drawing: false,
+    empty: true, drawing: false, pen: null, onRestored: null,
     init() {
       this.pen = this.$refs.pad.getContext('2d');
       this.clear();

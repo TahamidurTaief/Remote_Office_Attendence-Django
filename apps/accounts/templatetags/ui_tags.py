@@ -127,7 +127,11 @@ def page_state(context, title='', shell='admin'):
     if request.user.is_authenticated:
         walk(_navigation(request, shell)['items'])
     # A page fetched ahead of the click must not use up the messages meant for the next real page.
-    waiting = [] if getattr(request, 'ft_prefetch', False) else context.get('messages') or []
+    waiting = context.get('messages') or []
+    if getattr(request, 'ft_prefetch', False):
+        waiting = []
+        if hasattr(request, '_messages'):
+            request._messages.used = False  # also when a component of the page has read them
     view_name = getattr(getattr(request, 'resolver_match', None), 'view_name', '') or ''
     request.ft_tab = _bottom_tab(view_name) if shell == 'staff' else ''
     return json_script({

@@ -5,7 +5,7 @@
     <p class="text-[13px] mb-5" style="color:var(--text-secondary)">{{ text }}</p>
     <div class="flex justify-center gap-2">
       <c-button href="{{ path }}" variant="secondary" icon="refresh-cw">Try again</c-button>
-      <c-button href="/" icon="home">Home</c-button>
+      <c-button href="{% if request.META.HTTP_X_FT_SHELL == 'staff' %}{% url 'staff:home' %}{% else %}{% url 'dashboard' %}{% endif %}" icon="home">Home</c-button>
     </div>
   </div>
 </c-app-shell>

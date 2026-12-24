@@ -124,7 +124,7 @@
         <div class="block border-b pb-1.5 mb-1.5 px-3 space-y-1.5" style="border-color:var(--border)">
           <p class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Navigation</p>
           <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-            <button type="button" @click="ftNavigation.back('/')" :disabled="open && !ftNavigation.canGoBack"
+            <button type="button" @click="ftNavigation.back('{% if shell_type == 'staff' %}{% url 'staff:home' %}{% else %}{% url 'dashboard' %}{% endif %}')" :disabled="open && !ftNavigation.canGoBack"
                     class="text-left py-0.5 hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
               ← Back
             </button>

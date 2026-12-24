@@ -15,22 +15,10 @@
        open: false,
        query: '',
        loading: false,
-       init() {
-         window.addEventListener('open-search-modal', e => {
-           if (!e.detail || e.detail.id === '{{ id }}') {
-             this.open = true;
-             this.$nextTick(() => {
-               const inp = this.$el.querySelector('.ft-search-modal-input');
-               if (inp) inp.focus();
-             });
-           }
-         });
-         window.addEventListener('close-modal', e => {
-           if (!e.detail || !e.detail.id || e.detail.id === '{{ id }}') {
-             this.open = false;
-             this.query = '';
-           }
-         });
+       show(event) {
+         if (event.detail && event.detail.id !== '{{ id }}') return;
+         this.open = true;
+         this.$nextTick(() => this.$root.querySelector('.ft-search-modal-input')?.focus());
        },
        close() {
          this.open = false;
@@ -38,6 +26,8 @@
          if(window.SoundFX) SoundFX.playModalClose();
        }
      }"
+     @open-search-modal.window="show($event)"
+     @close-modal.window="if (!$event.detail?.id || $event.detail.id === '{{ id }}') { open = false; query = ''; }"
      id="search-modal-{{ id }}">
 
   <div x-show="open"

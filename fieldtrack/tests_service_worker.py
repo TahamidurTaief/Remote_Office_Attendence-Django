@@ -28,7 +28,8 @@ vm.runInNewContext(fs.readFileSync(process.argv[2], 'utf8'), { self, caches, URL
 const cached = () => Object.values(stores).flatMap((s) => [...s.keys()]).sort();
 (async () => {
   for (const path of JSON.parse(process.argv[3])) for (const mode of ['navigate', 'cors']) {
-    let result; const request = { url: 'https://erp.test' + path, method: 'GET', mode };
+    const part = path.endsWith('#part');  // asked for by navigation inside the open application
+    let result; const request = { url: 'https://erp.test' + path.replace('#part', ''), method: 'GET', mode, headers: new Map(part ? [['HX-Request', 'true']] : []) };
     listeners.fetch({ request, respondWith: (p) => { result = p; }, waitUntil() {} });
     await result; await new Promise((r) => setTimeout(r, 1));
   }
@@ -45,18 +46,25 @@ BUSINESS = ['/', '/crm/', '/crm/leads/', '/crm/leads/?export=csv', '/crm/quotati
 
 class ServiceWorkerTests(SimpleTestCase):
     @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_a_page_without_its_shell_is_never_kept_for_offline_use(self):
+        self.assertEqual(self.kept(['/staff/home/#part', '/staff/check-in/#part', '/crm/#part']), [[], []])
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
     def test_no_business_page_is_kept_and_logout_removes_the_offline_pages(self):
-        paths = [*BUSINESS, '/static/js/crm.js', '/staff/home/', '/staff/check-in/']
+        before, after = self.kept([*BUSINESS, '/static/js/crm.js', '/staff/home/', '/staff/check-in/'])
+        # The two staff pages are kept on purpose: check-in has to open without a network.
+        self.assertEqual(before, ['/staff/check-in/', '/staff/home/', '/static/js/crm.js'])
+        self.assertEqual(after, ['/static/js/crm.js'])
+
+    def kept(self, paths):
+        """What the worker holds after these pages were opened, and what is left after signing out."""
         with tempfile.TemporaryDirectory() as folder:
             script = Path(folder, 'harness.cjs')
             script.write_text(HARNESS, encoding='utf-8')
             done = subprocess.run([shutil.which('node'), str(script), str(Path(settings.BASE_DIR, 'static/js/sw.js')), json.dumps(paths)],
                                   capture_output=True, text=True, encoding='utf-8', timeout=60, stdin=subprocess.DEVNULL)
         self.assertEqual(done.returncode, 0, done.stderr)
-        before, after = json.loads(done.stdout)
-        # The two staff pages are kept on purpose: check-in has to open without a network.
-        self.assertEqual(before, ['/staff/check-in/', '/staff/home/', '/static/js/crm.js'])
-        self.assertEqual(after, ['/static/js/crm.js'])
+        return json.loads(done.stdout)
 
 
 class LogoutTests(TestCase):

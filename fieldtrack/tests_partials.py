@@ -107,7 +107,7 @@ class PartialPageTests(Records):
         self.assertEqual(wrong['X-FT-Page'], '1')
         self.assertContains(wrong, 'aria-invalid="true"', status_code=wrong.status_code)
         self.assertContains(wrong, 'value="123"', status_code=wrong.status_code)
-        saved = self.client.post(url, {'name': 'New customer', 'account_type': 'corporate', 'phone': '01711223344'}, headers=VISIT, follow=True)
+        saved = self.client.post(url, {'name': 'New customer', 'account_type': 'corporate', 'credit_status': 'ok', 'phone': '01711223344'}, headers=VISIT, follow=True)
         self.assertEqual(len(saved.redirect_chain), 1)
         self.assertEqual(state_of(saved)['heading'], 'New customer')
 

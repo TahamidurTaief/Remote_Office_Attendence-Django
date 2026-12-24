@@ -1,5 +1,8 @@
 """Rules for scripts in templates, explained in static/js/page.js. Pages are swapped in, so a script must not count on a page load."""
 import re
+import shutil
+import subprocess
+import unittest
 from pathlib import Path
 
 from django.conf import settings
@@ -29,13 +32,16 @@ class PageScriptTests(SimpleTestCase):
     def test_every_inline_script_uses_the_page_hook(self):
         self.assertEqual([name for name, attributes, _ in self.scripts() if 'data-ft-page' not in attributes], [])
 
+    def test_every_script_is_closed(self):
+        for name, text in parts():
+            self.assertEqual(len(re.findall(r'<script\b', text)), text.count('</script>'), name)
+
     def test_none_waits_for_a_page_load_or_leaves_listeners_behind(self):
         wrong = re.compile(r"DOMContentLoaded|(?<![\w.])(?:window|document|document\.body)\.addEventListener|(?<![\w.])setInterval\(")
         self.assertEqual([(name, wrong.search(code)[0]) for name, _, code in self.scripts() if wrong.search(code)], [])
 
     def test_they_can_run_twice(self):
         """let and const at the top level fail on the second visit."""
-        again = re.compile(r'^(?:  |    )?(?:let|const|class)\s+\w+', re.M)
         for name, _, code in self.scripts():
             body = code.strip('\n')
             indent = re.match(r' *', body)[0]
@@ -43,11 +49,22 @@ class PageScriptTests(SimpleTestCase):
             if body.lstrip().startswith(('(function', '(() =>', '(async')):
                 continue
             self.assertEqual(found, [], name)
-        self.assertTrue(again)
 
     def test_pages_move_through_the_navigation(self):
         wrong = re.compile(r"(?<![\w.])(?:window\.)?location\.(?:reload\(|assign\(|replace\(|href\s*=[^=])|\.form\.submit\(\)")
         self.assertEqual([(name, wrong.search(text)[0]) for name, text in parts() if wrong.search(text)], [])
+
+    def test_components_leave_no_listener_or_timer_behind(self):
+        """Alpine removes @event.window by itself; what init() adds by hand needs a destroy()."""
+        for name, text in parts():
+            code = SCRIPT.sub('', re.sub(r'\{% comment %\}.*?\{% endcomment %\}', '', text, flags=re.S))
+            self.assertNotRegex(code, r'(?:window|document)\.addEventListener', name)
+            self.assertLessEqual(len(re.findall(r'setInterval\(', code)), code.count('destroy()'), name)
+
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_alpine_components_declare_what_they_assign(self):
+        done = subprocess.run([shutil.which('node'), str(Path(settings.BASE_DIR, 'scripts/check_alpine_state.js'))], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
     def test_no_view_answers_with_a_script(self):
         for path in Path(settings.BASE_DIR, 'apps').rglob('*.py'):

@@ -868,8 +868,8 @@
         </div>
     </div>
 
-    <script>
-        document.addEventListener("DOMContentLoaded", () => {
+    <script data-ft-page>
+        ftPage.ready(() => {
             const hash = window.location.hash;
             if (hash && hash.startsWith('#task-row-')) {
                 const element = document.querySelector(hash);
@@ -938,4 +938,9 @@
                     }, 1000);
                 } else {
                     window.showToast(data.error || 'Failed to update task progress.', 'error');
+                }
+            })
+            .catch(() => window.showToast('No connection. The task was not changed.', 'error'));
+        }
+    </script>
 </c-app-shell>

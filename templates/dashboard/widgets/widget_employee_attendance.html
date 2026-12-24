@@ -30,6 +30,7 @@
       }
       this.fetchPendingSync();
     },
+    destroy() { clearInterval(this.timer); },
     updateTimer(startTime) {
       const now = new Date().getTime();
       this.elapsedSeconds = Math.max(0, Math.floor((now - startTime) / 1000));

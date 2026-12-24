@@ -75,6 +75,7 @@
                this.timer = setInterval(() => this.updateTimer(startTime), 1000);
              }
            },
+           destroy() { clearInterval(this.timer); },
            updateTimer(startTime) {
              const now = new Date().getTime();
              this.elapsedSeconds = Math.max(0, Math.floor((now - startTime) / 1000));

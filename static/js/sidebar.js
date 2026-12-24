@@ -12,6 +12,8 @@ document.addEventListener('alpine:init', () => {
     openNested: active.nested || read('ft_sidebar_nested') || '',
     flyout: '',
     returnFocus: null,
+    openGroupBeforeCollapse: '',
+    onPage: null,
 
     init() {
       this.syncMain();

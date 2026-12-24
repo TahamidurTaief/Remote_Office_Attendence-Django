@@ -184,6 +184,8 @@
     if (window.Chart) content.querySelectorAll('canvas').forEach((canvas) => Chart.getChart(canvas)?.destroy());
     ftPage.close();
     window.dispatchEvent(new CustomEvent('ft:leave'));
+    document.getElementById('modal-container')?.replaceChildren();  // dialogs of the page that is left
+    document.body.style.overflow = '';
     content.dataset.swapping = '1';
     const settle = api.makeSettleInfo(content);
     api.selectAndSwap('innerHTML', content, content, html, settle);
@@ -411,6 +413,13 @@
     visit, reload,
     back(home) { if (index() > 0) history.back(); else visit(home, { how: 'replace' }); },
     get canGoBack() { return index() > 0; },
+    // Puts the state of a page into its address (an open tab), so a reload and a shared link show the same. No step to go back to.
+    mark(name, value) {
+      const target = new URL(location.href);
+      target.searchParams.set(name, value);
+      history.replaceState(history.state, '', target);
+      here = location.pathname + location.search;
+    },
     get state() { return state; },
   };
 })();

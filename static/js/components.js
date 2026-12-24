@@ -1,8 +1,9 @@
-/* Shared state for form components, so their markup stays small. */
+/* Shared state for form components, so their markup stays small.
+   Declare every property a component assigns, also handlers: see scripts/check_alpine_state.js. */
 document.addEventListener('alpine:init', () => {
   // Knows whether a form was changed; warns before the page is left with unsaved input.
   Alpine.data('ftDirtyForm', () => ({
-    dirty: false,
+    dirty: false, initial: '', submitting: false, onUnload: null, onLeave: null,
     init() {
       this.initial = this.snapshot();
       const check = () => { this.dirty = this.snapshot() !== this.initial; };
@@ -35,7 +36,7 @@ document.addEventListener('alpine:init', () => {
 
   // <c-modal>: opened with $dispatch('open-modal', {id}), closed with 'close-modal'.
   Alpine.data('ftModal', (id, fixed = false) => ({
-    open: false,
+    open: false, onOpen: null, onClose: null,
     init() {
       this.onOpen = (event) => {
         if (event.detail?.id !== id) return;
@@ -72,7 +73,7 @@ document.addEventListener('alpine:init', () => {
 
   // <c-right-drawer>
   Alpine.data('ftDrawer', (id) => ({
-    open: false,
+    open: false, onOpen: null, onClose: null,
     init() {
       this.onOpen = (event) => {
         if (event.detail?.id !== id) return;
@@ -311,6 +312,7 @@ document.addEventListener('alpine:init', () => {
     }));
 
   Alpine.data('ftSelect', (value) => ({
+  observer: null,
   open: false,
   search: '',
   options: [],
