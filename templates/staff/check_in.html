@@ -292,7 +292,7 @@
         <div class="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-[#16A34A] border-2 border-emerald-400 dark:border-emerald-600 flex items-center justify-center mb-1">
           <i data-lucide="clock" class="w-4 h-4"></i>
         </div>
-        <p class="text-[10px] text-slate-400 font-medium">Shift starts</p>
+        <p class="text-[10px] text-slate-400 font-medium truncate">Shift starts</p>
         <p class="text-[11px] font-bold text-slate-800 dark:text-white">
           {{ branch.schedule.office_start_time|ft_time|default:"09:00 AM" }}
         </p>
@@ -304,7 +304,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ active_session.check_in_time|ft_time }}
           </p>
@@ -312,7 +312,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ today_attendance.check_in_time|ft_time }}
           </p>
@@ -320,7 +320,7 @@
           <div class="w-8 h-8 rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#F97316] border-2 border-orange-400 dark:border-orange-600 flex items-center justify-center mb-1">
             <i data-lucide="clock" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-[#F97316]">Pending</p>
         {% endif %}
       </div>
@@ -331,7 +331,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-out</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ today_attendance.check_out_time|ft_time }}
           </p>
@@ -339,7 +339,7 @@
           <div class="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 text-slate-400 border-2 border-slate-300 dark:border-slate-600 flex items-center justify-center mb-1">
             <i data-lucide="clock" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-out</p>
           <p class="text-[11px] font-bold text-slate-800 dark:text-white">
             {{ branch.schedule.office_end_time|ft_time|default:"06:00 PM" }}
           </p>
@@ -367,7 +367,7 @@
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate">
                 {{ att.date|ft_date }}
               </p>
-              <p class="text-[10px] text-slate-400 font-medium">
+              <p class="text-[10px] text-slate-400 font-medium truncate">
                 {{ att.date|date:"l" }}
               </p>
             </div>
@@ -382,7 +382,7 @@
                 Present
               </span>
             {% endif %}
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums">
+            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums max-[379px]:max-w-[72px] text-right">
               {{ att.check_in_time|ft_time }} – {{ att.check_out_time|ft_time|default:"Active" }}
             </span>
             <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>

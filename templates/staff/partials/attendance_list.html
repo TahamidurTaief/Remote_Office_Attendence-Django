@@ -97,7 +97,7 @@
                 <div class="text-right">
                     {% if record.status == 'absent' or record.is_placeholder %}
                     <a href="{% url 'leave:staff_request_create' %}?date={{ record.date|date:'Y-m-d' }}"
-                       class="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border border-[#1877F2] text-[#1877F2] font-semibold text-xs hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors shadow-2xs">
+                       class="ft-tap inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl border border-[#1877F2] text-[#1877F2] font-semibold text-xs hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors shadow-2xs">
                         <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i> Apply
                     </a>
                     {% else %}

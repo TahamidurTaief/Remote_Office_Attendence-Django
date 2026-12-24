@@ -15,7 +15,7 @@
             <div class="flex flex-col md:flex-row justify-between md:items-center gap-4">
                 <!-- Left Info -->
                 <div class="space-y-1 min-w-0">
-                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="text-sm font-bold block truncate" style="color:var(--primary)">
+                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="text-sm font-bold block truncate py-3 -my-3" style="color:var(--primary)">
                         {{ project.name }}
                     </a>
                     <p class="text-xs truncate" style="color:var(--text-secondary)">Client: {{ project.client_name }}</p>

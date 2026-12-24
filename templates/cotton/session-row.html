@@ -1,7 +1,7 @@
 <c-vars sess="" current_session_key="" ></c-vars>
 
-<div class="p-3 rounded-lg border flex items-center justify-between text-xs" style="background:var(--surface-2); border-color:var(--border)">
-  <div class="flex items-center gap-3">
+<div class="p-3 rounded-lg border flex items-center justify-between gap-2 text-xs" style="background:var(--surface-2); border-color:var(--border)">
+  <div class="flex items-center gap-3 min-w-0">
     <div class="p-2 rounded-lg shrink-0" style="background:var(--surface); color:var(--text)">
       {% if 'Mobile' in sess.browser or 'Android' in sess.browser or 'iPhone' in sess.browser %}
         <i data-lucide="smartphone" class="w-4 h-4"></i>
@@ -9,7 +9,7 @@
         <i data-lucide="laptop" class="w-4 h-4"></i>
       {% endif %}
     </div>
-    <div>
+    <div class="min-w-0">
       <div class="flex items-center gap-2">
         <span class="font-medium" style="color:var(--text)">
           {{ sess.device_display_name|default:"Desktop Browser" }}
