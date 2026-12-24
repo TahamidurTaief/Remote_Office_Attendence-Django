@@ -2,6 +2,7 @@
 
 
 
+    <div id="list-results" data-ft-results>
     {# ── MOBILE VIEW (< md) Matching Reference Screenshot 3 Exactly ── #}
     <div class="md:hidden max-w-md mx-auto pt-1 pb-24 px-4 select-none">
         <h1 class="text-xl font-bold text-slate-900 dark:text-white mb-4 tracking-tight">
@@ -144,4 +145,6 @@
         </c-card>
     </div>
 
-        <c-pagination :page_obj="page_obj"></c-pagination></c-app-shell>
+    <c-pagination :page_obj="page_obj"></c-pagination>
+    </div>
+</c-app-shell>

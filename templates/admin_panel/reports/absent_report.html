@@ -1,5 +1,6 @@
 <c-app-shell page_title="Absence Report | FieldTrack" active_href="{{ request.path }}">
 <div class="p-6 max-w-7xl mx-auto space-y-6">
+<div id="list-results" data-ft-results="submit" class="space-y-6">
 
     <!-- Breadcrumb + Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -154,9 +155,10 @@
     </div>
 
 </div>
+</div>
 
 <!-- Detail Modal -->
-<div id="deductionDetailModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm transition-all duration-300 opacity-0" onclick="closeDeductionDetailModal(event)">
+<div id="deductionDetailModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm transition-all duration-300 opacity-0" onclick="hideDeductionDetailModal()">
     <div class="relative w-full max-w-lg bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden transform scale-95 transition-all duration-300" onclick="event.stopPropagation()">
         <!-- Header -->
         <div class="px-6 py-2.5 border-b border-gray-150 flex items-center justify-between bg-gray-50/50">
@@ -224,10 +226,10 @@
         // Set Employee Photo/Initial
         const photoContainer = document.getElementById('modal-emp-photo-container');
         if (data.photoUrl) {
-            photoContainer.innerHTML = `<img src="${data.photoUrl}" class="w-12 h-12 rounded-full object-cover border border-gray-150">`;
+            photoContainer.innerHTML = `<img src="${ftPage.text(data.photoUrl)}" class="w-12 h-12 rounded-full object-cover border border-gray-150">`;
         } else {
             const initial = data.employeeName.charAt(0).toUpperCase();
-            photoContainer.innerHTML = `<div class="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg border border-primary-200/50">${initial}</div>`;
+            photoContainer.innerHTML = `<div class="w-12 h-12 rounded-full bg-primary-100 text-primary-600 flex items-center justify-center font-bold text-lg border border-primary-200/50">${ftPage.text(initial)}</div>`;
         }
 
         document.getElementById('modal-emp-name').textContent = data.employeeName;
@@ -244,7 +246,7 @@
                     <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200">System Logged Absence</span>
                 </div>
                 <p class="mt-2 text-xs text-gray-500 leading-relaxed">
-                    This record was automatically created by the daily automated absence task because the employee did not check in or complete any field visits on this working day. 1 day has been deducted from their <strong>${data.leaveType}</strong> balance.
+                    This record was automatically created by the daily automated absence task because the employee did not check in or complete any field visits on this working day. 1 day has been deducted from their <strong>${ftPage.text(data.leaveType)}</strong> balance.
                 </p>
             `;
         } else {
@@ -252,14 +254,14 @@
                 <div class="space-y-2">
                     <div class="flex items-center justify-between">
                         <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-800 border border-green-200">Approved Leave Request</span>
-                        <span class="text-xs text-gray-405">Duration: ${data.startDate} to ${data.endDate}</span>
+                        <span class="text-xs text-gray-405">Duration: ${ftPage.text(data.startDate)} to ${ftPage.text(data.endDate)}</span>
                     </div>
                     <div class="text-xs text-gray-600 mt-2">
-                        <strong>Reason:</strong> <span class="text-gray-700">${data.reason || 'None provided'}</span>
+                        <strong>Reason:</strong> <span class="text-gray-700">${ftPage.text(data.reason || 'None provided')}</span>
                     </div>
                     <div class="text-xs text-gray-405 pt-2 border-t border-gray-100 flex items-center justify-between">
-                        <span>Approved by: ${data.reviewedBy || 'System'}</span>
-                        <span>On: ${data.reviewedAt || '—'}</span>
+                        <span>Approved by: ${ftPage.text(data.reviewedBy || 'System')}</span>
+                        <span>On: ${ftPage.text(data.reviewedAt || '—')}</span>
                     </div>
                 </div>
             `;

@@ -66,6 +66,31 @@ class PageScriptTests(SimpleTestCase):
         done = subprocess.run([shutil.which('node'), str(Path(settings.BASE_DIR, 'scripts/check_alpine_state.js'))], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_every_handler_is_javascript_and_uses_names_that_exist(self):
+        done = subprocess.run([shutil.which('node'), str(Path(settings.BASE_DIR, 'scripts/check_handlers.js'))], capture_output=True, text=True, encoding='utf-8')
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def test_values_in_html_built_by_scripts_are_escaped(self):
+        """A reason for leave once ran as code in the browser of the manager who opened the report."""
+        for name, text in parts():
+            for html in re.findall(r'(?:innerHTML|outerHTML)\s*\+?=\s*`([^`]*)`', text):
+                for value in re.findall(r'\$\{([^}]*)\}', html):
+                    self.assertTrue(value.startswith('ftPage.text('), f'{name}: {value}')
+
+    def test_every_list_with_pages_or_filters_swaps_only_its_results(self):
+        texts = dict(parts())
+        marked = ('data-ft-results', 'hx-target', 'hx_target')
+        for name, text in texts.items():
+            if '/partials/' in name.replace('\\', '/') or 'cotton' in name or not re.search(r'<c-pagination|<(?:form|c-filter-bar)\b[^>]*method="get"', text, re.I):
+                continue
+            text += ''.join(texts.get(part, '') for part in re.findall(r'''include ['"]([^'"]+)['"]''', text))  # the table may be a file of its own
+            self.assertTrue(any(mark in text for mark in marked) or '_list_body' in name, name)
+
+    def test_no_invented_records(self):
+        for name, text in parts():
+            self.assertNotRegex(text, r'(?i)mock rows|sync intelligence|no external api', name)
+
     def test_no_view_answers_with_a_script(self):
         for path in Path(settings.BASE_DIR, 'apps').rglob('*.py'):
             if 'test' not in path.name and 'tests' not in path.parts:

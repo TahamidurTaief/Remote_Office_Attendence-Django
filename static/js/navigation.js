@@ -152,6 +152,22 @@
     depth = index();
   }
 
+  // The field that has the focus, with its caret and what was typed since, for when it is swapped away. Returns how to put it back.
+  function keepFocus(area) {
+    const field = document.activeElement;
+    if (!field || !area.contains(field) || field === area) return () => {};
+    const { id, name, value } = field, tag = field.tagName.toLowerCase();
+    let caret = null;
+    try { caret = [field.selectionStart, field.selectionEnd]; } catch (error) { /* this type of input has none */ }
+    return (fresh) => {
+      const same = (id && document.getElementById(id)) || (name && fresh.querySelector(`${tag}[name="${CSS.escape(name)}"]`));
+      if (!same || !fresh.contains(same)) return;
+      if (tag === 'textarea' || (tag === 'input' && caret && caret[0] !== null)) same.value = value;
+      same.focus({ preventScroll: true });
+      try { if (caret && caret[0] !== null) same.setSelectionRange(...caret); } catch (error) { /* as above */ }
+    };
+  }
+
   // The results of a list. False when the answer does not have the same parts.
   function showPart(parsed, next, url, how) {
     const pairs = results().map((old) => [old, parsed.getElementById(old.id)]);
@@ -159,12 +175,14 @@
     if (how === 'push') remember();
     record(how, url);
     pairs.forEach(([old, fresh]) => {
+      const focusAgain = keepFocus(old);
       const settle = api.makeSettleInfo(old);
       api.selectAndSwap('outerHTML', old, old, fresh.outerHTML, settle);
       settle.tasks.forEach((task) => task.call());
       const shown = document.getElementById(old.id);
       if (window.lucide) lucide.createIcons({ root: shown });
       htmx.trigger(shown, 'htmx:afterSettle', { target: shown, elt: shown });
+      setTimeout(() => focusAgain(shown), 0);  // after Alpine has filled the new fields
     });
     const top = document.getElementById(pairs[0][0].id);
     if (how === 'push' && top.getBoundingClientRect().top < 0) top.scrollIntoView({ block: 'start' });

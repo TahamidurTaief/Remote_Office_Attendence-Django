@@ -7,6 +7,7 @@
 
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
+<div id="list-results" data-ft-results="submit" class="space-y-4">
         <c-page-header title="Hardware & Asset Registry">
             <c-slot name="actions">
                 <c-button hx-get="{% url 'employees:asset_create' %}"
@@ -57,4 +58,5 @@
         </c-table>
         <c-pagination :page_obj="page_obj"></c-pagination>
     </div>
+</div>
 </c-app-shell>

@@ -197,7 +197,7 @@
             originalEmpSelect.dispatchEvent(new Event('change'));
 
             // Update button label
-            empLabel.innerHTML = `<span class="font-medium text-gray-900">${name}</span>`;
+            empLabel.innerHTML = `<span class="font-medium text-gray-900">${ftPage.text(name)}</span>`;
             empLabel.classList.remove('text-gray-400');
 
             // Close menu
@@ -234,7 +234,7 @@
             originalLtSelect.dispatchEvent(new Event('change'));
 
             // Update button label
-            ltLabel.innerHTML = `<span class="font-medium text-gray-900">${name}</span>`;
+            ltLabel.innerHTML = `<span class="font-medium text-gray-900">${ftPage.text(name)}</span>`;
             ltLabel.classList.remove('text-gray-400');
 
             // Close menu
@@ -256,7 +256,7 @@
             const selectedOpt = empOptionsList.querySelector(`li[data-value="${originalEmpSelect.value}"]`);
             if (selectedOpt) {
                 const name = selectedOpt.querySelector('p.font-medium').textContent;
-                empLabel.innerHTML = `<span class="font-medium text-gray-900">${name}</span>`;
+                empLabel.innerHTML = `<span class="font-medium text-gray-900">${ftPage.text(name)}</span>`;
                 empLabel.classList.remove('text-gray-400');
             }
         }
@@ -264,7 +264,7 @@
             const selectedOpt = ltOptionsList.querySelector(`li[data-value="${originalLtSelect.value}"]`);
             if (selectedOpt) {
                 const name = selectedOpt.querySelector('span.font-medium').textContent;
-                ltLabel.innerHTML = `<span class="font-medium text-gray-900">${name}</span>`;
+                ltLabel.innerHTML = `<span class="font-medium text-gray-900">${ftPage.text(name)}</span>`;
                 ltLabel.classList.remove('text-gray-400');
             }
         }

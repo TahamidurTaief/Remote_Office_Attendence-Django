@@ -1,6 +1,7 @@
 {% load static %}
 <c-app-shell page_title="Monthly Report | FieldTrack" active_href="{{ request.path }}">
   <div class="p-6 max-w-7xl mx-auto space-y-6" x-data="{ excelView: false }">
+<div id="list-results" data-ft-results="submit" class="space-y-6">
 
     <!-- Breadcrumb + Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4" style="border-color: var(--border);">
@@ -212,7 +213,7 @@
             </table>
           </div>
           <div class="p-4 border-t border-slate-200 dark:border-slate-800">
-            <c-pagination :page_obj="page_obj" base_url="?year={{ year }}&month={{ month }}&employee={{ selected_employee }}&branch={{ selected_branch }}&page=" hx_target="#monthly-report-table-container" hx_select="#monthly-report-table-container" ></c-pagination>
+            <c-pagination :page_obj="page_obj" base_url="?year={{ year }}&month={{ month }}&employee={{ selected_employee }}&branch={{ selected_branch }}&page=" ></c-pagination>
           </div>
         {% else %}
           <div class="p-8 text-center">
@@ -222,6 +223,7 @@
       </c-card>
     </div>
   </div>
+</div>
 
   <script data-ft-page>
     function copyMonthlyTableTSV() {

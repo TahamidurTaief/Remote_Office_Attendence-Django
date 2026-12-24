@@ -36,6 +36,8 @@
   const address = (src) => new URL(src, document.baseURI).href;
 
   const ftPage = window.ftPage = {
+    // For values inside HTML built by hand: `<b>${ftPage.text(name)}</b>`. Names and reasons are typed by people.
+    text(value) { return String(value ?? '').replace(/[&<>"']/g, (sign) => `&#${sign.charCodeAt(0)};`); },
     ready(fn) {
       const mine = scope();
       const start = () => { if (scopes.has(mine)) mine.run(fn); };

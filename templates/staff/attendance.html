@@ -5,15 +5,6 @@
 </c-slot>
 <div class="max-w-md mx-auto pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] px-4 select-none">
 
-    {# Offline Sync Status Banner #}
-    <div id="sync-banner" style="display:none" class="mb-3 p-3 bg-amber-500 text-white rounded-2xl flex items-center justify-between text-xs font-semibold shadow-sm animate-pulse">
-        <div class="flex items-center gap-1.5">
-            <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i>
-            <span>Offline: <span id="sync-pending-count" class="font-bold">0</span> event(s)</span>
-        </div>
-        <button onclick="syncOfflineQueue()" class="px-2.5 py-1 bg-white text-amber-700 rounded-lg text-[10px] font-bold">Sync</button>
-    </div>
-
     {# ── Subtitle (Matching Reference Screenshot) ── #}
     <p class="text-center text-xs text-slate-500 dark:text-slate-400 font-medium mb-2.5">
         Monthly logs & punch records

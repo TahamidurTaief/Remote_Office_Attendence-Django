@@ -92,7 +92,7 @@
     },
 
     syncRoutingField(routing) {
-      const routingInput = document.getElementById('id_routing_number') || document.querySelector('[name=\"routing_number\"]');
+      const routingInput = document.getElementById('id_routing_number') || document.querySelector('[name=routing_number]');
       if (routingInput) {
         routingInput.value = routing || '';
       }

@@ -328,8 +328,18 @@ class AdminEmployeeBalancesView(AdminRequiredMixin, ListView):
         qs = base_qs.filter(is_active=True)
         if is_global and branch_id:
             qs = qs.filter(branch_id=branch_id)
+        if self.one_employee():
+            qs = qs.filter(pk=self.one_employee())
 
         return qs.select_related('branch', 'user').prefetch_related('leave_balances', 'leave_rules').order_by('full_name')
+
+    def one_employee(self):
+        """The summary of one person, loaded into the dialog when it is opened."""
+        employee = self.request.GET.get('employee', '')
+        return int(employee) if employee.isdigit() and self.request.headers.get('HX-Request') else None
+
+    def get_template_names(self):
+        return ['admin_panel/leave/partials/employee_balance.html'] if self.one_employee() else super().get_template_names()
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)

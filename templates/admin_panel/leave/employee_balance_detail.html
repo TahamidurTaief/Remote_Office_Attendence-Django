@@ -1,6 +1,7 @@
 {% load leave_extras %}
 <c-app-shell page_title="{{ employee.full_name }} - Leave Profile | FieldTrack Admin" active_href="{{ request.path }}">
     <div class="p-6 max-w-7xl mx-auto space-y-6">
+<div id="list-results" data-ft-results class="space-y-6">
 
         <!-- Breadcrumb + Navigation Header -->
         <div class="flex items-center justify-between">
@@ -44,7 +45,7 @@
                 <c-card title="Balances Summary" padding="lg">
                     <c-slot name="actions">
                         <form method="GET" class="flex items-center gap-1.5">
-                            <select name="year" onchange="this.form.requestSubmit()" class="px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary" style="background:var(--surface); border-color:var(--border); color:var(--text)">
+                            <select name="year" class="px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary" style="background:var(--surface); border-color:var(--border); color:var(--text)">
                                 {% for y in available_years %}
                                 <option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>
                                 {% endfor %}
@@ -161,5 +162,6 @@
             </div>
         </div>
     </div>
+</div>
 
 </c-app-shell>
