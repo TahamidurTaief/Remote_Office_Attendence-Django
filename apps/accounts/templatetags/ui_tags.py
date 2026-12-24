@@ -6,6 +6,7 @@ from datetime import datetime
 
 from django import template
 from django.utils import dateformat, timezone
+from django.utils.html import conditional_escape
 from django.utils.safestring import mark_safe
 
 from apps.tenants.app_settings import DATE_FORMATS, TIME_FORMATS, company_profile
@@ -253,9 +254,9 @@ _OPTION = re.compile(r'<option\b([^>]*?)(\s*/?)>', re.I)
 @register.simple_tag
 def choose(options, value):
     """The <option> elements with the one that has this value selected, unless the page selected one itself."""
-    value, html = unescape(str('' if value is None else value)), str(options)  # cotton hands values over escaped
+    value, html = unescape(str('' if value is None else value)), conditional_escape(options)  # cotton hands values over escaped
     if not value or re.search(r'<option\b[^>]*\sselected\b', html, re.I):
-        return options
+        return html
 
     def mark(match):
         found = re.search(r'\svalue="([^"]*)"', match.group(1))

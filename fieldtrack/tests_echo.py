@@ -171,7 +171,8 @@ class TemplateSourceTests(SimpleTestCase):
     def test_escaping_is_switched_off_only_where_checked(self):
         """|safe on {{ attrs }}: django-cotton hands over attributes that are already escaped (see FinderTests)."""
         allowed = {'templates/cotton/button.html', 'templates/cotton/page-container.html', 'templates/cotton/password-input.html',
-                   'apps/crm/forms.py'}  # a rendered widget template
+                   'apps/crm/forms.py',  # a rendered widget template
+                   'apps/accounts/templatetags/ui_tags.py'}  # adds the word "selected" to options that are escaped first (tests_filters)
         found = set()
         for folder, pattern in (('templates', '*.html'), ('apps', '*.py'), ('fieldtrack', '*.py')):
             for path in Path(settings.BASE_DIR, folder).rglob(pattern):

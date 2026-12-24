@@ -94,3 +94,8 @@ class SelectTests(SimpleTestCase):
 
     def test_nothing_is_selected_without_a_value(self):
         self.assertNotIn(' selected', self.render('<option value="">All</option><option value="1">One</option>', value=''))
+
+    def test_text_that_is_not_html_stays_escaped(self):
+        from apps.accounts.templatetags.ui_tags import choose
+        for value in ('', '1'):
+            self.assertNotIn('<option', choose('<option value="1">', value))
