@@ -238,7 +238,7 @@
                                                   size="sm"
                                                   label="Edit Event"
                                                   extra_class="min-h-[38px]"
-                                                  @click="window.location.href = event.edit_url"></c-button>
+                                                  @click="ftPage.visit(event.edit_url)"></c-button>
                                     </div>
                                 </template>
                             </div>
@@ -287,7 +287,7 @@
                                   icon="plus"
                                   label="Add Event"
                                   extra_class="min-h-[44px]"
-                                  @click="window.location.href = '/schedule/create/?date=' + modalDateStr"></c-button>
+                                  @click="ftPage.visit('/schedule/create/?date=' + modalDateStr)"></c-button>
                     </template>
                     <template x-if="modalMode === 'item_detail' && modalSelectedEvent && modalSelectedEvent.source_type === 'manual_event' && modalSelectedEvent.edit_url">
                         <c-button type="button"
@@ -296,7 +296,7 @@
                                   icon="edit-2"
                                   label="Edit Event"
                                   extra_class="min-h-[44px]"
-                                  @click="window.location.href = modalSelectedEvent.edit_url"></c-button>
+                                  @click="ftPage.visit(modalSelectedEvent.edit_url)"></c-button>
                     </template>
                     {% endif %}
                 </div>

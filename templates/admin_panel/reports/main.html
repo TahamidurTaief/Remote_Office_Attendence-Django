@@ -412,7 +412,7 @@
 
   <!-- Charts & Clipboard Toast Script -->
   <script src="{% static 'vendor/chart.min.js' %}"></script>
-  <script>
+  <script data-ft-page>
     function copyTableTSV() {
       const table = document.getElementById('excelReportTable');
       if (!table) return;
@@ -548,8 +548,8 @@
           }
         });
       }
-      document.addEventListener('DOMContentLoaded', initDashboardCharts);
-      document.body.addEventListener('htmx:afterSwap', function(evt) {
+      ftPage.ready(initDashboardCharts);
+      ftPage.on(document.body, 'htmx:afterSwap', function(evt) {
         initDashboardCharts();
       });
     })();

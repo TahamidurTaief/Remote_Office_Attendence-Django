@@ -12,7 +12,7 @@
             <!-- Year Selector Form -->
             <form method="GET" class="flex items-center gap-2">
                 <label class="text-[11px] font-semibold uppercase" style="color:var(--text-muted)">Year:</label>
-                <select name="year" onchange="this.form.submit()" class="ft-select text-[12px]">
+                <select name="year" onchange="this.form.requestSubmit()" class="ft-select text-[12px]">
                     {% for y in available_years %}
                     <option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>
                     {% endfor %}

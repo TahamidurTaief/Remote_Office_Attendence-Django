@@ -1088,7 +1088,7 @@
             <div class="flex items-center justify-end gap-2 w-full">
                 <c-button type="button" @click="$dispatch('close-drawer')" variant="secondary" size="sm" label="Close"></c-button>
                 <c-button type="button"
-                          @click="if (drawerTask) window.location.href = '/projects/tasks/' + drawerTask.id + '/edit/'"
+                          @click="if (drawerTask) ftPage.visit('/projects/tasks/' + drawerTask.id + '/edit/')"
                           variant="primary"
                           size="sm"
                           icon="pencil"

@@ -106,3 +106,7 @@ app/build/
 *service-account*.json
 *service_account*.json
 client_secret*.json
+
+# Local test environment: virtualenv, PostgreSQL 16, scratch databases (see docs/CRM_RELEASE_NOTES.md)
+/.venv/
+/.devenv/

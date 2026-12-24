@@ -3,6 +3,7 @@ import json
 import calendar as cal_mod
 from datetime import datetime, date as _date, timedelta
 from collections import defaultdict
+from fieldtrack.hx import hx
 from fieldtrack.redirects import came_from
 from fieldtrack.spreadsheets import csv_writer, save_workbook
 from django.shortcuts import render, redirect, get_object_or_404
@@ -4605,7 +4606,7 @@ class AdminLeaveRequestCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('leave:admin_dashboard')
 
 
@@ -4633,7 +4634,7 @@ class AdminLeaveRequestUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('leave:admin_dashboard')
 
 
@@ -4653,7 +4654,7 @@ class AdminLeaveRequestDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
         )
         instance.delete()
         if request.headers.get('HX-Request') == 'true':
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('leave:admin_dashboard')
 
 
@@ -4677,7 +4678,7 @@ class AdminLeaveBalanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
             ip=get_trusted_client_ip(self.request) or None
         )
         if self.request.headers.get('HX-Request') == 'true':
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('leave:admin_balances')
 
 
@@ -4849,7 +4850,7 @@ class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, Vi
         )
         instance.delete()
         if request.headers.get('HX-Request') == 'true':
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('admin_panel:attendance_list')
 
 

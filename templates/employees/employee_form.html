@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-4xl mx-auto space-y-4">
         <c-page-header title="{% if object %}Edit Employee: {{ object.full_name }}{% else %}Add New Employee{% endif %}"></c-page-header>
@@ -231,8 +231,8 @@
     </div>
 </c-app-shell>
 
-<script>
-document.addEventListener('DOMContentLoaded', function () {
+<script data-ft-page>
+ftPage.ready(function () {
     const input = document.getElementById('{{ form.profile_photo.id_for_label }}');
     const preview = document.getElementById('photo-preview');
     if (input && preview) {

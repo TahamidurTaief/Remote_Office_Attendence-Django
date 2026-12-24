@@ -5,6 +5,9 @@
     <script defer src="{% static 'js/webview_env.js' %}"></script>
     <script defer src="{% static 'js/location_guard.js' %}"></script>
     <script defer src="{% static 'js/location_tracker.js' %}"></script>
+    <script id="ft-needs-location" data-ft-page>
+      ftPage.ready(() => { LocationGuard.enter(); ftPage.leave(() => window.LocationTracker?.clearTimers()); });
+    </script>
   </c-slot>
 <div class="max-w-md mx-auto space-y-3 pb-16 select-none">
 
@@ -338,13 +341,13 @@
   </div>
 
   {# ── 8. Bottom Navigation ───────────────────────────────────────────── #}
-  <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
+
 </div>
 
 <c-slot name="scripts">
-<script>
-  let isGpsReady = false;
-  let isPhotoReady = false;
+<script data-ft-page>
+  var isGpsReady = false;
+  var isPhotoReady = false;
 
   // 1. Live Clock
   function updateFieldClock() {
@@ -365,7 +368,7 @@
   }
 
   // 2. GPS Acquisition & Reverse Geocoding
-  let locationCapturedAt = null;
+  var locationCapturedAt = null;
 
   function applyGpsCoords(lat, lng, acc, capturedAt = null) {
     lat = Number(lat);
@@ -492,10 +495,10 @@
   }
 
   // 3. Photo Capture, Preparation & Preview
-  let activePreparedPhoto = null;
-  let activePunchUuid = null;
-  let activeCaptureTimestamp = null;
-  let activePunchEventTime = null;
+  var activePreparedPhoto = null;
+  var activePunchUuid = null;
+  var activeCaptureTimestamp = null;
+  var activePunchEventTime = null;
 
   async function handlePhotoSelect(input) {
     if (input.files && input.files[0]) {
@@ -690,7 +693,7 @@
             photo: photoBase64 || null
           }).then(() => {
             if (window.showToast) showToast('Offline visit stored. Will sync once connected.', 'info');
-            setTimeout(() => { window.location.href = '/staff/home/'; }, 1200);
+            ftPage.after(1200, () => ftPage.visit('/staff/home/'));
           }).catch(err => {
             if (window.showToast) showToast('Failed to queue offline: ' + err, 'error');
             btn.disabled = false;
@@ -758,7 +761,7 @@
       clearTimeout(hardTimeout);
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        setTimeout(() => { window.location.href = res.url; }, 1000);
+        ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -766,7 +769,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          setTimeout(() => { window.location.href = '/login/'; }, 1000);
+          ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -776,7 +779,7 @@
     .then(data => {
       if (data.success) {
         if (window.showToast) showToast('Field visit recorded successfully!', 'success');
-        setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
+        ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (window.showToast) showToast('Error: ' + (data.error || 'Submission failed'), 'error');
         btn.disabled = false;
@@ -794,9 +797,9 @@
     });
   }
 
-  document.addEventListener('DOMContentLoaded', () => {
+  ftPage.ready(() => {
     updateFieldClock();
-    setInterval(updateFieldClock, 1000);
+    ftPage.every(1000, updateFieldClock);
     startGPS();
 
     if (window.lucide) lucide.createIcons();

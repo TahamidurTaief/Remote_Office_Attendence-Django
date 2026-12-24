@@ -3,7 +3,7 @@
         <c-sidebar active_href="{{ request.path }}"></c-sidebar>
     </c-slot>
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4" x-data="{
         activeTab: localStorage.getItem('global_task_list_tab') || 'individual',
@@ -166,7 +166,7 @@
                     .then(updated => {
                         this.detailedTask = updated;
                         this.drawerMode = 'view';
-                        setTimeout(() => { window.location.reload(); }, 450);
+                        setTimeout(() => { ftPage.reload(); }, 450);
                     });
                 } else {
                     let errText = 'Failed to save changes.';
@@ -233,7 +233,7 @@
                     if (data.success) {
                         this.detailedTask.status = data.status;
                         if (window.showToast) window.showToast('Task approved!', 'success');
-                        window.location.reload();
+                        ftPage.reload();
                     } else if (window.showToast) {
                         window.showToast(data.error || 'Failed to approve task.', 'error');
                     }
@@ -282,6 +282,8 @@
                 </div>
             </c-filter-bar>
         </c-card>
+
+        <div id="list-results" data-ft-results class="space-y-4">
 
         <!-- Tab Buttons -->
         <c-card padding="xs" extra_class="flex items-center gap-1">
@@ -445,6 +447,7 @@
                           base_url="?{% if query_string %}{{ query_string }}&{% endif %}page="></c-pagination>
         </c-card>
         {% endif %}
+        </div>
 
         <!-- Cotton Slide-Over Task Inspector Drawer -->
         <c-right-drawer id="global-task-drawer" title="Task Inspector" width="xl">

@@ -30,7 +30,7 @@
     <div class="relative flex items-center">
       <label for="page-select-jump" class="sr-only">Jump to page</label>
       <select id="page-select-jump"
-              onchange="if(this.value){ if(this.dataset.hxTarget && window.htmx){ htmx.ajax('GET', this.dataset.baseUrl + this.value, {target: this.dataset.hxTarget, select: this.dataset.hxSelect || this.dataset.hxTarget, swap: this.dataset.hxSwap || 'outerHTML'}); } else { window.location.href = this.dataset.baseUrl + this.value; } }"
+              onchange="if(this.value){ if(this.dataset.hxTarget && window.htmx){ htmx.ajax('GET', this.dataset.baseUrl + this.value, {target: this.dataset.hxTarget, select: this.dataset.hxSelect || this.dataset.hxTarget, swap: this.dataset.hxSwap || 'outerHTML'}); } else { ftPage.visit(this.dataset.baseUrl + this.value); } }"
               data-base-url="{{ url }}"
               {% if hx_target %}data-hx-target="{{ hx_target }}"{% endif %}
               {% if hx_select %}data-hx-select="{{ hx_select }}"{% endif %}

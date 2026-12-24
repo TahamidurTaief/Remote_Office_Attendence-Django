@@ -272,7 +272,7 @@
     </div>
 </div>
 
-<script>
+<script data-ft-page>
   function triggerDailyDownload(event, fallbackUrl) {
     if (event) {
       event.stopPropagation();
@@ -305,7 +305,7 @@
       document.body.removeChild(a);
     } catch (e) {
       // Fallback: direct navigation
-      window.location.assign(fallbackUrl);
+      ftPage.visit(fallbackUrl);
     }
   }
 

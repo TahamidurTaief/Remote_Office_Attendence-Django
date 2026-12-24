@@ -15,7 +15,7 @@
   {% if may_upload %}
   <form method="post" enctype="multipart/form-data" action="{% url 'crm:upload' kind record.pk %}" class="mt-2">{% csrf_token %}
     <label class="ft-btn ft-btn-secondary ft-btn-md cursor-pointer focus-within:ring-2"><i data-lucide="paperclip" class="w-4 h-4"></i>Add photos or files
-      <input type="file" name="files" multiple class="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.pptx" onchange="if (this.files.length) this.form.submit()"></label>
+      <input type="file" name="files" multiple class="sr-only" accept=".jpg,.jpeg,.png,.webp,.pdf,.docx,.xlsx,.pptx" onchange="if (this.files.length) this.form.requestSubmit()"></label>
     <p class="ft-help-text">Photos, PDF, Word, Excel or PowerPoint, up to 10 MB each.</p>
   </form>
   {% endif %}

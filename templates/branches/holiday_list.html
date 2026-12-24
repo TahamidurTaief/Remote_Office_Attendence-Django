@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Holidays">
@@ -27,6 +27,8 @@
                 </div>
             </c-filter-bar>
         </c-card>
+
+        <div id="list-results" data-ft-results class="space-y-4">
 
         <!-- Table -->
         <c-card padding="none">
@@ -97,5 +99,6 @@
             </div>
             {% endif %}
         </c-card>
+        </div>
     </div>
 </c-app-shell>

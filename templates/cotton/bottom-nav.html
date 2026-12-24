@@ -1,86 +1,12 @@
-{% comment %}
-c-bottom-nav component
-Pixel-perfect mobile bottom navigation bar matching native Android reference screenshot
-Props:
-- active_tab: 'home' (default) | 'attendance' | 'tasks' | 'leave' | 'profile'
-- unread_notifications: integer count
-- extra_class: string
-{% endcomment %}
-<c-vars active_tab="home" unread_notifications="" extra_class="" />
-
-<nav id="ft-mobile-bottom-nav"
-     aria-label="Bottom Navigation"
-     class="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] pt-1.5 px-4 transition-all duration-150 ease-out select-none shadow-[0_-2px_10px_rgba(0,0,0,0.03)] {{ extra_class }}">
+{% comment %} c-bottom-nav: tab bar of the staff shell on phones. Part of c-app-shell, so it stays while pages change; do not add it to pages.
+   Which tab is active comes from page_state (apps/accounts/templatetags/ui_tags.py) through navigation.js. Leave takes the place of Tasks while a leave page is open. {% endcomment %}
+<nav id="ft-mobile-bottom-nav" data-active="{{ request.ft_tab }}" aria-label="Bottom Navigation"
+     class="fixed bottom-0 left-0 right-0 z-40 md:hidden bg-white dark:bg-slate-900 border-t border-slate-200/80 dark:border-slate-800 pb-[calc(env(safe-area-inset-bottom,0px)+0.35rem)] pt-1.5 px-4 select-none shadow-[0_-2px_10px_rgba(0,0,0,0.03)]">
   <div class="grid grid-cols-4 items-center justify-around max-w-md mx-auto">
-
-    {# Tab 1: Home #}
-    <a href="{% url 'staff:home' %}"
-       class="ft-ripple flex flex-col items-center justify-center min-h-[48px] py-0.5 rounded-2xl transition-all duration-150 ease-out relative {% if active_tab == 'home' %}text-[#1877F2]{% else %}text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200{% endif %}"
-       aria-label="Home">
-      <span class="w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ease-out {% if active_tab == 'home' %}bg-[#1877F2]/15 dark:bg-[#1877F2]/25{% endif %}">
-        <i data-lucide="home" class="w-5 h-5 {% if active_tab == 'home' %}stroke-[2.2] fill-[#1877F2]/20{% else %}stroke-[1.7]{% endif %}"></i>
-      </span>
-      <span class="text-[11px] leading-tight mt-0.5 {% if active_tab == 'home' %}font-semibold text-[#1877F2]{% else %}font-medium text-slate-500 dark:text-slate-400{% endif %}">Home</span>
-    </a>
-
-    {# Tab 2: Attendance #}
-    <a href="{% url 'staff:attendance' %}"
-       class="ft-ripple flex flex-col items-center justify-center min-h-[48px] py-0.5 rounded-2xl transition-all duration-150 ease-out relative {% if active_tab == 'attendance' %}text-[#1877F2]{% else %}text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200{% endif %}"
-       aria-label="Attendance">
-      <span class="w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ease-out {% if active_tab == 'attendance' %}bg-[#1877F2]/15 dark:bg-[#1877F2]/25{% endif %}">
-        <i data-lucide="calendar" class="w-5 h-5 {% if active_tab == 'attendance' %}stroke-[2.2] fill-[#1877F2]/20{% else %}stroke-[1.7]{% endif %}"></i>
-      </span>
-      <span class="text-[11px] leading-tight mt-0.5 {% if active_tab == 'attendance' %}font-semibold text-[#1877F2]{% else %}font-medium text-slate-500 dark:text-slate-400{% endif %}">Attendance</span>
-    </a>
-
-    {# Tab 3: Tasks or Leave #}
-    {% if active_tab == 'leave' %}
-    <a href="{% url 'leave:staff_dashboard' %}"
-       class="ft-ripple flex flex-col items-center justify-center min-h-[48px] py-0.5 rounded-2xl transition-all duration-150 ease-out relative text-[#1877F2]"
-       aria-label="Leave">
-      <span class="w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ease-out bg-[#1877F2]/15 dark:bg-[#1877F2]/25">
-        <i data-lucide="file-text" class="w-5 h-5 stroke-[2.2] fill-[#1877F2]/20"></i>
-      </span>
-      <span class="text-[11px] leading-tight mt-0.5 font-semibold text-[#1877F2]">Leave</span>
-    </a>
-    {% else %}
-    <a href="{% url 'staff:my_tasks' %}"
-       class="ft-ripple flex flex-col items-center justify-center min-h-[48px] py-0.5 rounded-2xl transition-all duration-150 ease-out relative {% if active_tab == 'tasks' %}text-[#1877F2]{% else %}text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200{% endif %}"
-       aria-label="Tasks">
-      <span class="w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ease-out {% if active_tab == 'tasks' %}bg-[#1877F2]/15 dark:bg-[#1877F2]/25{% endif %}">
-        <i data-lucide="check-square" class="w-5 h-5 {% if active_tab == 'tasks' %}stroke-[2.2] fill-[#1877F2]/20{% else %}stroke-[1.7]{% endif %}"></i>
-      </span>
-      <span class="text-[11px] leading-tight mt-0.5 {% if active_tab == 'tasks' %}font-semibold text-[#1877F2]{% else %}font-medium text-slate-500 dark:text-slate-400{% endif %}">Tasks</span>
-    </a>
-    {% endif %}
-
-    {# Tab 4: Profile #}
-    <a href="{% url 'staff:profile' %}"
-       class="ft-ripple flex flex-col items-center justify-center min-h-[48px] py-0.5 rounded-2xl transition-all duration-150 ease-out relative {% if active_tab == 'profile' %}text-[#1877F2]{% else %}text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200{% endif %}"
-       aria-label="Profile">
-      <span class="w-16 h-8 rounded-full flex items-center justify-center transition-colors duration-150 ease-out {% if active_tab == 'profile' %}bg-[#1877F2]/15 dark:bg-[#1877F2]/25{% endif %}">
-        <i data-lucide="user" class="w-5 h-5 {% if active_tab == 'profile' %}stroke-[2.2] fill-[#1877F2]/20{% else %}stroke-[1.7]{% endif %}"></i>
-      </span>
-      <span class="text-[11px] leading-tight mt-0.5 {% if active_tab == 'profile' %}font-semibold text-[#1877F2]{% else %}font-medium text-slate-500 dark:text-slate-400{% endif %}">Profile</span>
-    </a>
-
+    <a class="ft-bar-tab ft-ripple" data-tab="home" href="{% url 'staff:home' %}"><span class="ft-bar-icon"><i data-lucide="home" class="w-5 h-5"></i></span>Home</a>
+    <a class="ft-bar-tab ft-ripple" data-tab="attendance" href="{% url 'staff:attendance' %}"><span class="ft-bar-icon"><i data-lucide="calendar" class="w-5 h-5"></i></span>Attendance</a>
+    <a class="ft-bar-tab ft-ripple" data-tab="tasks" href="{% url 'staff:my_tasks' %}"><span class="ft-bar-icon"><i data-lucide="check-square" class="w-5 h-5"></i></span>Tasks</a>
+    <a class="ft-bar-tab ft-ripple" data-tab="leave" href="{% url 'leave:staff_dashboard' %}"><span class="ft-bar-icon"><i data-lucide="file-text" class="w-5 h-5"></i></span>Leave</a>
+    <a class="ft-bar-tab ft-ripple" data-tab="profile" href="{% url 'staff:profile' %}"><span class="ft-bar-icon"><i data-lucide="user" class="w-5 h-5"></i></span>Profile</a>
   </div>
 </nav>
-
-<script>
-  (function() {
-    const nav = document.getElementById('ft-mobile-bottom-nav');
-    if (!nav || nav.dataset.replaceBound) return;
-    nav.dataset.replaceBound = '1';
-    nav.addEventListener('click', function(e) {
-      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
-      const link = e.target.closest('a[href]');
-      if (!link) return;
-      const href = link.getAttribute('href');
-      if (!href || href.startsWith('#') || href.startsWith('javascript:')) return;
-      e.preventDefault();
-      if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
-      window.location.replace(link.href);
-    });
-  })();
-</script>

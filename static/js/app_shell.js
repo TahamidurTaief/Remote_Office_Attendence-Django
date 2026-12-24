@@ -1,38 +1,5 @@
-/* Shell-wide Alpine stores (history, zoom) and the top progress bar. */
+/* Shell-wide helpers. Page changes and history are in navigation.js. */
 document.addEventListener('alpine:init', () => {
-  Alpine.store('navHistory', {
-    backStack: JSON.parse(sessionStorage.getItem('auth_back_stack') || '[]'),
-    forwardStack: JSON.parse(sessionStorage.getItem('auth_forward_stack') || '[]'),
-    canGoBack() {
-      return this.backStack.length > 1;
-    },
-    canGoForward() {
-      return this.forwardStack.length > 0;
-    },
-    goBack() {
-      if (this.canGoBack()) {
-        const current = this.backStack.pop();
-        this.forwardStack.unshift(current);
-        sessionStorage.setItem('auth_back_stack', JSON.stringify(this.backStack));
-        sessionStorage.setItem('auth_forward_stack', JSON.stringify(this.forwardStack));
-        window.location.href = this.backStack[this.backStack.length - 1];
-      } else {
-        window.history.back();
-      }
-    },
-    goForward() {
-      if (this.canGoForward()) {
-        const next = this.forwardStack.shift();
-        this.backStack.push(next);
-        sessionStorage.setItem('auth_back_stack', JSON.stringify(this.backStack));
-        sessionStorage.setItem('auth_forward_stack', JSON.stringify(this.forwardStack));
-        window.location.href = next;
-      } else {
-        window.history.forward();
-      }
-    }
-  });
-
   Alpine.store('zoom', {
     level: parseInt(localStorage.getItem('app_zoom_level') || '100'),
     levels: [80, 90, 100, 110, 120],
@@ -66,39 +33,6 @@ document.addEventListener('alpine:init', () => {
     }
   });
 });
-
-(function() {
-  const authPathsToSkip = ['/accounts/login/', '/accounts/logout/', '/login/', '/logout/', '/verify/', '/mfa/', '/search/'];
-  function isAuthPage(url) {
-    return authPathsToSkip.some(path => url.includes(path));
-  }
-
-  const currentUrl = window.location.pathname + window.location.search;
-  if (isAuthPage(currentUrl)) return;
-
-  let backStack = JSON.parse(sessionStorage.getItem('auth_back_stack') || '[]');
-  let forwardStack = JSON.parse(sessionStorage.getItem('auth_forward_stack') || '[]');
-
-  if (backStack.length === 0) {
-    backStack.push(currentUrl);
-  } else {
-    const lastPage = backStack[backStack.length - 1];
-    if (lastPage !== currentUrl) {
-      const fwdIndex = forwardStack.indexOf(currentUrl);
-      if (fwdIndex !== -1) {
-        const itemsToMove = forwardStack.slice(0, fwdIndex + 1);
-        backStack.push(...itemsToMove);
-        forwardStack = forwardStack.slice(fwdIndex + 1);
-      } else {
-        backStack.push(currentUrl);
-        forwardStack = [];
-      }
-    }
-  }
-
-  sessionStorage.setItem('auth_back_stack', JSON.stringify(backStack));
-  sessionStorage.setItem('auth_forward_stack', JSON.stringify(forwardStack));
-})();
 
 window.confirmAction = (message, onConfirm) =>
   window.dispatchEvent(new CustomEvent('open-confirm-modal', { detail: { message, onConfirm } }));
@@ -137,90 +71,6 @@ document.addEventListener('submit', e => {
     });
   }
 }, true);
-
-// Global Google-Style Loader Controller for HTMX & Page Navigation
-(function() {
-  let loaderTimer = null;
-  let badgeTimer = null;
-  let hideTimer = null;
-  let resetTimer = null;
-  let currentWidth = 0;
-
-  function startLoader() {
-    const loader = document.getElementById('ft-global-loader');
-    const bar = document.getElementById('ft-global-loader-bar');
-    const shimmer = document.getElementById('ft-global-loader-shimmer');
-    const badge = document.getElementById('ft-global-loading-badge');
-    const ping = document.getElementById('ft-global-loading-ping');
-    if (!loader || !bar) return;
-
-    if (hideTimer) clearTimeout(hideTimer);
-    if (resetTimer) clearTimeout(resetTimer);
-
-    loader.style.opacity = '1';
-    shimmer?.classList.add('animate-shimmer');
-    currentWidth = 15;
-    bar.style.width = currentWidth + '%';
-
-    if (loaderTimer) clearInterval(loaderTimer);
-    loaderTimer = setInterval(() => {
-      if (currentWidth < 88) {
-        currentWidth += Math.random() * 6 + 2;
-        bar.style.width = currentWidth + '%';
-      }
-    }, 180);
-
-    if (badgeTimer) clearTimeout(badgeTimer);
-    badgeTimer = setTimeout(() => {
-      if (badge && loader.style.opacity === '1') {
-        badge.style.opacity = '1';
-        badge.style.transform = 'translateY(0)';
-        ping?.classList.add('animate-ping');
-      }
-    }, 1200);
-  }
-
-  function stopLoader() {
-    const loader = document.getElementById('ft-global-loader');
-    const bar = document.getElementById('ft-global-loader-bar');
-    const shimmer = document.getElementById('ft-global-loader-shimmer');
-    const badge = document.getElementById('ft-global-loading-badge');
-    const ping = document.getElementById('ft-global-loading-ping');
-    if (!loader || !bar) return;
-
-    if (loaderTimer) clearInterval(loaderTimer);
-    if (badgeTimer) clearTimeout(badgeTimer);
-    if (hideTimer) clearTimeout(hideTimer);
-    if (resetTimer) clearTimeout(resetTimer);
-
-    bar.style.width = '100%';
-
-    if (badge) {
-      badge.style.opacity = '0';
-      badge.style.transform = 'translateY(-8px)';
-    }
-    ping?.classList.remove('animate-ping');
-
-    hideTimer = setTimeout(() => {
-      loader.style.opacity = '0';
-      resetTimer = setTimeout(() => {
-        bar.style.width = '0%';
-        currentWidth = 0;
-        shimmer?.classList.remove('animate-shimmer');
-      }, 300);
-    }, 200);
-  }
-
-  // HTMX Event Lifecycle
-  document.addEventListener('htmx:configRequest', startLoader);
-  document.addEventListener('htmx:afterRequest', stopLoader);
-  document.addEventListener('htmx:responseError', stopLoader);
-  document.addEventListener('htmx:timeout', stopLoader);
-
-  // Standard Navigation Lifecycle
-  window.addEventListener('beforeunload', startLoader);
-  window.addEventListener('pageshow', stopLoader);
-})();
 
 // Date and time in the top bar
 (function() {
@@ -286,3 +136,17 @@ document.addEventListener('submit', function (evt) {
         delete form.dataset.confirmed;
     });
 }, true);
+
+// Offer to install the app. The browser announces this once, on whatever page is open; the banner is on the staff home page.
+window.ftInstall = {
+  prompt: null,
+  banner(on) { document.getElementById('install-banner')?.classList.toggle('hidden', !on); },
+  show() { if (this.prompt && !localStorage.getItem('pwa_dismissed')) this.banner(true); },
+  ask() {
+    if (!this.prompt) return;
+    this.prompt.prompt();
+    this.prompt.userChoice.then((result) => { if (result.outcome === 'accepted') this.banner(false); this.prompt = null; });
+  },
+};
+window.addEventListener('beforeinstallprompt', (event) => { event.preventDefault(); ftInstall.prompt = event; ftInstall.show(); });
+window.addEventListener('appinstalled', () => { ftInstall.banner(false); ftInstall.prompt = null; });

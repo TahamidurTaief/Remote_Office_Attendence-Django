@@ -5,6 +5,9 @@
     <script defer src="{% static 'js/webview_env.js' %}"></script>
     <script defer src="{% static 'js/location_guard.js' %}"></script>
     <script defer src="{% static 'js/location_tracker.js' %}"></script>
+    <script id="ft-needs-location" data-ft-page>
+      ftPage.ready(() => { LocationGuard.enter(); ftPage.leave(() => window.LocationTracker?.clearTimers()); });
+    </script>
   </c-slot>
 <div class="max-w-md mx-auto space-y-3 pb-16 select-none">
 
@@ -442,7 +445,7 @@
   </div>
 
   {# ── 9. Android Bottom Navigation (< 768px) ─────────────────────────── #}
-  <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
+
 </div>
 
 <c-forgot-checkout-sheet></c-forgot-checkout-sheet>
@@ -450,21 +453,21 @@
 <c-slot name="scripts">
 <script src="{% static 'js/punch_draft.js' %}"></script>
 {{ office_config|json_script:"office-config-data" }}
-<script>
-  const CURRENT_USER_ID = {{ request.user.id|default:"null" }};
-  let isGpsReady = false;
-  let isPhotoReady = false;
-  const photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
-  const officeConfig = (function () {
+<script data-ft-page>
+  var CURRENT_USER_ID = {{ request.user.id|default:"null" }};
+  var isGpsReady = false;
+  var isPhotoReady = false;
+  var photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
+  var officeConfig = (function () {
     const el = document.getElementById('office-config-data');
     if (!el) return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' };
     try { return JSON.parse(el.textContent); } catch (e) { return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' }; }
   })();
-  let officeLat = officeConfig.latitude;
-  let officeLng = officeConfig.longitude;
-  const ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
-  let pendingOfflineCheckInUuid = null;
-  let watchId = null;
+  var officeLat = officeConfig.latitude;
+  var officeLng = officeConfig.longitude;
+  var ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
+  var pendingOfflineCheckInUuid = null;
+  var watchId = null;
 
   // 1. Live Clock
   function updateCheckinClock() {
@@ -553,7 +556,7 @@
     });
   }
 
-  let locationCapturedAt = null;
+  var locationCapturedAt = null;
 
   async function startGPS() {
     const retryBtn = document.getElementById('gps-retry-btn');
@@ -743,10 +746,10 @@
   }
 
   // 5. Photo Handling & State Preservation
-  let activePreparedPhoto = null;
-  let activePunchUuid = null;
-  let activeCaptureTimestamp = null;
-  let activePunchEventTime = null;
+  var activePreparedPhoto = null;
+  var activePunchUuid = null;
+  var activeCaptureTimestamp = null;
+  var activePunchEventTime = null;
 
   async function handlePhotoSelect(input) {
     if (input.files && input.files[0]) {
@@ -1014,7 +1017,7 @@
         }).then(() => {
           clearPunchDraft();
           if (window.showToast) showToast(toastMessage || 'Offline check-in saved locally. Will sync when back online.', 'info');
-          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+          ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-in: ' + err, 'error');
           btn.disabled = false;
@@ -1097,7 +1100,7 @@
       ciResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        setTimeout(() => { window.location.href = res.url; }, 1000);
+        ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1105,7 +1108,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          setTimeout(() => { window.location.href = '/login/'; }, 1000);
+          ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1116,7 +1119,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Check-in completed successfully!', 'success');
-        setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
+        ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (data.office_config) {
           Object.assign(officeConfig, data.office_config);
@@ -1145,7 +1148,7 @@
           window.openForgotCheckoutModal(data.unresolved_session_id);
         }
         if (data.error && data.error.includes('already checked in')) {
-          setTimeout(() => { window.location.reload(); }, 1200);
+          ftPage.after(1200, () => ftPage.reload());
           return;
         }
         btn.disabled = false;
@@ -1236,7 +1239,7 @@
         }
         window.queueOfflineAction(offlinePayload).then(() => {
           if (window.showToast) showToast(toastMessage || 'Offline check-out saved locally. Will sync when back online.', 'info');
-          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+          ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-out: ' + err, 'error');
           btn.disabled = false;
@@ -1342,7 +1345,7 @@
       coResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        setTimeout(() => { window.location.href = res.url; }, 1000);
+        ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1350,7 +1353,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          setTimeout(() => { window.location.href = '/login/'; }, 1000);
+          ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1361,7 +1364,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Checked out successfully!', 'success');
-        setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
+        ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (window.showToast) showToast(data.error || 'Check-out failed', 'error');
         if (data.code === 'UNRESOLVED_PREVIOUS_SESSION' && data.unresolved_session_id && window.openForgotCheckoutModal) {
@@ -1385,7 +1388,7 @@
   }
 
   // 8. Lifecycle Initialization
-  document.addEventListener('DOMContentLoaded', async () => {
+  ftPage.ready(async () => {
     if (!ACTIVE_SESSION_ID && window.PunchDraft && CURRENT_USER_ID !== null) {
       const draft = window.PunchDraft.load(Date.now(), CURRENT_USER_ID);
       if (draft) {
@@ -1403,7 +1406,7 @@
     if (draftProjectEl) draftProjectEl.addEventListener('change', persistPunchDraft);
 
     updateCheckinClock();
-    setInterval(updateCheckinClock, 1000);
+    ftPage.every(1000, updateCheckinClock);
     startGPS();
 
     if (!ACTIVE_SESSION_ID && window.FieldTrackDB && typeof window.FieldTrackDB.getActiveOfflineCheckIn === 'function') {

@@ -1,5 +1,6 @@
 {% if requests %}
-<c-table x-data="{ expandedRows: {} }">
+<div x-data="{ expandedRows: {} }">
+<c-table>
     <c-slot name="header">
         <th class="whitespace-nowrap min-w-[170px]">Employee</th>
         <th class="whitespace-nowrap min-w-[110px]">Leave Type</th>
@@ -80,6 +81,7 @@
     </c-slot>
     {% endif %}
 </c-table>
+</div>
 {% else %}
 <c-empty-state icon="clipboard-check" title="No Leave Requests Found" description="There are no requests matching the current status filter." ></c-empty-state>
 {% endif %}

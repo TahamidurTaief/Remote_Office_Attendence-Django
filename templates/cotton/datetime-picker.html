@@ -293,7 +293,7 @@
       {# Day cells #}
       <div class="grid grid-cols-7 gap-px">
         {# Empty leading cells #}
-        <template x-for="_ in Array(firstWeekday)" :key="'e_'+_">
+        <template x-for="blank in firstWeekday" :key="'e_'+blank">
           <div></div>
         </template>
         {# Day buttons #}

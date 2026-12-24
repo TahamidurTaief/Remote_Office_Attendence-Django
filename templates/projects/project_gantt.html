@@ -261,7 +261,7 @@
 </c-page-container>
 
 {{ gantt_payload|json_script:"gantt-payload-data" }}
-<script>
+<script data-ft-page>
 function ganttChart() {
     const payloadEl = document.getElementById('gantt-payload-data');
     const payload = payloadEl ? JSON.parse(payloadEl.textContent) : {};

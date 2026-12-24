@@ -149,8 +149,8 @@
     </div>
 </div>
 
-<script>
-    document.addEventListener('DOMContentLoaded', function() {
+<script data-ft-page>
+    ftPage.ready(function() {
         // --- Custom Employee Dropdown Logic ---
         const empBtn = document.getElementById('employee-dropdown-btn');
         const empMenu = document.getElementById('employee-dropdown-menu');
@@ -242,7 +242,7 @@
         });
 
         // Close dropdowns when clicking outside
-        document.addEventListener('click', function(e) {
+        ftPage.on(document, 'click', function(e) {
             if (!empBtn.contains(e.target) && !empMenu.contains(e.target)) {
                 empMenu.classList.add('hidden');
             }

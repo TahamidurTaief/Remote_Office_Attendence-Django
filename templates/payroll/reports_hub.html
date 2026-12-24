@@ -11,7 +11,7 @@
                 window.showToast('Please select a Payroll Run / Period first.', 'error');
                 return;
             }
-            window.location.href = urlTemplate.replace('0', this.selectedRun);
+            ftPage.visit(urlTemplate.replace('0', this.selectedRun));
         }
     }">
         <c-page-header title="Payroll Reports Hub"></c-page-header>

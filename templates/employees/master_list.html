@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 lg:p-6 w-full space-y-4" x-data="{ showImport: false, exportDropdown: false, format: 'csv' }">
         <c-page-header title="Employees"></c-page-header>
@@ -127,7 +127,7 @@
 
         <!-- Filter Bar -->
         <c-card padding="sm">
-            <c-filter-bar method="get" action="{% url 'employees:employee_list' %}" hx-get="{% url 'employees:employee_list' %}" hx-target="#employee-table-container" hx-trigger="keyup changed delay:300ms from:input[name='search'], change from:select">
+            <c-filter-bar method="get" action="{% url 'employees:employee_list' %}">
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 flex-1 items-end">
                     <c-input type="text" name="search" label="Search" value="{{ search }}" placeholder="Number, Name, Email, Phone..." icon="search" ></c-input>
 

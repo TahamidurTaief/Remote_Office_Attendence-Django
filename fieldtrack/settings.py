@@ -182,6 +182,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.gzip.GZipMiddleware',
     'fieldtrack.html_minify.HtmlWhitespaceMiddleware',
+    'fieldtrack.partials.PartialPageMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'fieldtrack.csp.ContentSecurityPolicyMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',

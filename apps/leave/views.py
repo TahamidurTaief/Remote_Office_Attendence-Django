@@ -1,4 +1,5 @@
 import json
+from fieldtrack.hx import hx
 from fieldtrack.redirects import came_from
 from django.http import JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
@@ -486,7 +487,7 @@ class AdminLeaveTypeUpdateView(AdminRequiredMixin, UpdateView):
         invalidate_pending_leave_cache()
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         next_url = self.request.GET.get('next') or self.request.POST.get('next')
         from django.utils.http import url_has_allowed_host_and_scheme
         if next_url and url_has_allowed_host_and_scheme(url=next_url, allowed_hosts={self.request.get_host()}):

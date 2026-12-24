@@ -1,6 +1,6 @@
 <c-crm-page title="{{ view.title }}" subtitle="{{ view.subtitle }}" icon="{{ view.icon }}">
   <c-slot name="actions"><c-button href="{% url 'crm:activities' %}" variant="secondary" icon="history">Activity log</c-button></c-slot>
-  <div class="ft-card">
+  <div class="ft-card" id="crm-followups" data-ft-results>
     <nav class="flex overflow-x-auto scrollbar-hide border-b" style="border-color:var(--border)" aria-label="Follow-ups">
       {% for tab in view.tabs %}<a class="ft-tab" href="{% query_with tab=tab.key %}" {% if tab.key == active_tab.key %}aria-current="page"{% endif %}>{{ tab.label }}</a>{% endfor %}
       <a class="ft-tab ml-auto" href="{% if used.who %}{% query_with who='' %}{% else %}{% query_with who='me' %}{% endif %}">{% if used.who %}Show everybody's{% else %}Only mine{% endif %}</a>

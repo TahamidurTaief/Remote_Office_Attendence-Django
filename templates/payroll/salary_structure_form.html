@@ -486,7 +486,7 @@
 
     </div>
 
-    <script>
+    <script data-ft-page>
         function salaryStructureForm(config) {
             return {
                 isEdit: config.isEdit || false,
@@ -778,7 +778,7 @@
                         window.showToast("Please resolve duplicate salary components before saving.", 'error');
                         return;
                     }
-                    document.getElementById('salary-structure-form').submit();
+                    document.getElementById('salary-structure-form').requestSubmit();
                 }
             };
         }

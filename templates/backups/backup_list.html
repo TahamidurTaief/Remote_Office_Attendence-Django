@@ -4,7 +4,7 @@
   </c-slot>
 
 
-  <c-command-palette></c-command-palette>
+
 
   <div class="p-4 max-w-7xl mx-auto space-y-5" x-data="{ showSettings: false }">
     <c-page-header title="Backup & Disaster Recovery" subtitle="Create JSON snapshots, schedule automatic backups, and sync securely to Google Drive.">
@@ -207,7 +207,7 @@
           </div>
         </div>
       </form>
-      <script>
+      <script data-ft-page>
         (function () {
           const form = document.getElementById("portable-import-form");
           if (!form) return;

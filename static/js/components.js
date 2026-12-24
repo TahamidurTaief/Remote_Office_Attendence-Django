@@ -9,9 +9,19 @@ document.addEventListener('alpine:init', () => {
       this.$root.addEventListener('input', check);
       this.$root.addEventListener('change', check);
       this.$root.addEventListener('submit', () => { this.submitting = true; });
-      window.addEventListener('beforeunload', (event) => {
-        if (this.dirty && !this.submitting && this.$root.isConnected) event.preventDefault();
-      });
+      this.$root.addEventListener('htmx:afterRequest', () => { this.submitting = false; });
+      this.onUnload = (event) => { if (this.dirty && !this.submitting) event.preventDefault(); };
+      this.onLeave = (event) => {
+        if (!this.dirty || this.submitting) return;
+        event.preventDefault();
+        window.confirmAction('Leave this page? What you typed is not saved.', () => { this.dirty = false; event.detail.go(); });
+      };
+      window.addEventListener('beforeunload', this.onUnload);
+      window.addEventListener('ft:before-leave', this.onLeave);
+    },
+    destroy() {
+      window.removeEventListener('beforeunload', this.onUnload);
+      window.removeEventListener('ft:before-leave', this.onLeave);
     },
     snapshot() {
       return JSON.stringify([...new FormData(this.$root)].map(([key, value]) => [key, value.name ?? value]));
@@ -82,27 +92,18 @@ document.addEventListener('alpine:init', () => {
   // Phone header: back button on every page but the home pages.
   Alpine.data('ftMobileHeader', (home) => ({
     scrolled: false,
-    isSubpage: !['/', '/dashboard/', '/dashboard', '/staff/home/', '/staff/home', '/login/', '/accounts/login/'].includes(window.location.pathname),
+    isSubpage: false,
+    look() { this.isSubpage = !['/', '/dashboard/', '/dashboard', '/admin-panel/dashboard/', '/staff/home/', '/staff/home'].includes(window.location.pathname); },
     init() {
-      const main = document.querySelector('#ft-main-content main');
+      this.look();
+      window.addEventListener('ft:page', () => { this.look(); this.$nextTick(() => window.lucide?.createIcons({ root: this.$root })); });
+      const main = document.getElementById('ft-main-content');
       const check = () => { this.scrolled = window.scrollY > 4 || (main ? main.scrollTop > 4 : false); };
       window.addEventListener('scroll', check, { passive: true });
       if (main) main.addEventListener('scroll', check, { passive: true });
       check();
     },
-    goBack() {
-      const fromHere = (() => { try { return new URL(document.referrer).origin === window.location.origin; } catch (error) { return false; } })();
-      if (typeof window.showNavSkeleton === 'function') window.showNavSkeleton();
-      if (window.history.length <= 1 || !fromHere) { window.location.replace(home); return; }
-      let left = false;
-      const onLeave = () => { left = true; };
-      window.addEventListener('pagehide', onLeave, { once: true });
-      window.history.back();
-      setTimeout(() => {
-        window.removeEventListener('pagehide', onLeave);
-        if (!left) window.location.replace(home);
-      }, 300);
-    },
+    goBack() { ftNavigation.back(home); },
   }));
 
   // Light or dark theme (c-theme-toggle). Every copy of the button on the page stays in step.
@@ -130,7 +131,7 @@ document.addEventListener('alpine:init', () => {
     handleToastClick(toast) {
       this.removeToast(toast.id);
       const url = toast.redirectUrl;
-      if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) window.location.href = url;
+      if (typeof url === 'string' && url.startsWith('/') && !url.startsWith('//') && !url.includes('\\')) ftPage.visit(url);
     },
   }));
 
@@ -143,6 +144,7 @@ document.addEventListener('alpine:init', () => {
     },
     init() {
       window.addEventListener('open-command-palette', () => this.openPalette());
+      window.addEventListener('ft:page', () => this.closePalette());
       window.addEventListener('keydown', (e) => {
         // "/" goes to the search field of the page, or opens this search when there is none.
         if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.target.closest('input, textarea, select, [contenteditable=true]')) {
@@ -184,8 +186,8 @@ document.addEventListener('alpine:init', () => {
       const items = this.results;
       const activeItem = items[this.selectedIndex];
       if (activeItem) {
-        window.location.href = activeItem.getAttribute('href');
         this.closePalette();
+        ftPage.visit(activeItem.href);
       }
     },
     moveDown() {
@@ -357,11 +359,12 @@ document.addEventListener('alpine:init', () => {
           select.value = this.selectedValue;
           this.syncOptions();
         }
-        const observer = new MutationObserver(() => this.syncOptions());
-        observer.observe(select, { childList: true, subtree: true });
+        this.observer = new MutationObserver(() => this.syncOptions());
+        this.observer.observe(select, { childList: true, subtree: true });
       }
     });
   },
+  destroy() { this.observer?.disconnect(); },
 
   selectOption(value) {
     const select = this.getSelect();

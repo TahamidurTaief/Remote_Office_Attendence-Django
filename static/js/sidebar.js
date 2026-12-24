@@ -28,10 +28,44 @@ document.addEventListener('alpine:init', () => {
         if (window.lucide) window.lucide.createIcons({ root: this.$el });
       });
       nav.addEventListener('scroll', () => sessionStorage.setItem('ft_sidebar_scroll', nav.scrollTop), { passive: true });
+      this.onPage = (event) => this.showPage(event.detail);
+      window.addEventListener('ft:page', this.onPage);
       this.$el.addEventListener('click', (event) => {
         const pin = event.target.closest('[data-pin]');
         if (pin) this.togglePin(pin);
       });
+    },
+
+    destroy() { window.removeEventListener('ft:page', this.onPage); },
+
+    // Another page is open now (navigation.js): mark its entry, open its group, refresh the counters.
+    showPage({ nav, badges }) {
+      this.$root.querySelectorAll('[data-key]').forEach((row) => {
+        const active = row.dataset.key === nav.key && !row.closest('[data-pinned-section]');
+        const link = row.querySelector('a[data-nav-item]');
+        (row.classList.contains('ft-submenu-item') ? row : link).classList.toggle('active', active);
+        if (active) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+      });
+      const mark = (name, id) => this.$root.querySelectorAll(`[data-nav-${name}]`).forEach((item) =>
+        item.querySelector('button').classList.toggle('has-active', item.getAttribute(`data-nav-${name}`) === id));
+      mark('group', nav.group);
+      mark('nested', nav.nested);
+      this.$root.querySelectorAll('[data-key], [data-nav-group], [data-nav-nested]').forEach((item) => {
+        const holder = item.dataset.key ? item.querySelector('a') : item.querySelector('button');
+        const count = badges[item.dataset.key || item.dataset.navGroup || item.dataset.navNested];
+        let pill = holder.querySelector('.ft-badge-pill');
+        if (!count) { pill?.remove(); return; }
+        if (!pill) {
+          pill = document.createElement('span');
+          pill.className = 'ft-badge-pill';
+          holder.querySelector('.ft-nav-label').after(pill);
+        }
+        pill.textContent = count;
+      });
+      if (nav.group) { if (this.collapsed) this.openGroupBeforeCollapse = nav.group; else this.openGroup = nav.group; }
+      if (nav.nested) this.openNested = nav.nested;
+      this.flyout = '';
+      if (this.mobileOpen) { this.returnFocus = null; this.closeDrawer(); }
     },
 
     // Drawn here because fifty of them would make every page 18 KB larger.
@@ -92,7 +126,7 @@ document.addEventListener('alpine:init', () => {
       this.syncMain();
     },
     syncMain() {
-      const main = document.getElementById('ft-main-content');
+      const main = document.getElementById('ft-main-area');
       if (main) main.classList.toggle('sidebar-collapsed', this.collapsed);
     },
 

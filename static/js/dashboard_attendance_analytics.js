@@ -310,7 +310,7 @@
 
     document.addEventListener("htmx:afterSwap", function (evt) {
       var target = evt.detail && evt.detail.target;
-      if (target && (PANEL_TARGETS[target.id] || target.id === "dashboard-content")) {
+      if (target && (PANEL_TARGETS[target.id] || target.id === "dashboard-content" || target.id === "ft-main-content")) {
         initWithRetry(10);
         renderPanelCharts(document);
       }

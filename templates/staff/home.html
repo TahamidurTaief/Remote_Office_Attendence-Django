@@ -5,6 +5,9 @@
     <script defer src="{% static 'js/webview_env.js' %}"></script>
     <script defer src="{% static 'js/location_guard.js' %}"></script>
     <script defer src="{% static 'js/location_tracker.js' %}"></script>
+    <script id="ft-needs-location" data-ft-page>
+      ftPage.ready(() => { LocationGuard.enter(); ftPage.leave(() => window.LocationTracker?.clearTimers()); });
+    </script>
   </c-slot>
 <div id="install-banner" class="hidden mb-4 mx-0">
   <div class="bg-primary rounded-card p-4 flex items-center justify-between gap-3">
@@ -26,33 +29,15 @@
   </div>
 </div>
 
-<script>
-let deferredPrompt = null;
-window.addEventListener('beforeinstallprompt', (e) => {
-  e.preventDefault();
-  deferredPrompt = e;
-  if (!localStorage.getItem('pwa_dismissed')) {
-    document.getElementById('install-banner')?.classList.remove('hidden');
-  }
-});
+<script data-ft-page>
+ftPage.ready(() => window.ftInstall.show());
 function installPWA() {
-  if (!deferredPrompt) return;
-  deferredPrompt.prompt();
-  deferredPrompt.userChoice.then((result) => {
-    if (result.outcome === 'accepted') {
-      document.getElementById('install-banner')?.classList.add('hidden');
-    }
-    deferredPrompt = null;
-  });
+  window.ftInstall.ask();
 }
 function dismissInstall() {
   localStorage.setItem('pwa_dismissed', 'true');
   document.getElementById('install-banner')?.classList.add('hidden');
 }
-window.addEventListener('appinstalled', () => {
-  document.getElementById('install-banner')?.classList.add('hidden');
-  deferredPrompt = null;
-});
 </script>
 
 {% include 'crm/_dashboard_row.html' %}
@@ -79,7 +64,7 @@ window.addEventListener('appinstalled', () => {
   :now="now"></c-staff-dashboard>
 
 <c-slot name="scripts">
-<script>
+<script data-ft-page>
 function updateClock() {
   const now = new Date();
   const timeEl = document.getElementById('live-time');
@@ -97,10 +82,10 @@ function updateClock() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', async () => {
+ftPage.ready(async () => {
   try {
     updateClock();
-    setInterval(updateClock, 1000);
+    ftPage.every(1000, updateClock);
 
     if (window.LocationTracker) {
       await LocationTracker.init();

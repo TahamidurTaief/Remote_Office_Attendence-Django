@@ -143,8 +143,8 @@
     </div>
 
 {% if object %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
+<script data-ft-page>
+ftPage.ready(function() {
     const form = document.getElementById('project-task-form');
     if (!form) return;
     
@@ -179,7 +179,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 window.confirmAction(`Shift all subsequent tasks by ${diffDays} days?`, () => {
                     this.action = "{% url 'projects:project_task_shift_subsequent' object.pk %}";
                     this.dataset.confirmed = 'true';
-                    this.submit();
+                    this.requestSubmit();
                 });
             }
         }

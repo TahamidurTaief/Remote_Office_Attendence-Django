@@ -259,7 +259,7 @@ Props:
       <c-pending-sync-badge></c-pending-sync-badge>
     </div>
     <button type="button"
-            onclick="if(window.SyncEngine){ window.SyncEngine.processQueue().then(() => window.location.reload()); } else { window.location.reload(); }"
+            onclick="if(window.SyncEngine){ window.SyncEngine.processQueue().then(() => ftPage.reload()); } else { ftPage.reload(); }"
             class="flex items-center gap-1 text-[#1877F2] font-semibold hover:underline cursor-pointer active:scale-95 transition-transform">
       <i data-lucide="refresh-cw" class="w-3.5 h-3.5 stroke-[2.2]"></i>
       <span>Sync Now</span>
@@ -267,10 +267,10 @@ Props:
   </div>
 
   {# ── 7. Fixed Safe-Area Mobile Bottom Navigation (Android Native) ────── #}
-  <c-bottom-nav active_tab="home" :unread_notifications="unread_notifications" :pending_tasks_count="pending_tasks_count"></c-bottom-nav>
+
 </div>
 
-<script>
+<script data-ft-page>
   async function updateSyncStatusLabel() {
     const statusText = document.getElementById('sync-status-text');
     const statusWrap = document.getElementById('sync-status-indicator');
@@ -302,12 +302,12 @@ Props:
       ampmEl.textContent = ampm;
     }
   }
-  document.addEventListener('DOMContentLoaded', () => {
+  ftPage.ready(() => {
     updateStaffDashboardClock();
-    setInterval(updateStaffDashboardClock, 1000);
+    ftPage.every(1000, updateStaffDashboardClock);
     updateSyncStatusLabel();
-    window.addEventListener('sync-queue-updated', updateSyncStatusLabel);
-    window.addEventListener('online', updateSyncStatusLabel);
-    window.addEventListener('offline', updateSyncStatusLabel);
+    ftPage.on(window, 'sync-queue-updated', updateSyncStatusLabel);
+    ftPage.on(window, 'online', updateSyncStatusLabel);
+    ftPage.on(window, 'offline', updateSyncStatusLabel);
   });
 </script>

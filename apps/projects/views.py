@@ -1,6 +1,7 @@
 import json
 import uuid
 from datetime import date, timedelta
+from fieldtrack.hx import hx
 from fieldtrack.redirects import came_from
 from fieldtrack.spreadsheets import csv_writer
 from django.http import JsonResponse
@@ -523,7 +524,7 @@ class TemplateEditItemView(AdminRequiredMixin, UpdateView):
         self.object = form.save()
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('projects:template_edit', pk=self.object.template.pk)
 
 # ProjectTask CRUD
@@ -1621,7 +1622,7 @@ class ProjectTypeCreateView(AdminRequiredMixin, CreateView):
         response = super().form_valid(form)
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return response
 
 
@@ -1643,7 +1644,7 @@ class ProjectTypeUpdateView(AdminRequiredMixin, UpdateView):
         response = super().form_valid(form)
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return response
 
 

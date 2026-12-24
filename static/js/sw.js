@@ -4,7 +4,7 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v12';
+const CACHE_NAME = 'fieldtrack-static-v13';
 const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
 const OFFLINE_URL = '/offline.html';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
@@ -15,6 +15,8 @@ const STATIC_ASSETS = [
   '/static/js/csrf_provider.js',
   '/static/js/sidebar.js',
   '/static/js/app_shell.js',
+  '/static/js/page.js',
+  '/static/js/navigation.js',
   '/static/js/components.js',
   '/static/js/password.js',
   '/static/js/ai_chatbot.js',
@@ -82,6 +84,12 @@ self.addEventListener('message', (event) => {
 self.addEventListener('fetch', (event) => {
   // 0. Only handle HTTP/HTTPS GET requests from same origin
   if (!event.request || !event.request.url || event.request.method !== 'GET') {
+    return;
+  }
+
+  // Parts of pages (navigation inside the open application, lists, dialogs) have the address of a whole page.
+  // Kept under it they would be shown as that page when the phone is offline.
+  if (event.request.headers && event.request.headers.get('HX-Request')) {
     return;
   }
 

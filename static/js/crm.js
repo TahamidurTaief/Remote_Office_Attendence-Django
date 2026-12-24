@@ -1,5 +1,5 @@
-/* Behaviour of the CRM pages. Loaded before Alpine starts, on CRM pages only. */
-document.addEventListener('alpine:init', () => {
+/* Behaviour of the CRM pages, loaded with the first of them. */
+ftPage.alpine(() => {
   const token = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
   const toast = (message, type = 'info') => window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type } }));
   const post = (url, data) => fetch(url, {
@@ -13,9 +13,11 @@ document.addEventListener('alpine:init', () => {
   Alpine.data('crmList', (page, columns) => ({
     columns, chosen: [],
     init() {
-      document.body.addEventListener('htmx:afterSwap', (event) => { if (event.detail.target.id === 'crm-list') this.chosen = []; });
+      this.onSwap = (event) => { if (event.detail.target.id === 'crm-list') this.chosen = []; };
+      document.body.addEventListener('htmx:afterSwap', this.onSwap);
       this.$root.addEventListener('change', (event) => { if (event.target.name === 'ids') this.tick(); });
     },
+    destroy() { document.body.removeEventListener('htmx:afterSwap', this.onSwap); },
     toggle(column) {
       column.on = !column.on;
       const keys = this.columns.filter((item) => item.on).map((item) => item.key).join('.');
@@ -122,7 +124,7 @@ document.addEventListener('alpine:init', () => {
         column.querySelector('[data-count]').textContent = total.count;
         column.querySelector('[data-amount]').textContent = total.amount;
       });
-      if (result.offer_project) window.location.href = `${result.url}#project`;
+      if (result.offer_project) ftPage.visit(`${result.url}#project`);
       else toast(result.won ? 'Won. Well done!' : 'Deal moved.', 'success');
     },
   }));
@@ -176,9 +178,11 @@ document.addEventListener('alpine:init', () => {
       this.$root.addEventListener('input', () => this.keep(false));
       this.$root.addEventListener('change', () => this.keep(false));
       this.$root.addEventListener('submit', (event) => { event.preventDefault(); this.send(); });
-      window.addEventListener('online', () => { if (this.stored()?.waiting) this.send(); });
+      this.onOnline = () => { if (this.stored()?.waiting) this.send(); };
+      window.addEventListener('online', this.onOnline);
       if (this.stored()?.waiting && navigator.onLine) this.send();
     },
+    destroy() { window.removeEventListener('online', this.onOnline); },
     stored() { try { return JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (error) { return null; } },
     keep(waiting) {
       const values = [...new FormData(this.$root)].filter(([name, value]) => typeof value === 'string' && name !== 'csrfmiddlewaretoken');
@@ -205,7 +209,7 @@ document.addEventListener('alpine:init', () => {
         const result = await answer(response);
         if (result.ok) {
           localStorage.removeItem(this.key);
-          window.location.href = result.url;
+          ftPage.visit(result.url, { force: true });
           return;
         }
         this.keep(false);
@@ -223,8 +227,10 @@ document.addEventListener('alpine:init', () => {
       this.pen = this.$refs.pad.getContext('2d');
       this.clear();
       this.show();
-      window.addEventListener('crm-restored', () => this.show());
+      this.onRestored = () => this.show();
+      window.addEventListener('crm-restored', this.onRestored);
     },
+    destroy() { window.removeEventListener('crm-restored', this.onRestored); },
     show() {
       if (!this.$refs.value.value) return;
       const image = new Image();

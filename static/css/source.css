@@ -1821,3 +1821,76 @@ html.dark {
         animation: none !important;
     }
 }
+/* ── Page changes inside the application (static/js/navigation.js) ─────── */
+#ft-progress {
+    position: fixed;
+    top: env(safe-area-inset-top, 0px);
+    left: 0;
+    right: 0;
+    height: 3px;
+    z-index: 99999;
+    pointer-events: none;
+    background: var(--primary);
+    transform: scaleX(0);
+    transform-origin: left;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+}
+
+#ft-progress.is-on {
+    opacity: 1;
+    transform: scaleX(var(--share, 0.85));
+    transition: transform 6s cubic-bezier(0.05, 0.7, 0.1, 1);
+}
+
+@keyframes ft-enter { from { opacity: 0.35; } }
+.ft-enter { animation: ft-enter 0.12s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+    .ft-enter { animation: none; }
+    #ft-progress.is-on { transition: none; }
+}
+
+/* ── Tab bar of the staff shell ─────────────────────────────────────────── */
+.ft-bar-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    min-height: 48px;
+    font-size: 11px;
+    font-weight: 500;
+    line-height: 1.25;
+    color: #64748b;
+}
+
+.dark .ft-bar-tab { color: #94a3b8; }
+
+.ft-bar-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 4rem;
+    height: 2rem;
+    border-radius: 9999px;
+}
+
+#ft-mobile-bottom-nav:not([data-active="leave"]) [data-tab="leave"],
+#ft-mobile-bottom-nav[data-active="leave"] [data-tab="tasks"] { display: none; }
+
+#ft-mobile-bottom-nav[data-active="home"] [data-tab="home"],
+#ft-mobile-bottom-nav[data-active="attendance"] [data-tab="attendance"],
+#ft-mobile-bottom-nav[data-active="tasks"] [data-tab="tasks"],
+#ft-mobile-bottom-nav[data-active="leave"] [data-tab="leave"],
+#ft-mobile-bottom-nav[data-active="profile"] [data-tab="profile"] { color: #1877f2; font-weight: 600; }
+
+#ft-mobile-bottom-nav[data-active="home"] [data-tab="home"] .ft-bar-icon,
+#ft-mobile-bottom-nav[data-active="attendance"] [data-tab="attendance"] .ft-bar-icon,
+#ft-mobile-bottom-nav[data-active="tasks"] [data-tab="tasks"] .ft-bar-icon,
+#ft-mobile-bottom-nav[data-active="leave"] [data-tab="leave"] .ft-bar-icon,
+#ft-mobile-bottom-nav[data-active="profile"] [data-tab="profile"] .ft-bar-icon { background: rgb(24 119 242 / 0.15); }
+
+/* ── A list that is being filtered ──────────────────────────────────────── */
+[data-ft-results] { transition: opacity 0.15s ease 0.12s; }
+[data-ft-results][aria-busy="true"] { opacity: 0.5; }

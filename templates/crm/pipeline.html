@@ -5,9 +5,10 @@
   </nav>
   <form method="get" class="flex flex-wrap gap-2" role="search"><input type="hidden" name="unit" value="{{ unit.pk }}">
     <div class="w-full sm:w-64"><label class="sr-only" for="crm-q">Search deals</label><input type="search" name="q" id="crm-q" value="{{ q }}" class="ft-input" placeholder="Deal or customer" data-search-focus></div>
-    <div class="flex-1 sm:flex-none"><label class="sr-only" for="deal-owner">Owner</label><select class="ft-input" name="owner" id="deal-owner" onchange="this.form.submit()"><option value="">Owner: all</option>{% for key, label in owners %}<option value="{{ key }}" {% if key|stringformat:'s' == owner %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+    <div class="flex-1 sm:flex-none"><label class="sr-only" for="deal-owner">Owner</label><select class="ft-input" name="owner" id="deal-owner"><option value="">Owner: all</option>{% for key, label in owners %}<option value="{{ key }}" {% if key|stringformat:'s' == owner %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
     <c-button type="submit" variant="secondary" icon="search">Search</c-button>
   </form>
+  <div id="crm-board" data-ft-results>
   {% if not has_deals and not q and not owner %}
   {% url 'crm:opportunity_add' as add_href %}
   <div class="ft-card"><c-empty-state icon="kanban" title="No deals in {{ unit.name }}" description="A deal starts when you turn a lead into one." action_label="{% if may.add %}New deal{% endif %}" action_href="{{ add_href }}?unit={{ unit.pk }}"></c-empty-state></div>
@@ -37,4 +38,5 @@
     {% endif %}
   </div>
   {% endif %}
+  </div>
 </c-crm-page>

@@ -934,7 +934,7 @@
                     if (actionsBox) actionsBox.remove();
                     
                     setTimeout(() => {
-                        window.location.reload();
+                        ftPage.reload();
                     }, 1000);
                 } else {
                     window.showToast(data.error || 'Failed to update task progress.', 'error');

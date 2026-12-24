@@ -120,7 +120,7 @@
                 window.showToast('Task marked as completed!', 'success');
                 this.closeModal();
                 setTimeout(() => {
-                    window.location.reload();
+                    ftPage.reload();
                 }, 500);
             }
         })
@@ -550,7 +550,7 @@
                 </template>
             </div>
         </div>
-    <c-bottom-nav active_tab="tasks"></c-bottom-nav>
+
 </div>
 </c-app-shell>
 

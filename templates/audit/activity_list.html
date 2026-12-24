@@ -18,7 +18,7 @@
 
         <!-- Filter Bar Card -->
         <c-card padding="sm">
-            <c-filter-bar method="get" action="{% url 'audit:activity_list' %}" hx-get="{% url 'audit:activity_list' %}" hx-target="#activity-table-container" hx-trigger="keyup changed delay:300ms from:input, change from:select">
+            <c-filter-bar method="get" action="{% url 'audit:activity_list' %}">
                 {% if object_id %}
                     <input type="hidden" name="object_id" value="{{ object_id }}">
                 {% endif %}
@@ -39,7 +39,7 @@
         </c-card>
 
         <!-- Table Container -->
-        <div id="activity-table-container">
+        <div id="activity-table-container" data-ft-results>
             {% include "audit/partials/activity_table.html" %}
         </div>
     </c-page-container>

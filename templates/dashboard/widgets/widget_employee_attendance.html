@@ -225,7 +225,7 @@
     <input type="file" id="checkout-photo-widget" accept="image/*" capture="environment">
     <div id="csrf-token-container">{% csrf_token %}</div>
   </div>
-  <script>
+  <script data-ft-page>
     (function () {
       function getCsrf() {
         if (window.CSRFProvider && typeof window.CSRFProvider.getToken === 'function') {
@@ -317,7 +317,7 @@
                     }).then(() => {
                       if (window.LocationTracker) window.LocationTracker.stopTracking();
                       window.showToast('Offline mode: Checked out locally. Will sync when online.', 'error');
-                      location.reload();
+                      ftPage.reload();
                     }).catch(err => {
                       if (window.showToast) window.showToast('Offline save failed: ' + err, 'error');
                       resetBtn();
@@ -386,7 +386,7 @@
                   // Reload or HTMX update
                   const el = document.getElementById('widget-employee-attendance');
                   if (el && window.htmx) htmx.trigger(el, 'load');
-                  else location.reload();
+                  else ftPage.reload();
                 } else {
                   if (window.showToast) window.showToast('Error: ' + res.error, 'error');
                   resetBtn();

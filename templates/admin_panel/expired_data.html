@@ -10,9 +10,9 @@
     
     confirmDelete() {
         if (this.deleteMode === 'all') {
-            document.getElementById('delete-all-form').submit();
+            document.getElementById('delete-all-form').requestSubmit();
         } else {
-            document.getElementById('bulk-action-form').submit();
+            document.getElementById('bulk-action-form').requestSubmit();
         }
     }
 }">

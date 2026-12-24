@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Project Types">
@@ -20,6 +20,8 @@
                 </div>
             </c-filter-bar>
         </c-card>
+
+        <div id="list-results" data-ft-results class="space-y-4">
 
         <!-- Table -->
         <c-table id="project-types-table">
@@ -65,6 +67,7 @@
             </c-slot>
             {% endif %}
         </c-table>
+        </div>
     </div>
 
     <div id="drawer-container"></div>

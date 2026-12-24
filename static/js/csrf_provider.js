@@ -230,7 +230,8 @@
     const token = CSRFProvider.getToken();
     if (token) {
       evt.detail.headers['X-CSRFToken'] = token;
-      if (evt.detail.parameters) {
+      // Never on GET: parameters end up in the address, the history and the server log.
+      if (evt.detail.parameters && evt.detail.verb !== 'get') {
         evt.detail.parameters['csrfmiddlewaretoken'] = token;
       }
     }

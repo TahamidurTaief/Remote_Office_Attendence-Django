@@ -37,4 +37,6 @@
     });
   }
   draw();
+  // Loaded once, but the dashboard can be opened again.
+  document.addEventListener('htmx:afterSettle', (event) => { if (event.target.id === 'ft-main-content') draw(); });
 })();

@@ -44,7 +44,7 @@
                 <c-card title="Balances Summary" padding="lg">
                     <c-slot name="actions">
                         <form method="GET" class="flex items-center gap-1.5">
-                            <select name="year" onchange="this.form.submit()" class="px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary" style="background:var(--surface); border-color:var(--border); color:var(--text)">
+                            <select name="year" onchange="this.form.requestSubmit()" class="px-2.5 py-1 border rounded-lg text-xs font-medium focus:outline-none focus:ring-1 focus:ring-primary" style="background:var(--surface); border-color:var(--border); color:var(--text)">
                                 {% for y in available_years %}
                                 <option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>
                                 {% endfor %}
