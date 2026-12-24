@@ -65,10 +65,11 @@
 
   {# ── Styles ────────────────────────────────────────────────────────── #}
   {% tailwind_css %}
+  <link rel="preload" href="{% static 'css/fonts/Inter-VariableFont_opsz,wght.woff2' %}" as="font" type="font/woff2" crossorigin>
 
   {# ── Scripts (100% Local Vendor Assets - Zero External Network Latency) ── #}
   <script defer src="{% static 'js/csrf_provider.js' %}"></script>
-  <script src="{% static 'vendor/htmx.min.js' %}"></script>
+  <script defer src="{% static 'vendor/htmx.min.js' %}"></script>
   <script src="{% static 'js/page.js' %}"></script>
   <script defer src="{% static 'vendor/alpine-collapse.min.js' %}"></script>
   <script defer src="{% static 'js/app_shell.js' %}"></script>

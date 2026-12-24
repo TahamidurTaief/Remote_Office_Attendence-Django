@@ -380,7 +380,7 @@
   </div>
 
   <!-- Charts & Clipboard Toast Script -->
-  <script src="{% static 'vendor/chart.min.js' %}"></script>
+  <script defer src="{% static 'vendor/chart.min.js' %}"></script>
   <script data-ft-page>
     function copyTableTSV() {
       const table = document.getElementById('excelReportTable');

@@ -11,7 +11,7 @@ Props:
 - extra_class: additional classes
 {% endcomment %}
 <span class="ft-avatar ft-avatar-{{ size|default:'md' }}{% if variant == 'square' %} is-square{% endif %}{% if extra_class %} {{ extra_class }}{% endif %}">
-{% if src %}<img src="{{ src }}" alt="{{ name|default:initials|default:'Profile' }}" loading="lazy">
+{% if src %}<img src="{{ src }}{% if '/employees/photos/' in src and '?' not in src %}?thumb=1{% endif %}" alt="{% firstof name initials 'Profile' %}" loading="lazy">
 {% elif color and initials %}<span class="{{ color }}">{{ initials|upper|truncatechars:2 }}</span>
 {% else %}<img src="{% static 'icons/low_bg_icon.png' %}" alt="{{ name|default:'Profile' }}">{% endif %}
 {% if status %}<i class="ft-avatar-dot is-{{ status }}"></i>{% endif %}</span>

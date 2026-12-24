@@ -419,12 +419,15 @@
     const tasks = [];
     if (typeof caches !== 'undefined' && caches && typeof caches.delete === 'function') {
       tasks.push(caches.delete('fieldtrack-staff-shell-v1').catch(() => {}));
-      if (typeof caches.open === 'function') {
+      // Whatever version the worker is at: its number is in sw.js alone.
+      if (typeof caches.open === 'function' && typeof caches.keys === 'function') {
         tasks.push(
-          caches.open('fieldtrack-static-v8').then((cache) => Promise.all([
-            cache.delete('/staff/home/', { ignoreSearch: true }).catch(() => {}),
-            cache.delete('/staff/check-in/', { ignoreSearch: true }).catch(() => {})
-          ])).catch(() => {})
+          caches.keys().then((names) => Promise.all(names.filter((name) => name.startsWith('fieldtrack-static-')).map((name) =>
+            caches.open(name).then((cache) => Promise.all([
+              cache.delete('/staff/home/', { ignoreSearch: true }),
+              cache.delete('/staff/check-in/', { ignoreSearch: true })
+            ]))
+          ))).catch(() => {})
         );
       }
     }

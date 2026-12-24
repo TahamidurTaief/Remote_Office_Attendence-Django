@@ -18,6 +18,15 @@
       canvas.replaceWith(text);
       return;
     }
+    if (canvas.dataset.waiting === undefined) {  // drawn when somebody scrolls near it
+      canvas.dataset.waiting = '';
+      new IntersectionObserver((entries, observer) => {
+        if (!entries.some((entry) => entry.isIntersecting)) return;
+        observer.disconnect();
+        if (canvas.isConnected) draw();
+      }, { rootMargin: '120px' }).observe(canvas);
+      return;
+    }
     if (Chart.getChart(canvas)) Chart.getChart(canvas).destroy();
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     new Chart(canvas.getContext('2d'), {

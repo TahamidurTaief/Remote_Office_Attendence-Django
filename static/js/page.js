@@ -118,8 +118,15 @@
     reload() { window.ftNavigation ? ftNavigation.reload() : window.location.reload(); },
   };
 
-  // The parser has run everything in the first page itself.
+  // htmx is loaded with "defer". This runs before it looks at the page, because it was registered first.
   document.addEventListener('DOMContentLoaded', () => {
+    htmx.config.historyEnabled = false;    // navigation.js owns the history; nothing of a page is written to localStorage
+    htmx.config.historyCacheSize = 0;
+    htmx.config.selfRequestsOnly = true;
+    htmx.config.allowScriptTags = false;   // see run() above
+    htmx.config.allowEval = false;
+
+    // The parser has run everything in the first page itself.
     document.querySelectorAll('script').forEach((script) => {
       done.add(script);
       if (script.src) loaded.set(address(script.getAttribute('src')), Promise.resolve());
@@ -134,10 +141,5 @@
     });
   }, { once: true });
 
-  htmx.config.historyEnabled = false;    // navigation.js owns the history; nothing of a page is written to localStorage
-  htmx.config.historyCacheSize = 0;
-  htmx.config.selfRequestsOnly = true;
-  htmx.config.allowScriptTags = false;   // see run() above
-  htmx.config.allowEval = false;
   try { localStorage.removeItem('htmx-history-cache'); } catch (error) { /* private mode */ }
 })();
