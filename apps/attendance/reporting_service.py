@@ -2,6 +2,7 @@ import calendar as cal_mod
 import re
 from datetime import date, datetime, time, timedelta
 from collections import defaultdict
+from django.db.models import Q
 from django.utils import timezone
 from django.conf import settings
 from apps.employees.models import EmployeeProfile, EmploymentHistory
@@ -30,6 +31,13 @@ _ACTIVE_STATUS_VALUES = {'active', 'probation', 'on leave', 'on_leave', 'suspend
 _AUTO_CLOSE_MARKER_RE = re.compile(r'\[?\bauto[- ]closed\b', re.IGNORECASE)
 _CHECKOUT_AUDIT_ACTIONS = {'correction', 'forgot_checkout', 'update', 'override', 'admin_edit'}
 _NON_CHECKOUT_AUDIT_ACTIONS = {'ot_approve', 'ot_reject', 'time_check_flag', 'time_check_approved'}
+
+
+def _present_between(start, end):
+    """Profile ids with attendance in the period. For pk__in: a join would multiply every employee by every attendance day."""
+    return Attendance.objects.filter(
+        Q(shift_date__gte=start, shift_date__lte=end) | Q(shift_date__isnull=True, date__gte=start, date__lte=end)
+    ).values('employee_id')
 
 
 def classify_attendance_expiry(att):
@@ -829,7 +837,7 @@ def resolve_employee_day_evidence(
     """
     if today is None:
         today = timezone.localdate()
-    if now is None:
+    if now is None and target_date == today:  # the hour matters only today
         now = timezone.localtime(timezone.now(), BD_TZ)
 
     classified = classify_day_attendance_evidence(day_attendances)
@@ -959,10 +967,12 @@ def calculate_employee_day(
     history_unavailable=False,
     coverage=None,
     leave_days=None,
+    texts=True,
 ):
     """
     Authoritative single employee-day calculation.
     Shared by Daily, Monthly, Individual reports, calendar statuses and exports.
+    ``texts=False`` leaves the written times empty: totals over many people do not show them.
     """
     if today is None:
         today = timezone.localdate()
@@ -1088,7 +1098,7 @@ def calculate_employee_day(
         has_auto_closed_checkout = any(res['is_auto_closed'] for res in session_resolutions)
 
         has_open_office = any(eff_co is None for eff_co in effective_checkouts)
-        ref_now = timezone.localtime()
+        ref_now = timezone.localtime() if has_open_office else None
         has_expired_open_office = False
         if has_open_office and ref_now.date() == today:
             from apps.attendance.schedule_utils import is_session_open_for_event
@@ -1199,7 +1209,7 @@ def calculate_employee_day(
         field_visit_times = [
             format_bd_timestamp(fv.check_in_time, with_seconds=True)
             for fv in field_visits
-            if fv and getattr(fv, 'check_in_time', None)
+            if texts and fv and getattr(fv, 'check_in_time', None)
         ]
         field_visit_time_str = ", ".join(field_visit_times) if field_visit_times else '—'
 
@@ -1213,10 +1223,10 @@ def calculate_employee_day(
 
         primary_ci = check_in_sessions[0] if check_in_sessions else (field_visits[0] if field_visits else None)
 
-        in_time_str = format_bd_timestamp(earliest_ci, with_seconds=True) if earliest_ci else '—'
+        in_time_str = format_bd_timestamp(earliest_ci, with_seconds=True) if texts and earliest_ci else '—'
         if has_open_office:
             out_time_str = ''
-        elif last_completed_co:
+        elif texts and last_completed_co:
             out_time_str = format_bd_timestamp(last_completed_co, with_seconds=True)
         else:
             out_time_str = ''
@@ -1621,10 +1631,8 @@ def get_daily_report_data(
         employees_qs = EmployeeProfile.objects.filter(id=employee_id)
     else:
         employees_qs = EmployeeProfile.objects.filter(
-            Q(is_active=True)
-            | Q(attendances__shift_date__gte=start_date, attendances__shift_date__lte=end_date)
-            | Q(attendances__shift_date__isnull=True, attendances__date__gte=start_date, attendances__date__lte=end_date)
-        ).distinct()
+            Q(is_active=True) | Q(pk__in=_present_between(start_date, end_date))
+        )
 
     employees_qs = employees_qs.select_related(
         'branch',
@@ -1881,10 +1889,9 @@ def get_monthly_report_data(
     else:
         employees_qs = EmployeeProfile.objects.filter(
             Q(is_active=True)
-            | Q(master_employee__employment_history__field_changed='status', master_employee__employment_history__effective_date__gte=month_start)
-            | Q(attendances__shift_date__gte=month_start, attendances__shift_date__lte=month_end)
-            | Q(attendances__shift_date__isnull=True, attendances__date__gte=month_start, attendances__date__lte=month_end)
-        ).distinct()
+            | Q(master_employee__in=EmploymentHistory.objects.filter(field_changed='status', effective_date__gte=month_start).values('employee_id'))
+            | Q(pk__in=_present_between(month_start, month_end))
+        )
 
     employees_qs = employees_qs.select_related(
         'branch',
@@ -1934,8 +1941,12 @@ def get_monthly_report_data(
         Q(shift_date__gte=month_start, shift_date__lte=month_end)
         | Q(shift_date__isnull=True, date__gte=month_start, date__lte=month_end),
         employee_id__in=employee_ids,
-    ).select_related('employee', 'employee__branch')
+    )
     attendances = list(att_qs.order_by('date', 'check_in_time'))
+    # The people are already here: joined to each row they were built again thousands of times.
+    by_id = {emp.id: emp for emp in employees}
+    for att in attendances:
+        att._state.fields_cache['employee'] = by_id[att.employee_id]
 
     att_by_emp_date = defaultdict(list)
     for att in attendances:
@@ -2030,6 +2041,7 @@ def get_monthly_report_data(
                 history_unavailable=is_history_missing,
                 coverage=coverage_map.get((emp.id, d)),
                 leave_days=day_leave_days,
+                texts=materialize_all,
             )
 
             if materialize_all:

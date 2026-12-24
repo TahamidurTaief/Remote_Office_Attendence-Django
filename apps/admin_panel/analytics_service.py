@@ -540,7 +540,7 @@ def _empty_summary():
     }
 
 
-def get_attendance_analytics(user, params=None, role_variant=None):
+def get_attendance_analytics(user, params=None, role_variant=None, compare=True):
     """
     Authoritative, scoped attendance analytics for the dashboard.
     Read-only: performs zero attendance writes and bounded grouped/bulk queries.
@@ -589,6 +589,10 @@ def get_attendance_analytics(user, params=None, role_variant=None):
             },
             "analytics_can_view_reports": can_view_reports,
         }
+
+    # ``compare=False``: without the period before, for pages that do not show it.
+    empty_summary = _empty_summary()
+    first_day = dr["prev_start_date"] if compare else dr["start_date"]
 
     scoped_qs = _get_authorized_employees(user, role_variant=role_variant, include_inactive=True)
 
@@ -764,7 +768,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
 
     holidays = list(
         Holiday.objects.filter(
-            date__gte=dr["prev_start_date"],
+            date__gte=first_day,
             date__lte=dr["end_date"],
         ).values("date", "branch_id")
     )
@@ -785,11 +789,11 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         employee_id__in=emp_ids,
         status="approved",
         start_date__lte=dr["end_date"],
-        end_date__gte=dr["prev_start_date"],
+        end_date__gte=first_day,
     ).values_list("employee_id", "start_date", "end_date", "number_of_days")
 
     for emp_id, s_d, e_d, num_days in leave_rows:
-        s_clamped = max(s_d, dr["prev_start_date"])
+        s_clamped = max(s_d, first_day)
         e_clamped = min(e_d, dr["end_date"])
         day_weight = compute_leave_day_weight(num_days, s_d, e_d)
         curr_d = s_clamped
@@ -800,8 +804,8 @@ def get_attendance_analytics(user, params=None, role_variant=None):
 
     att_rows = (
         Attendance.objects.filter(
-            Q(shift_date__gte=dr["prev_start_date"], shift_date__lte=dr["end_date"])
-            | Q(shift_date__isnull=True, date__gte=dr["prev_start_date"], date__lte=dr["end_date"]),
+            Q(shift_date__gte=first_day, shift_date__lte=dr["end_date"])
+            | Q(shift_date__isnull=True, date__gte=first_day, date__lte=dr["end_date"]),
             employee_id__in=emp_ids,
         )
         .values_list(
@@ -834,7 +838,7 @@ def get_attendance_analytics(user, params=None, role_variant=None):
 
     checkout_provenance_map = build_checkout_provenance_map(auto_closed_lites) if auto_closed_lites else {}
     eligibility_map = build_employment_eligibility_map(employees)
-    coverage_map = _build_coverage_map(emp_ids, dr["prev_start_date"], dr["end_date"])
+    coverage_map = _build_coverage_map(emp_ids, first_day, dr["end_date"])
     holiday_cache = {}
     curr_metrics = _compute_period_metrics(
         employees,
@@ -854,23 +858,25 @@ def get_attendance_analytics(user, params=None, role_variant=None):
         coverage_map=coverage_map,
     )
 
-    prev_metrics = _compute_period_metrics(
-        employees,
-        schedules_by_emp,
-        att_map,
-        approved_leaves,
-        branch_holidays,
-        global_holidays,
-        dr["prev_start_date"],
-        dr["prev_end_date"],
-        today,
-        holiday_cache=holiday_cache,
-        emp_meta=emp_meta,
-        include_breakdowns=False,
-        eligibility_map=eligibility_map,
-        checkout_provenance_map=checkout_provenance_map,
-        coverage_map=coverage_map,
-    )
+    prev_metrics = empty_summary
+    if compare:
+        prev_metrics = _compute_period_metrics(
+            employees,
+            schedules_by_emp,
+            att_map,
+            approved_leaves,
+            branch_holidays,
+            global_holidays,
+            dr["prev_start_date"],
+            dr["prev_end_date"],
+            today,
+            holiday_cache=holiday_cache,
+            emp_meta=emp_meta,
+            include_breakdowns=False,
+            eligibility_map=eligibility_map,
+            checkout_provenance_map=checkout_provenance_map,
+            coverage_map=coverage_map,
+        )
 
     # Previous period comparison (never fabricate when either denominator is 0)
     curr_rate = curr_metrics["attendance_rate"]

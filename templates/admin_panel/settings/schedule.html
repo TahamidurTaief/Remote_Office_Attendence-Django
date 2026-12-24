@@ -68,7 +68,13 @@
         <div class="space-y-4">
             {% for item in schedules %}
             {% with schedule=item.schedule branch=item.branch policy=item.policy %}
-            <c-card>
+            {% if branch.pk != open_branch %}
+            <a class="ft-card flex justify-between items-center gap-3 p-3 min-h-[44px]" href="?branch={{ branch.pk }}" aria-label="Open the settings of {{ branch.name }}">
+                <span class="text-xs font-bold text-[var(--text)] uppercase tracking-wider">{{ branch.name }} Settings &amp; Policies</span>
+                <span class="text-[11px] font-medium text-[var(--text-muted)] flex items-center gap-2">Shift: {{ schedule.office_start_time|ft_time }} - {{ schedule.office_end_time|ft_time }} <i data-lucide="chevron-down" class="w-4 h-4"></i></span>
+            </a>
+            {% else %}
+            <c-card id="branch-{{ branch.pk }}">
                 <c-slot name="header">
                     <div class="flex justify-between items-center w-full pb-2 border-b" style="border-color:var(--border-subtle)">
                         <h2 class="text-xs font-bold text-[var(--text)] uppercase tracking-wider">{{ branch.name }} Settings &amp; Policies</h2>
@@ -118,6 +124,15 @@
                             </div>
                         </div>
 
+                        <fieldset>
+                            <legend class="ft-label">Working days</legend>
+                            <input type="hidden" name="has_working_days" value="1">
+                            <div class="flex flex-wrap gap-x-4 gap-y-1">
+                                {% for day in week %}<label class="inline-flex items-center gap-2 min-h-[36px] text-[12px] cursor-pointer"><input type="checkbox" class="ft-check" name="working_days" value="{{ day }}"{% if day in schedule.working_days %} checked{% endif %}>{{ day|title }}</label>{% endfor %}
+                            </div>
+                            <p class="ft-help-text">Nothing ticked means the working days of the company.</p>
+                        </fieldset>
+
                         <!-- Sub-section: Attendance Policy & GPS -->
                         <div class="border-t pt-3" style="border-color:var(--border-subtle)">
                             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">Attendance Policy & GPS Validation</span>
@@ -166,6 +181,7 @@
                     </div>
                 </form>
             </c-card>
+            {% endif %}
             {% endwith %}
             {% endfor %}
         </div>

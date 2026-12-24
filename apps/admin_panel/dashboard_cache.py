@@ -1,4 +1,5 @@
-"""Short per-user cache for the company-wide dashboard figures."""
+"""Short per-user cache for the company-wide dashboard figures. Whatever a person saves themselves shows at once."""
+import time
 from collections import defaultdict
 
 from django.conf import settings
@@ -18,6 +19,11 @@ def _plain(value):
     return value
 
 
+def forget(user):
+    if settings.DASHBOARD_CACHE_SECONDS:
+        cache.set(f'dashboard:changed:{user.pk}', time.time_ns(), settings.DASHBOARD_CACHE_SECONDS * 2)
+
+
 def cached_dashboard_data(user, variant, build, extra=''):
     """``build()`` returns a dict; its querysets are evaluated so a cached page runs no queries for them.
 
@@ -26,7 +32,8 @@ def cached_dashboard_data(user, variant, build, extra=''):
     seconds = settings.DASHBOARD_CACHE_SECONDS
     if not seconds:
         return build()
-    key = f'dashboard:v1:{user.pk}:{variant}:{timezone.localdate():%Y%m%d}:{extra}'
+    changed = cache.get(f'dashboard:changed:{user.pk}', 0)
+    key = f'dashboard:v1:{user.pk}:{variant}:{timezone.localdate():%Y%m%d}:{extra}:{changed}'
     data = cache.get(key)
     if data is None:
         data = {name: _plain(value) for name, value in build().items()}

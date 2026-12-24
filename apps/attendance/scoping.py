@@ -3,7 +3,8 @@ from django.core.exceptions import PermissionDenied
 from django.http import Http404
 from apps.accounts.engine import PermissionEngine
 from apps.accounts.models import DataScope
-from apps.employees.models import EmployeeProfile
+from apps.attendance.models import Attendance
+from apps.employees.models import EmployeeProfile, EmploymentHistory
 
 
 def _extract_user_department_identity(user):
@@ -214,13 +215,13 @@ def get_historical_scoped_employee_queryset(
     if start_date is None or end_date is None:
         return scoped_qs
 
+    # Subqueries, not joins: joined, every employee is multiplied by every attendance day first (3.4 s with a year of data).
+    present = Attendance.objects.filter(date__gte=start_date, date__lte=end_date)
+    changed = EmploymentHistory.objects.filter(field_changed='status', effective_date__gte=start_date)
     return scoped_qs.filter(
         Q(is_active=True)
-        | Q(attendances__date__gte=start_date, attendances__date__lte=end_date)
-        | Q(
-            master_employee__employment_history__field_changed='status',
-            master_employee__employment_history__effective_date__gte=start_date,
-        )
+        | Q(pk__in=present.values('employee_id'))
+        | Q(master_employee__in=changed.values('employee_id'))
         | Q(master_employee__joined_date__lte=end_date)
         | Q(joined_date__lte=end_date)
     ).distinct()

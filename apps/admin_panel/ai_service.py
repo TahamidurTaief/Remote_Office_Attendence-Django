@@ -99,12 +99,13 @@ class OperationalContextService:
     """
 
     @classmethod
-    def get_scoped_context(cls, user, role: str) -> Dict[str, Any]:
+    def get_scoped_context(cls, user, role: str, only=None) -> Dict[str, Any]:
         """
         Builds operational context strictly scoped to user role.
         Admin: Organization-wide aggregates and metrics.
         Manager: Branch/managed project/team scoped metrics.
         Staff/Employee: Self records only (tasks, schedule, leave, attendance).
+        ``only`` names the sections wanted; None is all of them.
         """
         now = timezone.now()
         today = now.date()
@@ -121,38 +122,24 @@ class OperationalContextService:
         # Retrieve user profile if available
         profile = getattr(user, 'employee_profile', None)
 
-        # 1. Attendance module
-        context["attendance"] = cls._get_attendance_summary(user, role, profile, thirty_days_ago, today)
-
-        # 2. Employees module
-        context["employees"] = cls._get_employees_summary(user, role, profile)
-
-        # 3. Projects and Tasks module
-        context["projects_and_tasks"] = cls._get_projects_and_tasks_summary(user, role, profile)
-
-        # 4. Schedule & Holidays module
-        context["schedule_and_holidays"] = cls._get_schedule_summary(user, role, profile, today, fourteen_days_ahead)
-
-        # 5. Leave module
-        context["leave"] = cls._get_leave_summary(user, role, profile, today.year)
-
-        # 6. Expenses module
-        context["expenses"] = cls._get_expenses_summary(user, role, profile, thirty_days_ago_dt)
-
-        # 7. Payroll module (Strict RBAC - zero cross-user salary leaks)
-        context["payroll"] = cls._get_payroll_summary(user, role, profile)
-
-        # 8. Notifications module (Self only)
-        context["notifications"] = cls._get_notifications_summary(user)
-
-        # 9. CRM (only what this person may open)
-        crm = cls._get_crm_summary(user)
-        if crm:
-            context["crm"] = crm
-
-        # 10. Audit module (Admin only aggregates)
-        if role == 'admin':
-            context["audit"] = cls._get_audit_summary(thirty_days_ago_dt)
+        # Payroll holds no salaries of other people; notifications are the person's own; CRM and audit are left out when not allowed.
+        sections = {
+            'attendance': lambda: cls._get_attendance_summary(user, role, profile, thirty_days_ago, today),
+            'employees': lambda: cls._get_employees_summary(user, role, profile),
+            'projects_and_tasks': lambda: cls._get_projects_and_tasks_summary(user, role, profile),
+            'schedule_and_holidays': lambda: cls._get_schedule_summary(user, role, profile, today, fourteen_days_ahead),
+            'leave': lambda: cls._get_leave_summary(user, role, profile, today.year),
+            'expenses': lambda: cls._get_expenses_summary(user, role, profile, thirty_days_ago_dt),
+            'payroll': lambda: cls._get_payroll_summary(user, role, profile),
+            'notifications': lambda: cls._get_notifications_summary(user),
+            'crm': lambda: cls._get_crm_summary(user),
+            'audit': lambda: cls._get_audit_summary(thirty_days_ago_dt) if role == 'admin' else None,
+        }
+        for name, build in sections.items():
+            if only is None or name in only:
+                section = build()
+                if section or name not in ('crm', 'audit'):
+                    context[name] = section
 
         from apps.crm.services.jobs import mask_contacts
         from apps.tenants.app_settings import get_setting
@@ -178,6 +165,12 @@ class OperationalContextService:
                                          'phone': getattr(row.parent, 'phone', '')} for row in rows]
         return result
 
+    @staticmethod
+    def _attendance_numbers(rows, today) -> Dict[str, int]:
+        numbers = {'total': Q(), 'on_time': Q(status='on_time'), 'late': Q(status='late'), 'absent': Q(status='absent'), 'field_visits': Q(attendance_type='field_visit')}
+        return rows.aggregate(**{key: Count('pk', filter=which) for key, which in numbers.items()},
+                              **{f'today_{key}': Count('pk', filter=which & Q(date=today)) for key, which in numbers.items()})
+
     @classmethod
     def _get_attendance_summary(cls, user, role, profile, start_date, end_date) -> Dict[str, Any]:
         from apps.attendance.models import Attendance
@@ -185,24 +178,16 @@ class OperationalContextService:
         today_qs = Attendance.objects.filter(date=end_date)
 
         if role == 'admin':
-            total = qs.count()
-            on_time = qs.filter(status='on_time').count()
-            late = qs.filter(status='late').count()
-            absent = qs.filter(status='absent').count()
-            field_visits = qs.filter(attendance_type='field_visit').count()
+            now = cls._attendance_numbers(qs, end_date)
+            total, on_time, late, absent, field_visits = (now[key] for key in ('total', 'on_time', 'late', 'absent', 'field_visits'))
             rate = round((on_time / total * 100), 1) if total > 0 else 100.0
-
-            today_total = today_qs.count()
-            today_on_time = today_qs.filter(status='on_time').count()
-            today_late = today_qs.filter(status='late').count()
-            today_absent = today_qs.filter(status='absent').count()
             return {
                 "scope": "Company wide aggregates",
                 "today_date": str(end_date),
-                "today_checked_in_count": today_total,
-                "today_on_time_count": today_on_time,
-                "today_late_count": today_late,
-                "today_absent_count": today_absent,
+                "today_checked_in_count": now['today_total'],
+                "today_on_time_count": now['today_on_time'],
+                "today_late_count": now['today_late'],
+                "today_absent_count": now['today_absent'],
                 "total_records_30d": total,
                 "on_time_rate_pct": rate,
                 "late_count_30d": late,
@@ -211,21 +196,17 @@ class OperationalContextService:
             }
 
         elif role == 'manager' and profile and profile.branch:
-            branch_qs = qs.filter(employee__branch=profile.branch)
-            total = branch_qs.count()
-            on_time = branch_qs.filter(status='on_time').count()
-            late = branch_qs.filter(status='late').count()
-            today_branch_qs = today_qs.filter(employee__branch=profile.branch)
+            now = cls._attendance_numbers(qs.filter(employee__branch=profile.branch), end_date)
             return {
                 "scope": f"Branch: {profile.branch.name}",
                 "branch_name": profile.branch.name,
                 "today_date": str(end_date),
-                "today_checked_in_count": today_branch_qs.count(),
-                "today_on_time_count": today_branch_qs.filter(status='on_time').count(),
-                "today_late_count": today_branch_qs.filter(status='late').count(),
-                "total_records_30d": total,
-                "on_time_count_30d": on_time,
-                "late_count_30d": late,
+                "today_checked_in_count": now['today_total'],
+                "today_on_time_count": now['today_on_time'],
+                "today_late_count": now['today_late'],
+                "total_records_30d": now['total'],
+                "on_time_count_30d": now['on_time'],
+                "late_count_30d": now['late'],
             }
 
         elif role in ('staff', 'employee') or profile:
@@ -262,16 +243,10 @@ class OperationalContextService:
         from apps.employees.models import Employee, WORKING_STATUSES
 
         if role == 'admin':
-            total_active = Employee.objects.filter(
-                is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES
-            ).count()
-            dept_counts = list(
-                Employee.objects.filter(
-                    is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES
-                )
-                .values('department__name')
-                .annotate(count=Count('id'))[:5]
-            )
+            departments = list(
+                Employee.objects.filter(is_trashed=False, is_suspended=False, status__in=WORKING_STATUSES)
+                .values('department__name').annotate(count=Count('id')).order_by('-count', 'department__name'))
+            total_active, dept_counts = sum(row['count'] for row in departments), departments[:5]
             return {
                 "scope": "Company wide active workforce",
                 "total_active_employees": total_active,
@@ -390,13 +365,14 @@ class OperationalContextService:
         today_on_leave = LeaveRequest.objects.filter(status='approved', start_date__lte=today, end_date__gte=today)
 
         if role == 'admin':
-            pending_count = LeaveRequest.objects.filter(status='pending').count()
-            approved_count = LeaveRequest.objects.filter(status='approved').count()
+            now = LeaveRequest.objects.aggregate(
+                pending=Count('pk', filter=Q(status='pending')), approved=Count('pk', filter=Q(status='approved')),
+                today=Count('pk', filter=Q(status='approved', start_date__lte=today, end_date__gte=today)))
             return {
                 "scope": "Company wide leave statistics",
-                "on_leave_today_count": today_on_leave.count(),
-                "pending_leave_requests": pending_count,
-                "total_approved_leave_records": approved_count,
+                "on_leave_today_count": now['today'],
+                "pending_leave_requests": now['pending'],
+                "total_approved_leave_records": now['approved'],
             }
 
         elif role == 'manager' and profile and profile.branch:
@@ -437,8 +413,9 @@ class OperationalContextService:
         from apps.expense.models import Expense
 
         if role == 'admin':
-            status_counts = list(Expense.objects.filter(requested_at__gte=start_date).values('status').annotate(count=Count('id')))
-            total_sum = Expense.objects.filter(requested_at__gte=start_date, status='approved').aggregate(Sum('amount'))['amount__sum'] or Decimal('0.00')
+            by_status = list(Expense.objects.filter(requested_at__gte=start_date).values('status').annotate(count=Count('id'), total=Sum('amount')).order_by('status'))
+            status_counts = [{'status': row['status'], 'count': row['count']} for row in by_status]
+            total_sum = next((row['total'] for row in by_status if row['status'] == 'approved'), None) or Decimal('0.00')
             return {
                 "scope": "Company wide expense overview 30d",
                 "status_counts": status_counts,
@@ -467,17 +444,16 @@ class OperationalContextService:
         """
         from apps.payroll.models import PayrollRun, EmployeePayrollCalculation
 
-        latest_run = PayrollRun.objects.order_by('-period_start').first()
+        latest_run = PayrollRun.objects.annotate(people=Count('calculations')).order_by('-period_start').first()
 
         if role == 'admin':
             if latest_run:
-                total_calculations = latest_run.calculations.count()
                 return {
                     "scope": "Company payroll run status",
                     "latest_run_name": latest_run.name or "Current Cycle",
                     "period": f"{latest_run.period_start} to {latest_run.period_end}",
                     "status": latest_run.status,
-                    "total_employees_in_cycle": total_calculations,
+                    "total_employees_in_cycle": latest_run.people,
                     "privacy_notice": "Individual salary figures are confidential and omitted from AI prompt.",
                 }
             return {"scope": "Company payroll", "status": "No payroll run recorded"}

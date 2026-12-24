@@ -206,11 +206,8 @@
         </p>
         <c-button @click="showLeaveSelect = !showLeaveSelect" variant="secondary" label="Select Employee" extra_class="w-full justify-center text-xs" ></c-button>
         <div x-show="showLeaveSelect" x-cloak class="mt-2">
-          <c-select name="leave_employee_picker" label="" onchange="if(this.value) window.location='/admin-panel/reports/leave/employee/' + this.value + '/'">
+          <c-select name="leave_employee_picker" label="" choices="employee_picker" onchange="if(this.value) window.location='/admin-panel/reports/leave/employee/' + this.value + '/'">
             <option value="">- Choose Employee -</option>
-            {% for emp in employees %}
-              <option value="{{ emp.pk }}">{{ emp.full_name }} ({{ emp.employee_id }})</option>
-            {% endfor %}
           </c-select>
         </div>
       </c-card>
@@ -345,48 +342,20 @@
               <th class="px-3 py-2.5 font-bold">Location / Branch</th>
             </tr>
           </thead>
-          <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+          <tbody class="ft-figures divide-y divide-slate-200 dark:divide-slate-800">
             {% if recent_records %}
               {% for r in recent_records %}
-                <tr class="hover:bg-sky-50/50 dark:hover:bg-slate-800/50 transition-colors"
-                    x-show="!searchFilter || '{{ r.employee.full_name|escapejs }}'.toLowerCase().includes(searchFilter.toLowerCase()) || '{{ r.employee.employee_id|escapejs }}'.toLowerCase().includes(searchFilter.toLowerCase())">
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-center font-semibold text-slate-400">{{ forloop.counter }}</td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 font-medium text-slate-800 dark:text-slate-100">
-                    <div class="flex items-center gap-2">
-                      {% if r.employee.profile_photo %}
-                        <c-avatar :src="r.employee.profile_photo.url" size="xs" ></c-avatar>
-                      {% else %}
-                        <c-avatar initials="{{ r.employee.full_name|make_list|first }}" size="xs" ></c-avatar>
-                      {% endif %}
-                      <span>{{ r.employee.full_name }}</span>
-                    </div>
-                  </td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-mono">{{ r.employee.employee_id }}</td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400">{{ r.date|date:'Y-m-d' }}</td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 font-medium text-slate-700 dark:text-slate-300">
-                    {% if r.check_in_time %}{{ r.check_in_time|ft_time }}{% else %}-{% endif %}
-                  </td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 font-medium text-slate-700 dark:text-slate-300">
-                    {% if r.check_out_time %}{{ r.check_out_time|ft_time }}{% else %}-{% endif %}
-                  </td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800 text-right font-semibold text-slate-800 dark:text-slate-200">
-                    {% if r.total_hours %}{{ r.total_hours }} hrs{% else %}-{% endif %}
-                  </td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800">
-                    <c-badge variant="neutral" label="{{ r.type }}" ></c-badge>
-                  </td>
-                  <td class="px-3 py-2 border-r border-slate-200 dark:border-slate-800">
-                    {% if r.status == 'late' %}
-                      <c-status-pill status="warning" label="Late" ></c-status-pill>
-                    {% elif r.status == 'on_time' or r.status == 'present' %}
-                      <c-status-pill status="active" label="On-Time" ></c-status-pill>
-                    {% else %}
-                      <c-status-pill status="inactive" label="{{ r.status_display }}" ></c-status-pill>
-                    {% endif %}
-                  </td>
-                  <td class="px-3 py-2 text-slate-600 dark:text-slate-400 truncate max-w-xs" title="{{ r.location }}">
-                    {{ r.location }}
-                  </td>
+                <tr data-find="{{ r.employee.full_name|lower }} {{ r.employee.employee_id|lower }}" x-show="!searchFilter || $el.dataset.find.includes(searchFilter.toLowerCase())">
+                  <td>{{ forloop.counter }}</td>
+                  <td class="!text-left"><div class="flex items-center gap-2"><c-avatar src="{% if r.employee.profile_photo %}{{ r.employee.profile_photo.url }}{% endif %}" initials="{{ r.employee.full_name|make_list|first }}" size="xs"></c-avatar><span>{{ r.employee.full_name }}</span></div></td>
+                  <td>{{ r.employee.employee_id }}</td>
+                  <td>{{ r.date|date:'Y-m-d' }}</td>
+                  <td>{{ r.check_in_time|ft_time|default:'-' }}</td>
+                  <td>{{ r.check_out_time|ft_time|default:'-' }}</td>
+                  <td>{% if r.total_hours %}{{ r.total_hours }} hrs{% else %}-{% endif %}</td>
+                  <td>{{ r.type }}</td>
+                  <td>{% if r.status == 'late' %}<c-status-pill status="warning" label="Late"></c-status-pill>{% elif r.status == 'on_time' or r.status == 'present' %}<c-status-pill status="active" label="On-Time"></c-status-pill>{% else %}<c-status-pill status="inactive" label="{{ r.status_display }}"></c-status-pill>{% endif %}</td>
+                  <td class="truncate max-w-xs" title="{{ r.location }}">{{ r.location }}</td>
                 </tr>
               {% endfor %}
             {% else %}

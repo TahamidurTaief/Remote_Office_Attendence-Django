@@ -6,6 +6,7 @@ from collections import defaultdict
 from fieldtrack.hx import hx
 from fieldtrack.redirects import came_from
 from fieldtrack.spreadsheets import csv_writer, save_workbook
+from django.urls import reverse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, HttpResponseForbidden, JsonResponse
 from django.views.decorators.http import require_POST
@@ -304,6 +305,7 @@ class AdminLiveAttendanceView(AdminRequiredMixin, TemplateView):
             'off_today_count': off_today_count,
             'not_yet_in_count': not_yet_in_count,
             'live_rows': live_rows,
+            'page_obj': Paginator(live_rows, 40).get_page(self.request.GET.get('page')),
             'total_employees': len(scoped_employees),
             'live_locations_url': '/attendance/live-locations/',
         })
@@ -981,17 +983,16 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
     if leave_type_id:
         leave_requests = leave_requests.filter(leave_type_id=leave_type_id)
 
-    from apps.attendance.schedule_utils import get_branch_schedule, resolve_employee_holiday
+    from apps.attendance.schedule_utils import resolve_employee_holiday
 
-    schedule_cache = {}
+    leave_requests = [req for req in leave_requests if req.employee_id in employees]
+    branch_holidays, global_holidays, schedules = _build_leave_holiday_context(leave_requests, employees.values(), d_from, d_to)
     for req in leave_requests:
         emp = employees.get(req.employee_id)
         if not emp:
             continue
 
-        if emp.id not in schedule_cache:
-            schedule_cache[emp.id] = get_branch_schedule(emp)
-        schedule = schedule_cache[emp.id]
+        schedule = schedules[emp.id]
 
         s_date = req.start_date
         if d_from:
@@ -1003,7 +1004,7 @@ def get_unified_deductions(date_from=None, date_to=None, employee_id=None, branc
 
         curr = s_date
         while curr <= e_date:
-            if not resolve_employee_holiday(emp, curr, schedule=schedule):
+            if not resolve_employee_holiday(emp, curr, schedule=schedule, branch_holidays=branch_holidays, global_holidays=global_holidays):
                 deductions.append({
                     'employee': emp,
                     'date': curr,
@@ -1130,16 +1131,15 @@ class ReportsMainView(AdminRequiredMixin, TemplateView):
 
         # 1. Total headcount & employee selector
         scoped_employees = get_scoped_employee_queryset(self.request.user, permission_code='reports.view', action='view')
-        authorized_emp_ids = list(scoped_employees.values_list('id', flat=True))
-
-        employees = scoped_employees.only('id', 'full_name', 'employee_id').order_by('full_name')
-        ctx['employees'] = employees
+        employees = ctx['employees'] = list(scoped_employees.only('id', 'full_name', 'employee_id').order_by('full_name'))
+        authorized_emp_ids = [employee.pk for employee in employees]
         total_employees = len(authorized_emp_ids)
 
         # 2. Canonical employee-day analytics (shared with attendance dashboard & reports)
         analytics = get_attendance_analytics(
             self.request.user,
             {'range': 'custom', 'start_date': thirty_days_ago.isoformat(), 'end_date': today.isoformat()},
+            compare=False,  # this page shows no earlier period, which cost as much as the shown one
         )
         summary = analytics['analytics_summary']
 
@@ -2739,8 +2739,12 @@ class OfficeScheduleView(AdminRequiredMixin, View):
         ]
         from apps.leave.models import LeaveType
         leave_types = LeaveType.objects.all().order_by('category', 'name')
+        asked = request.GET.get('branch', '')
         return render(request, self.template_name, {
             'schedules': schedules,
+            # One branch is open at a time: with every form written out the page grew by 14 KB for each branch.
+            'open_branch': next((item['branch'].pk for item in schedules if str(item['branch'].pk) == asked), schedules[0]['branch'].pk if schedules else None),
+            'week': ('saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday'),
             'global_policy': global_policy,
             'tracking_choices': TRACKING_CHOICES,
             'leave_types': leave_types
@@ -2773,11 +2777,10 @@ class OfficeScheduleView(AdminRequiredMixin, View):
         schedule.tracking_interval_minutes = int(request.POST.get('tracking_interval_minutes', schedule.tracking_interval_minutes))
 
         # Working days
-        working_days = request.POST.getlist(f'working_days_{branch_id}')
-        if working_days:
-            schedule.working_days = working_days
-        else:
-            schedule.working_days = []
+        # A form without the day boxes keeps the days: it used to wipe them.
+        if 'has_working_days' in request.POST:
+            days = request.POST.getlist('working_days')
+            schedule.working_days = [day for day in ('saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday') if day in days]
 
         schedule.save()
 
@@ -2791,7 +2794,7 @@ class OfficeScheduleView(AdminRequiredMixin, View):
         policy.save()
 
         messages.success(request, f"Schedule and Policy for {branch.name} updated successfully.")
-        return redirect('admin_panel:schedule_settings')
+        return redirect(f"{reverse('admin_panel:schedule_settings')}?branch={branch.pk}")
 
 import openpyxl
 from openpyxl.styles import (
@@ -4888,7 +4891,7 @@ class AIWorkspaceView(RoleRequiredMixin, TemplateView):
         wanted = self.SECTIONS.get(submodule, ())
         groups = []
         if wanted != ():
-            data = OperationalContextService.get_scoped_context(self.request.user, resolve_user_role(self.request.user))
+            data = OperationalContextService.get_scoped_context(self.request.user, resolve_user_role(self.request.user), wanted)
             for name, section in data.items():
                 if isinstance(section, dict) and (wanted is None or name in wanted):
                     facts = [(key.replace('_', ' ').capitalize(), self.readable(value)) for key, value in section.items() if value not in (None, '', [], {})]
