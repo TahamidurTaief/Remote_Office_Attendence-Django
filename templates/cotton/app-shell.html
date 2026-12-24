@@ -243,15 +243,16 @@
        x-show="open"
        x-cloak
        x-transition.opacity
+       @keydown.escape.window="if (open) { $event.stopImmediatePropagation(); close(); }"
        class="ft-modal-backdrop">
-    <div class="ft-modal ft-modal-sm" @click.stop>
+    <div class="ft-modal ft-modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="ft-confirm-title" aria-describedby="ft-confirm-text" @click.stop>
       <div class="px-5 py-4 border-b" style="border-color:var(--border)">
-        <h3 class="text-[13px] font-semibold" style="color:var(--text)">Confirm Action</h3>
+        <h3 id="ft-confirm-title" class="text-[13px] font-semibold" style="color:var(--text)">Confirm Action</h3>
       </div>
-      <div class="p-5 text-[12px]" style="color:var(--text-secondary)" x-text="message"></div>
+      <div id="ft-confirm-text" class="p-5 text-[12px]" style="color:var(--text-secondary)" x-text="message"></div>
       <div class="px-5 py-3 flex gap-2 justify-end border-t" style="border-color:var(--border); background:var(--surface-2)">
-        <button @click="close()" class="ft-btn ft-btn-secondary ft-btn-sm">Cancel</button>
-        <button @click="onConfirmCb && onConfirmCb()" class="ft-btn ft-btn-danger ft-btn-sm">Confirm</button>
+        <button type="button" x-ref="no" @click="close()" @keydown.tab.prevent="$refs.yes.focus()" class="ft-btn ft-btn-secondary ft-btn-sm">Cancel</button>
+        <button type="button" x-ref="yes" @click="onConfirmCb && onConfirmCb()" @keydown.tab.prevent="$refs.no.focus()" class="ft-btn ft-btn-danger ft-btn-sm">Confirm</button>
       </div>
     </div>
   </div>

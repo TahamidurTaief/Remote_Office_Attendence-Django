@@ -318,7 +318,7 @@
                     }).then(() => {
                       if (window.LocationTracker) window.LocationTracker.stopTracking();
                       window.showToast('Offline mode: Checked out locally. Will sync when online.', 'error');
-                      ftPage.reload();
+                      if (btn.isConnected) ftPage.reload();
                     }).catch(err => {
                       if (window.showToast) window.showToast('Offline save failed: ' + err, 'error');
                       resetBtn();
@@ -387,7 +387,7 @@
                   // Reload or HTMX update
                   const el = document.getElementById('widget-employee-attendance');
                   if (el && window.htmx) htmx.trigger(el, 'load');
-                  else ftPage.reload();
+                  else if (btn.isConnected) ftPage.reload();
                 } else {
                   if (window.showToast) window.showToast('Error: ' + res.error, 'error');
                   resetBtn();

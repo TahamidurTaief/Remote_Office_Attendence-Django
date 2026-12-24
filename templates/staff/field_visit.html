@@ -371,6 +371,8 @@
   var locationCapturedAt = null;
 
   function applyGpsCoords(lat, lng, acc, capturedAt = null) {
+    const addressField = document.getElementById('id_address');
+    if (!addressField) return;  // another page was opened meanwhile
     lat = Number(lat);
     lng = Number(lng);
     acc = Number(acc);
@@ -413,13 +415,13 @@
     .then(r => r.json())
     .then(data => {
       const address = (data && data.display_name) || `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
-      document.getElementById('id_address').value = address;
+      addressField.value = address;
       const addrEl = document.getElementById('gps-verified-address');
       if (addrEl) addrEl.textContent = address;
     })
     .catch(() => {
       const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      document.getElementById('id_address').value = fallback;
+      addressField.value = fallback;
       const addrEl = document.getElementById('gps-verified-address');
       if (addrEl) addrEl.textContent = fallback;
     });
@@ -670,6 +672,10 @@
     }
     const sync_uuid = activePunchUuid;
     const clientEventTime = activePunchEventTime;
+    // Read everything now: the person may open another page before this is stored.
+    const value = (id) => document.getElementById(id).value || '';
+    const address = value('id_address'), client = value('id_client_name'), site = value('id_site_address'), note = value('id_note');
+    const capturedAt = locationCapturedAt, photo = activePreparedPhoto, photoFile = document.getElementById('camera-input').files[0];
 
     // Offline handling
     if (!navigator.onLine) {
@@ -680,20 +686,20 @@
             latitude: lat,
             longitude: lng,
             accuracy: acc,
-            address: document.getElementById('id_address').value || 'Offline Field-visit location',
+            address: address || 'Offline Field-visit location',
             visit_title: title,
-            client_name: document.getElementById('id_client_name').value || '',
-            site_address: document.getElementById('id_site_address').value || '',
-            note: document.getElementById('id_note').value || '',
+            client_name: client,
+            site_address: site,
+            note: note,
             sync_uuid: sync_uuid,
             submission_mode: 'offline',
             is_offline_queued: true,
             client_event_time: clientEventTime,
-            location_captured_at: locationCapturedAt,
+            location_captured_at: capturedAt,
             photo: photoBase64 || null
           }).then(() => {
             if (window.showToast) showToast('Offline visit stored. Will sync once connected.', 'info');
-            ftPage.after(1200, () => ftPage.visit('/staff/home/'));
+            if (btn.isConnected) ftPage.after(1200, () => ftPage.visit('/staff/home/'));
           }).catch(err => {
             if (window.showToast) showToast('Failed to queue offline: ' + err, 'error');
             btn.disabled = false;
@@ -702,15 +708,14 @@
         }
       };
 
-      if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
+      if (photo && typeof photo.getDataUrl === 'function') {
         try {
-          const photoBase64 = await activePreparedPhoto.getDataUrl();
+          const photoBase64 = await photo.getDataUrl();
           enqueue(photoBase64);
         } catch (e) {
           enqueue(null);
         }
       } else {
-        const photoFile = document.getElementById('camera-input').files[0];
         if (photoFile) {
           const reader = new FileReader();
           reader.onload = function(e) { enqueue(e.target.result); };
@@ -727,22 +732,21 @@
     formData.append('latitude', lat);
     formData.append('longitude', lng);
     formData.append('accuracy', acc);
-    formData.append('address', document.getElementById('id_address').value);
-    if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
-      formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'field_visit.jpg');
+    formData.append('address', address);
+    if (photo && (photo.file || photo.blob)) {
+      formData.append('photo', photo.file || photo.blob, 'field_visit.jpg');
     } else {
-      const photoFile = document.getElementById('camera-input').files[0];
       if (photoFile) formData.append('photo', photoFile);
     }
     formData.append('visit_title', title);
-    formData.append('client_name', document.getElementById('id_client_name').value || '');
-    formData.append('site_address', document.getElementById('id_site_address').value || '');
-    formData.append('note', document.getElementById('id_note').value || '');
+    formData.append('client_name', client);
+    formData.append('site_address', site);
+    formData.append('note', note);
     formData.append('sync_uuid', sync_uuid);
     formData.append('submission_mode', 'online');
     formData.append('is_offline_queued', 'false');
     formData.append('client_event_time', clientEventTime);
-    formData.append('location_captured_at', locationCapturedAt);
+    formData.append('location_captured_at', capturedAt);
 
     const ctrl = new AbortController();
     const hardTimeout = setTimeout(() => ctrl.abort(), 25000);
@@ -761,7 +765,7 @@
       clearTimeout(hardTimeout);
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        ftPage.after(1000, () => ftPage.visit(res.url));
+        if (btn.isConnected) ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -769,7 +773,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          ftPage.after(1000, () => ftPage.visit('/login/'));
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -779,7 +783,7 @@
     .then(data => {
       if (data.success) {
         if (window.showToast) showToast('Field visit recorded successfully!', 'success');
-        ftPage.after(800, () => ftPage.visit('/staff/home/'));
+        if (btn.isConnected) ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (window.showToast) showToast('Error: ' + (data.error || 'Submission failed'), 'error');
         btn.disabled = false;

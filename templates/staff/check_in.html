@@ -559,6 +559,7 @@
   var locationCapturedAt = null;
 
   async function startGPS() {
+    const field = document.getElementById('id_latitude');  // gone when the person opened another page meanwhile
     const retryBtn = document.getElementById('gps-retry-btn');
     const loadingTitle = document.getElementById('gps-loading-title');
     const loadingSubtitle = document.getElementById('gps-loading-subtitle');
@@ -575,6 +576,7 @@
         targetAccuracyMeters: 50,
         maxDurationMs: 15000
       });
+      if (!field.isConnected) return;
       if (fixRes && fixRes.ok && fixRes.coords) {
         locationCapturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
         handleLocationSuccess({ coords: fixRes.coords, timestamp: fixRes.coords.timestamp });
@@ -608,6 +610,7 @@
         timeout: 15000,
         maximumAge: 0
       });
+      if (!field.isConnected) return;
       if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
         throw new Error('GPS accuracy out of bounds');
       }
@@ -615,6 +618,7 @@
       locationCapturedAt = new Date(sampleTs).toISOString();
       handleLocationSuccess(pos);
     } catch (err) {
+      if (!field.isConnected) return;
       isGpsReady = false;
       locationCapturedAt = null;
       handleLocationError(err);
@@ -625,7 +629,8 @@
     const lat = Number(position.coords.latitude);
     const lng = Number(position.coords.longitude);
     const acc = Number(position.coords.accuracy);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
+    const addressField = document.getElementById('id_address');
+    if (!addressField || !Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
       return;
     }
     const sampleTs = (Number.isFinite(position.timestamp) && position.timestamp > 0) ? position.timestamp : Date.now();
@@ -703,7 +708,7 @@
     .then(r => r.json())
     .then(data => {
       if (data && data.display_name) {
-        document.getElementById('id_address').value = data.display_name;
+        addressField.value = data.display_name;
         if (liveAddrEl) {
           liveAddrEl.textContent = data.display_name;
           liveAddrEl.dataset.resolved = 'true';
@@ -712,7 +717,7 @@
     })
     .catch(() => {
       const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      document.getElementById('id_address').value = fallback;
+      addressField.value = fallback;
       if (liveAddrEl && !liveAddrEl.dataset.resolved) {
         liveAddrEl.textContent = fallback;
       }
@@ -881,6 +886,11 @@
   }
 
   // 7. Form Submission
+  function leftBeforeSending() {
+    if (window.showToast) showToast('You left the page before your location was found. Nothing was sent.', 'warning');
+    return null;
+  }
+
   async function acquireFreshLocationOnSubmit(btn, defaultBtnHtml) {
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Getting GPS...';
@@ -892,6 +902,7 @@
         targetAccuracyMeters: 50,
         maxDurationMs: 10000
       });
+      if (!btn.isConnected) return leftBeforeSending();
       if (fixRes && fixRes.ok && fixRes.coords) {
         const lat = Number(fixRes.coords.latitude);
         const lng = Number(fixRes.coords.longitude);
@@ -927,6 +938,7 @@
         timeout: 10000,
         maximumAge: 0
       });
+      if (!btn.isConnected) return leftBeforeSending();
       if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
         throw new Error('GPS accuracy out of bounds');
       }
@@ -941,6 +953,7 @@
         capturedAt
       };
     } catch (err) {
+      if (!btn.isConnected) return leftBeforeSending();
       btn.disabled = false;
       btn.innerHTML = defaultBtnHtml;
       if (window.lucide) lucide.createIcons();
@@ -964,6 +977,10 @@
     const defaultBtnHtml = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
     const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
     if (!freshFix) return;
+    // Read everything now: if the person opens another page, a weak connection must still be able to store this punch.
+    const address = document.getElementById('id_address').value || 'Verified Branch Location';
+    const punchType = document.getElementById('id_attendance_type')?.value || 'office';
+    const photo = activePreparedPhoto, photoFile = document.getElementById('camera-input')?.files[0];
 
     const lat = freshFix.lat;
     const lng = freshFix.lng;
@@ -1006,8 +1023,8 @@
           latitude: lat,
           longitude: lng,
           accuracy: acc,
-          address: document.getElementById('id_address').value || 'Verified Branch Location',
-          type: document.getElementById('id_attendance_type').value || 'office',
+          address: address,
+          type: punchType,
           sync_uuid: sync_uuid,
           submission_mode: 'offline',
           is_offline_queued: true,
@@ -1017,7 +1034,7 @@
         }).then(() => {
           clearPunchDraft();
           if (window.showToast) showToast(toastMessage || 'Offline check-in saved locally. Will sync when back online.', 'info');
-          ftPage.after(1000, () => ftPage.visit('/staff/home/'));
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-in: ' + err, 'error');
           btn.disabled = false;
@@ -1025,15 +1042,14 @@
         });
       };
 
-      if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
+      if (photo && typeof photo.getDataUrl === 'function') {
         try {
-          const photoBase64 = await activePreparedPhoto.getDataUrl();
+          const photoBase64 = await photo.getDataUrl();
           enqueue(photoBase64);
         } catch (e) {
           enqueue(null);
         }
       } else {
-        const photoFile = document.getElementById('camera-input').files[0];
         if (photoFile) {
           const reader = new FileReader();
           reader.onload = function(e) { enqueue(e.target.result); };
@@ -1054,8 +1070,8 @@
     formData.append('latitude', lat);
     formData.append('longitude', lng);
     formData.append('accuracy', acc);
-    formData.append('address', document.getElementById('id_address').value || 'Verified Branch Location');
-    formData.append('type', document.getElementById('id_attendance_type').value || 'office');
+    formData.append('address', address);
+    formData.append('type', punchType);
     formData.append('sync_uuid', sync_uuid);
     formData.append('submission_mode', 'online');
     formData.append('is_offline_queued', 'false');
@@ -1074,10 +1090,9 @@
       formData.append('expected_office_radius', officeConfig.radius_meters);
     }
 
-    if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
-      formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
+    if (photo && (photo.file || photo.blob)) {
+      formData.append('photo', photo.file || photo.blob, 'attendance.jpg');
     } else {
-      const photoFile = document.getElementById('camera-input').files[0];
       if (photoFile) formData.append('photo', photoFile);
     }
 
@@ -1100,7 +1115,7 @@
       ciResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        ftPage.after(1000, () => ftPage.visit(res.url));
+        if (btn.isConnected) ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1108,7 +1123,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          ftPage.after(1000, () => ftPage.visit('/login/'));
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1119,7 +1134,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Check-in completed successfully!', 'success');
-        ftPage.after(800, () => ftPage.visit('/staff/home/'));
+        if (btn.isConnected) ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (data.office_config) {
           Object.assign(officeConfig, data.office_config);
@@ -1148,7 +1163,7 @@
           window.openForgotCheckoutModal(data.unresolved_session_id);
         }
         if (data.error && data.error.includes('already checked in')) {
-          ftPage.after(1200, () => ftPage.reload());
+          if (btn.isConnected) ftPage.after(1200, () => ftPage.reload());
           return;
         }
         btn.disabled = false;
@@ -1180,6 +1195,10 @@
     const defaultBtnHtml = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
     const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
     if (!freshFix) return;
+    // Read everything now: if the person opens another page, a weak connection must still be able to store this punch.
+    const address = document.getElementById('id_address').value || 'Verified Branch Location';
+    const punchType = document.getElementById('id_attendance_type')?.value || 'office';
+    const photo = activePreparedPhoto, photoFile = document.getElementById('camera-input')?.files[0];
 
     const lat = freshFix.lat;
     const lng = freshFix.lng;
@@ -1223,7 +1242,7 @@
           latitude: lat,
           longitude: lng,
           accuracy: acc,
-          address: document.getElementById('id_address').value || 'Verified Branch Location',
+          address: address,
           sync_uuid: sync_uuid,
           submission_mode: 'offline',
           is_offline_queued: true,
@@ -1239,7 +1258,7 @@
         }
         window.queueOfflineAction(offlinePayload).then(() => {
           if (window.showToast) showToast(toastMessage || 'Offline check-out saved locally. Will sync when back online.', 'info');
-          ftPage.after(1000, () => ftPage.visit('/staff/home/'));
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-out: ' + err, 'error');
           btn.disabled = false;
@@ -1247,15 +1266,14 @@
         });
       };
 
-      if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
+      if (photo && typeof photo.getDataUrl === 'function') {
         try {
-          const photoBase64 = await activePreparedPhoto.getDataUrl();
+          const photoBase64 = await photo.getDataUrl();
           enqueue(photoBase64);
         } catch (e) {
           enqueue(null);
         }
       } else {
-        const photoFile = document.getElementById('camera-input').files[0];
         if (photoFile) {
           const reader = new FileReader();
           reader.onload = function(e) { enqueue(e.target.result); };
@@ -1319,10 +1337,9 @@
       formData.append('depends_on_sync_uuid', targetDependsOnSyncUuid);
     }
 
-    if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
-      formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
+    if (photo && (photo.file || photo.blob)) {
+      formData.append('photo', photo.file || photo.blob, 'attendance.jpg');
     } else {
-      const photoFile = document.getElementById('camera-input').files[0];
       if (photoFile) formData.append('photo', photoFile);
     }
 
@@ -1345,7 +1362,7 @@
       coResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        ftPage.after(1000, () => ftPage.visit(res.url));
+        if (btn.isConnected) ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1353,7 +1370,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          ftPage.after(1000, () => ftPage.visit('/login/'));
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1364,7 +1381,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Checked out successfully!', 'success');
-        ftPage.after(800, () => ftPage.visit('/staff/home/'));
+        if (btn.isConnected) ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (window.showToast) showToast(data.error || 'Check-out failed', 'error');
         if (data.code === 'UNRESOLVED_PREVIOUS_SESSION' && data.unresolved_session_id && window.openForgotCheckoutModal) {

@@ -29,7 +29,12 @@
     return window.dispatchEvent(new CustomEvent('ft:before-leave', { cancelable: true, detail: { go } }));
   }
 
-  function full(url, replace) { if (replace) location.replace(url); else location.assign(url); }
+  let signingIn = false;  // several answers may ask for the sign-in page at once; the first one decides
+  function full(url, replace) {
+    if (signingIn) return;
+    signingIn = new URL(url, location.href).pathname === '/login/';
+    if (replace) location.replace(url); else location.assign(url);
+  }
 
   // Lists: a page marks its results with <div id="..." data-ft-results>. Filters, sorting and page numbers then replace only that.
   const results = () => [...(main()?.querySelectorAll('[data-ft-results][id]') || [])];

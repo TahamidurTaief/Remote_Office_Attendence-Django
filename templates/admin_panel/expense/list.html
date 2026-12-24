@@ -85,6 +85,7 @@
 
         <c-page-header title="Expense Claims"></c-page-header>
 
+        <div id="expense-results" data-ft-results class="space-y-4">
         <c-table id="admin-expense-table">
             <c-slot name="toolbar">
                 <div class="flex items-center justify-between gap-3 flex-wrap px-4 py-1">
@@ -184,6 +185,7 @@
             {% endfor %}
         </c-table>
         {% if is_paginated %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
+        </div>
 
         {# Expense Details Right Drawer #}
         <c-right-drawer id="expense-detail-drawer" title="Expense Claim Details" width="lg">

@@ -137,6 +137,13 @@ document.addEventListener('submit', function (evt) {
     });
 }, true);
 
+// hx-confirm asks in the same dialog instead of the one of the browser.
+document.addEventListener('htmx:confirm', function (evt) {
+    if (!evt.detail.question) return;
+    evt.preventDefault();
+    window.confirmAction(evt.detail.question, () => evt.detail.issueRequest(true));
+});
+
 // Offer to install the app. The browser announces this once, on whatever page is open; the banner is on the staff home page.
 window.ftInstall = {
   prompt: null,

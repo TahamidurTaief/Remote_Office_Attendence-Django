@@ -12,7 +12,7 @@
             <c-button href="{% url 'admin_panel:manual_entry' %}" variant="secondary" icon="plus" label="Manual Entry" size="sm" ></c-button>
 
             <!-- Export Dropdown -->
-            <div class="relative" x-data="{ open: false }">
+            <div class="relative" id="attendance-export" data-ft-results x-data="{ open: false }">
                 <c-button type="button" @click="open = !open" @click.outside="open = false" icon="download" icon_right="chevron-down" label="Export" size="sm"></c-button>
 
                 <div x-show="open"
@@ -54,12 +54,7 @@
     {# ── Filters Card (Ultra-minimal, Cotton Form Controls with HTMX) ─────────── #}
     <c-card padding="sm">
         <form method="GET"
-              hx-get="{% url 'admin_panel:attendance_list' %}"
-              hx-target="#attendance-list-container"
-              hx-select="#attendance-list-container"
-              hx-swap="outerHTML"
-              hx-push-url="true"
-              hx-trigger="change delay:200ms, submit"
+              action="{% url 'admin_panel:attendance_list' %}"
               class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-7 gap-3 items-end">
             <div>
                 <c-datetime-picker name="date_from" value="{{ request.GET.date_from }}" label="From Date" placeholder="Select date…" ></c-datetime-picker>
@@ -106,7 +101,7 @@
     </c-card>
 
     {# ── Async HTMX Data Container ────────────────────────────────────────────── #}
-    <div id="attendance-list-container" class="space-y-4">
+    <div id="attendance-list-container" data-ft-results class="space-y-4">
 
         {# ── Summary Stats Grid (Clean, Compact, Minimal Shadow) ───────────────── #}
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -250,8 +245,6 @@
                     <c-pagination current_page="{{ page_obj.number }}"
                                   total_pages="{{ page_obj.paginator.num_pages }}"
                                   base_url="?{{ query_string }}&page="
-                                  hx_target="#attendance-list-container"
-                                  hx_select="#attendance-list-container"
                                   hx_swap="outerHTML"></c-pagination>
                 </c-slot>
                 {% endif %}

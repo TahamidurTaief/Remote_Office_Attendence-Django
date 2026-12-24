@@ -297,7 +297,7 @@
                                     window.LocationTracker.stopTracking();
                                 }
                                 window.showToast(toastMessage || 'Offline check-out saved locally. Will sync when connection is restored.', 'info');
-                                ftPage.after(1000, () => ftPage.reload());
+                                if (btn.isConnected) ftPage.after(1000, () => ftPage.reload());
                             }).catch(err => {
                                 window.showToast('Failed to save offline check-out: ' + err, 'error');
                                 btn.innerHTML = 'Check Out';
@@ -372,9 +372,8 @@
                             if (window.LocationTracker) {
                                 window.LocationTracker.stopTracking();
                             }
-                            const el = document.querySelector('[hx-get]');
-                            if (el && window.htmx) htmx.trigger(el, 'load');
-                            else ftPage.reload();
+                            window.showToast('Checked out.', 'success');
+                            if (btn.isConnected) ftPage.reload();
                         } else {
                             window.showToast('Error: ' + res.error, 'error');
                             if (res.code === 'UNRESOLVED_PREVIOUS_SESSION' && res.unresolved_session_id && window.openForgotCheckoutModal) {

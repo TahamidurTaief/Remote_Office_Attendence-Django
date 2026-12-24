@@ -36,10 +36,11 @@ document.addEventListener('alpine:init', () => {
 
   // <c-modal>: opened with $dispatch('open-modal', {id}), closed with 'close-modal'.
   Alpine.data('ftModal', (id, fixed = false) => ({
-    open: false, onOpen: null, onClose: null,
+    open: false, onOpen: null, onClose: null, opener: null,
     init() {
       this.onOpen = (event) => {
         if (event.detail?.id !== id) return;
+        this.opener = document.activeElement;
         this.open = true;
         if (window.SoundFX) SoundFX.playModalOpen();
         this.$nextTick(() => {
@@ -57,8 +58,11 @@ document.addEventListener('alpine:init', () => {
       window.removeEventListener('close-modal', this.onClose);
     },
     close() {
-      if (this.open && window.SoundFX) SoundFX.playModalClose();
+      if (!this.open) return;
+      if (window.SoundFX) SoundFX.playModalClose();
       this.open = false;
+      if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+      this.opener = null;
     },
     dismiss() { if (!fixed) this.close(); },
     trapFocus(event) {
@@ -299,15 +303,21 @@ document.addEventListener('alpine:init', () => {
       open: false,
       message: '',
       onConfirmCb: null,
+      opener: null,
       init() {
         window.addEventListener('open-confirm-modal', e => {
           this.message = e.detail.message;
           this.onConfirmCb = () => { e.detail.onConfirm(); this.close(); };
+          this.opener = document.activeElement;
           this.open = true;
+          this.$nextTick(() => this.$refs.no.focus());  // Enter by habit must not delete
         });
       },
       close() {
+        if (!this.open) return;
         this.open = false;
+        if (this.opener?.isConnected) this.opener.focus({ preventScroll: true });
+        this.opener = null;
       }
     }));
 

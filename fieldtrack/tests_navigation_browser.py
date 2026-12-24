@@ -15,10 +15,12 @@ from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from apps.accounts.models import UserSession
+from apps.accounts.models import Role, UserSession
+from apps.attendance.models import Attendance
 from apps.crm.models import Account, Lead, LeadSource
 from apps.crm.tests.base import CRMTestCase
 from apps.crm.tests.test_pages import Records
+from apps.employees.models import EmployeeProfile
 from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 
 try:
@@ -231,6 +233,102 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         self.assertTrue(page.locator('#tab-documents').is_visible())
         self.assertEqual(self.problems, [])
 
+    def test_a_deal_is_dragged_to_another_stage_after_navigation(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'crm:lead_list')
+        deal = self.records['opportunity']
+        for _ in range(2):  # the second visit must not send twice
+            page.evaluate(VISIT, reverse('crm:pipeline'))
+            page.evaluate(VISIT, reverse('crm:lead_list'))
+        page.evaluate(VISIT, reverse('crm:pipeline'))
+        sent = []
+        page.on('request', lambda request: sent.append(request.url) if request.method == 'POST' else None)
+        goal = deal.unit.stages.exclude(pk=deal.stage_id).filter(is_won=False, is_lost=False).first()
+        with page.expect_response(lambda answer: answer.request.method == 'POST'):
+            page.locator(f'[data-deal="{deal.pk}"]').drag_to(page.locator(f'[data-stage="{goal.pk}"]'))
+        page.get_by_text('Deal moved.').first.wait_for()
+        self.assertEqual(page.locator(f'[data-stage="{goal.pk}"] [data-deal="{deal.pk}"]').count(), 1)
+        self.assertEqual(len(sent), 1)
+        deal.refresh_from_db()
+        self.assertEqual(deal.stage_id, goal.pk)
+        self.assert_kept(page)
+        self.assertEqual(self.problems, [])
+
+    def test_quotation_lines_work_after_navigation(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'crm:lead_list')
+        page.evaluate(VISIT, reverse('crm:quotation_edit', args=[self.records['quotation'].pk]))
+        lines = page.locator('input[name$="-description"]')
+        count = lines.count()
+        page.get_by_role('button', name='Add line').click()
+        self.assertEqual(lines.count(), count + 1)
+        self.assertEqual(page.locator('input[name="lines-TOTAL_FORMS"]').input_value(), str(count + 1))
+        page.locator(f'button[aria-label="Remove line {count + 1}"]').click()
+        self.assertEqual(lines.count(), count)
+        self.assert_kept(page)
+        self.assertEqual(self.problems, [])
+
+    def test_role_editor_asks_before_changes_are_lost(self):
+        role = Role.objects.create(name="Shift lead", code="shift_lead_nav")
+        page = self.sign_in(self.boss)
+        self.open(page, 'admin_panel:role_list')
+        page.evaluate(VISIT, reverse('admin_panel:role_matrix', args=[role.pk]))
+        page.locator('#ft-main-content input[type=checkbox]:enabled').first.dispatch_event('click')
+        page.wait_for_function("document.getElementById('matrix-status-announcer').textContent.includes('unsaved')")
+        page.evaluate("ftNavigation.visit('/crm/leads/')")
+        page.get_by_text('The permissions you changed are not saved.').wait_for()
+        page.keyboard.press('Escape')
+        self.assertIn('/matrix/', page.url)
+        page.evaluate("ftNavigation.visit('/crm/leads/')")
+        page.get_by_role('button', name='Confirm').click()
+        page.wait_for_url(re.compile('/crm/leads/$'))
+        self.assert_kept(page)
+        self.assertEqual(self.problems, [])
+
+    def test_attendance_filter_keeps_the_export_links_right_and_delete_asks_first(self):
+        record = Attendance.objects.create(employee=EmployeeProfile.objects.get(user=self.staff.user), date=timezone.localdate(), check_in_time=timezone.now(), status='on_time')
+        page = self.sign_in(self.boss)
+        self.open(page, 'admin_panel:attendance_list')
+        page.on('dialog', lambda dialog: self.problems.append('browser dialog') or dialog.dismiss())
+        select = page.locator('#ft-main-content form select').first
+        name, value = select.evaluate("(item) => { const other = [...item.options].find((option) => option.value); item.value = other.value; item.dispatchEvent(new Event('change', { bubbles: true })); return [item.name, other.value]; }")
+        page.wait_for_url(lambda url: f'{name}=' in url)
+        page.wait_for_function("(name) => document.querySelector('#attendance-export a').href.includes(name + '=')", arg=name)
+        self.assertTrue(value)
+        page.evaluate(VISIT, reverse('admin_panel:attendance_list'))
+        page.locator(f'[hx-post="{reverse("admin_panel:attendance_delete", args=[record.pk])}"]').first.click()
+        page.get_by_text('delete this attendance record?').wait_for()
+        page.wait_for_function("document.activeElement.textContent === 'Cancel'")
+        page.keyboard.press('Tab')
+        self.assertEqual(page.evaluate('document.activeElement.textContent'), 'Confirm')
+        page.keyboard.press('Escape')
+        page.get_by_text('delete this attendance record?').wait_for(state='hidden')
+        self.assertIn('attendance', page.evaluate("document.activeElement.getAttribute('hx-post')"))
+        page.locator(f'[hx-post="{reverse("admin_panel:attendance_delete", args=[record.pk])}"]').first.click()
+        self.assertTrue(Attendance.objects.filter(pk=record.pk).exists())
+        with page.expect_response(re.compile('delete')):
+            page.get_by_role('button', name='Confirm').click()
+        page.wait_for_function("(url) => !document.querySelector(`[hx-post='${url}']`)", arg=reverse('admin_panel:attendance_delete', args=[record.pk]))
+        self.assertEqual(self.problems, [])
+
+    def test_a_punch_is_kept_when_another_page_is_opened_on_a_weak_connection(self):
+        page = self.sign_in(self.staff.user, width=390)
+        self.open(page, 'staff:home')
+        held = []
+        page.route('**/attendance/check-in/', lambda route: held.append(route))
+        page.route('https://nominatim.openstreetmap.org/**', lambda route: route.fulfill(json={'display_name': 'Mirpur Road'}))
+        page.evaluate(VISIT, reverse('staff:check_in'))
+        page.wait_for_function("document.getElementById('id_address').value === 'Mirpur Road'")
+        page.evaluate("photoRequired = false; checkEligibility(); window.stored = []; window.queueOfflineAction = async (item) => { stored.push(item); }; void submitCheckIn()")
+        page.wait_for_function("document.getElementById('submit-action-btn').textContent.includes('Checking in')")
+        page.evaluate(VISIT, reverse('staff:attendance'))
+        held[0].abort()
+        page.wait_for_function('stored.length === 1')
+        self.assertEqual(page.evaluate('[stored[0].action, stored[0].address]'), ['check_in', 'Mirpur Road'])
+        page.wait_for_timeout(1300)
+        self.assertEqual(page.evaluate('location.pathname'), reverse('staff:attendance'))
+        self.assertEqual([item for item in self.problems if item.startswith('script')], [])
+
     def test_forms_errors_unsaved_text_and_dialogs(self):
         page = self.sign_in(self.boss)
         self.open(page, 'crm:account_add')
@@ -277,6 +375,7 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         self.assertEqual(page.url, address)
         self.context.set_offline(False)
         page.route('**/notifications/feed/**', lambda route: route.abort())  # it would notice first and sign out in its own way
+        page.evaluate(VISIT, reverse('crm:lead_list'))  # nothing on this page asks the server by itself
         self.context.clear_cookies()
         page.evaluate("ftPage.visit('/crm/contacts/')")
         page.wait_for_url(re.compile(r'/login/\?next=/crm/contacts/'))
