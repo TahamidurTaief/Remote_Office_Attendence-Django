@@ -71,6 +71,23 @@ class PageScriptTests(SimpleTestCase):
         done = subprocess.run([shutil.which('node'), str(Path(settings.BASE_DIR, 'scripts/check_handlers.js'))], capture_output=True, text=True, encoding='utf-8')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
 
+    @unittest.skipUnless(shutil.which('node'), 'node is not installed')
+    def test_the_other_node_checks(self):
+        """Run here, because ten of them had been failing for months without anybody noticing."""
+        names = sorted(path.name for pattern in ('test_*.js', 'verify_*.js') for path in Path(settings.BASE_DIR, 'scripts').glob(pattern))
+        self.assertGreaterEqual(len(names), 6)
+        for name in names:
+            if 'purge_media' in name and not (shutil.which('bash') and Path(settings.BASE_DIR, '.git').exists()):
+                continue  # drives a shell script on a git checkout
+            with self.subTest(script=name):
+                done = subprocess.run([shutil.which('node'), str(Path(settings.BASE_DIR, 'scripts', name))], capture_output=True, text=True, encoding='utf-8')
+                self.assertEqual(done.returncode, 0, done.stdout[-500:] + done.stderr[-1500:])
+
+    def test_nothing_of_alpine_2_is_left(self):
+        old = re.compile(r'\bx-spread\b|x-show\.transition|\.__x\b|@[\w-]+\.away\b|x-on:[\w-]+\.away\b|Alpine\.(?:clone|discoverComponents|deferLoadingAlpine|onComponentInitialized)\b|window\.deferLoadingAlpine')
+        sources = [*parts(), *((path.name, path.read_text(encoding='utf-8')) for path in Path(settings.BASE_DIR, 'static/js').rglob('*.js'))]
+        self.assertEqual([(name, old.search(text)[0]) for name, text in sources if old.search(text)], [])
+
     def test_values_in_html_built_by_scripts_are_escaped(self):
         """A reason for leave once ran as code in the browser of the manager who opened the report."""
         for name, text in parts():

@@ -95,6 +95,7 @@
   </div>
 
   {# ── Live Employee Attendance Table (Cotton c-card + c-table) ────────────── #}
+  <div id="live-board" data-ft-results>
   <c-card title="Employee Attendance Status" subtitle="Live check-ins, hours worked today, and latest geofence pings">
     <c-slot name="actions">
       <c-badge variant="info" label="{{ total_employees }} employee(s)"></c-badge>
@@ -110,8 +111,8 @@
         <th>Geofence</th>
       </c-slot>
 
-      {% for row in live_rows %}
-      <tr>
+      {% for row in page_obj %}
+      <tr{% if row.status_key == 'checked_in' %} x-data="{ get now() { return liveMap['{{ row.employee_id|escapejs }}'] } }"{% endif %}>
         <td>
           <div class="flex items-center gap-2">
             <div>
@@ -134,10 +135,10 @@
         <td class="text-xs" style="color:var(--text-secondary)">{{ row.branch_name }}</td>
         <td class="text-xs font-medium text-gray-900 dark:text-white">
           {% if row.status_key == 'checked_in' %}
-            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
-                  x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+            <span x-show="now && now.check_in_time"
+                  x-text="formatTime(now?.check_in_time)"
                   x-cloak></span>
-            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+            <span x-show="!(now && now.check_in_time)">
               {% if row.check_in_time %}{{ row.check_in_time|ft_time }}{% else %}—{% endif %}
             </span>
           {% elif row.status_key == 'missed_checkout' %}
@@ -148,10 +149,10 @@
         </td>
         <td class="text-xs font-semibold text-gray-900 dark:text-white">
           {% if row.status_key == 'checked_in' %}
-            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time"
-                  x-text="formatHours(liveMap['{{ row.employee_id|escapejs }}']?.check_in_time)"
+            <span x-show="now && now.check_in_time"
+                  x-text="formatHours(now?.check_in_time)"
                   x-cloak></span>
-            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].check_in_time)">
+            <span x-show="!(now && now.check_in_time)">
               {% if row.hours_so_far %}{{ row.hours_so_far }} hrs{% else %}—{% endif %}
             </span>
           {% else %}
@@ -160,10 +161,10 @@
         </td>
         <td class="text-xs" style="color:var(--text-secondary)">
           {% if row.status_key == 'checked_in' %}
-            <span x-show="liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp"
-                  x-text="formatTime(liveMap['{{ row.employee_id|escapejs }}']?.timestamp)"
+            <span x-show="now && now.timestamp"
+                  x-text="formatTime(now?.timestamp)"
                   x-cloak></span>
-            <span x-show="!(liveMap['{{ row.employee_id|escapejs }}'] && liveMap['{{ row.employee_id|escapejs }}'].timestamp)">
+            <span x-show="!(now && now.timestamp)">
               {% if row.last_location_time %}{{ row.last_location_time|ft_time }}{% else %}—{% endif %}
             </span>
           {% else %}
@@ -172,20 +173,20 @@
         </td>
         <td>
           {% if row.status_key == 'checked_in' %}
-            <template x-if="liveMap['{{ row.employee_id|escapejs }}']">
+            <template x-if="now">
               <span>
-                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === true">
+                <template x-if="now.is_within_geofence === true">
                   <c-badge variant="success" label="Inside Geofence"></c-badge>
                 </template>
-                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === false">
+                <template x-if="now.is_within_geofence === false">
                   <c-badge variant="warning" label="Outside Geofence"></c-badge>
                 </template>
-                <template x-if="liveMap['{{ row.employee_id|escapejs }}'].is_within_geofence === null">
+                <template x-if="now.is_within_geofence === null">
                   <c-badge variant="neutral" label="No Branch"></c-badge>
                 </template>
               </span>
             </template>
-            <span x-show="!liveMap['{{ row.employee_id|escapejs }}']">
+            <span x-show="!now">
               {% if row.is_within_geofence is True %}
                 <c-badge variant="success" label="Inside Geofence"></c-badge>
               {% elif row.is_within_geofence is False %}
@@ -213,7 +214,9 @@
       </tr>
       {% endfor %}
     </c-table>
+    {% if page_obj.paginator.num_pages > 1 %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
   </c-card>
+  </div>
 
 </div>
 </c-app-shell>

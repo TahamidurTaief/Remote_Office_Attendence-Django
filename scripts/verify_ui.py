@@ -372,7 +372,7 @@ def check_project_cotton_ui_compliance():
         "templates/projects/project_form.html",
         "templates/audit/activity_list.html",
         "templates/audit/partials/activity_table.html",
-        "templates/projects/partials/task_status_dropdown.html",
+        "templates/projects/partials/task_field.html",
         "templates/projects/partials/responsible_person_select.html",
     ]
 

@@ -65,6 +65,9 @@ Retry on 429, 503 and network errors only. Show the visitor your thank-you page 
 
 ## 5. Examples
 
+These three run in the test suite exactly as printed. In another language follow the same steps: sign `timestamp.nonce.body`
+with HMAC-SHA256 and send exactly the bytes you signed.
+
 Shell, with `CRM_KEY` and `CRM_SECRET` in the environment:
 
 ```bash
@@ -76,20 +79,24 @@ curl -sS https://trackme.signtechlimited.com/api/crm/inbound/leads/ \
   -H "X-CRM-Nonce: $NONCE" -H "X-CRM-Signature: $SIGN" --data-binary "$BODY"
 ```
 
-PHP (server side of the form):
+Python (server side of the form, no packages needed):
 
-```php
-$body  = json_encode(['name' => $_POST['name'], 'phone' => $_POST['phone'], 'message' => $_POST['message'],
-                      'website_url' => $_POST['website_url'] ?? ''], JSON_UNESCAPED_UNICODE);
-$stamp = (string) time();
-$nonce = bin2hex(random_bytes(16));
-$sign  = hash_hmac('sha256', "$stamp.$nonce.$body", getenv('CRM_SECRET'));
-$ch = curl_init('https://trackme.signtechlimited.com/api/crm/inbound/leads/');
-curl_setopt_array($ch, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => $body, CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 10,
-    CURLOPT_HTTPHEADER => ['Content-Type: application/json', 'X-CRM-Key: ' . getenv('CRM_KEY'), "X-CRM-Timestamp: $stamp",
-                           "X-CRM-Nonce: $nonce", "X-CRM-Signature: $sign", 'Idempotency-Key: ' . $_POST['form_id']]]);
-curl_exec($ch);
-$ok = in_array(curl_getinfo($ch, CURLINFO_RESPONSE_CODE), [200, 201], true);
+```python
+import hashlib, hmac, json, os, secrets, time, urllib.error, urllib.request
+
+
+def send_lead(lead, submission_id):
+    body = json.dumps(lead, ensure_ascii=False).encode()
+    stamp, nonce = str(int(time.time())), secrets.token_hex(16)
+    sign = hmac.new(os.environ['CRM_SECRET'].encode(), f'{stamp}.{nonce}.'.encode() + body, hashlib.sha256).hexdigest()
+    request = urllib.request.Request('https://trackme.signtechlimited.com/api/crm/inbound/leads/', data=body, method='POST', headers={
+        'Content-Type': 'application/json', 'X-CRM-Key': os.environ['CRM_KEY'], 'X-CRM-Timestamp': stamp,
+        'X-CRM-Nonce': nonce, 'X-CRM-Signature': sign, 'Idempotency-Key': submission_id})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return response.status in (200, 201)
+    except urllib.error.HTTPError:
+        return False
 ```
 
 Node.js:

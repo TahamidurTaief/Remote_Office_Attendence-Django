@@ -5,6 +5,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from datetime import timedelta
@@ -181,7 +182,7 @@ class InboundTests(CRMTestCase):
 
 class DocumentedExampleTests(LiveServerDatabaseMixin, LiveServerTestCase):
     """The examples of docs/crm_inbound_api.md run exactly as printed. Only the server name is replaced."""
-    TOOLS = {'bash': ('bash', 'openssl', 'curl'), 'js': ('node',), 'php': ('php',)}
+    TOOLS = {'bash': ('bash', 'openssl', 'curl'), 'js': ('node',), 'python': ()}
 
     def setUp(self):
         cache.clear()
@@ -205,9 +206,9 @@ class DocumentedExampleTests(LiveServerDatabaseMixin, LiveServerTestCase):
         if missing:
             self.skipTest(f'{", ".join(missing)} is not installed')
         with tempfile.TemporaryDirectory() as folder:
-            path = Path(folder, {'bash': 'a.sh', 'js': 'a.mjs', 'php': 'a.php'}[language])
+            path = Path(folder, {'bash': 'a.sh', 'js': 'a.mjs', 'python': 'a.py'}[language])
             path.write_text(before + self.examples[language] + after, encoding='utf-8', newline='\n')
-            done = subprocess.run([shutil.which(command[0]), *command[1:], path.as_posix()], env=self.environment, capture_output=True, text=True,
+            done = subprocess.run([shutil.which(command[0]) or command[0], *command[1:], path.as_posix()], env=self.environment, capture_output=True, text=True,
                                   encoding='utf-8', timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
@@ -221,7 +222,9 @@ class DocumentedExampleTests(LiveServerDatabaseMixin, LiveServerTestCase):
         self.assertEqual(self.run_example('js', 'node', after=call).strip(), 'true')
         self.assertEqual(Lead.objects.get().name, 'Rina \u09b0\u09bf\u09a8\u09be')
 
-    def test_php(self):
-        before = "<?php $_POST = ['name' => 'Karim', 'phone' => '01711-000003', 'message' => 'x', 'form_id' => 'form-3'];\n"
-        self.assertEqual(self.run_example('php', 'php', before=before, after='\necho $ok ? "true" : "false";').strip(), 'true')
+    def test_python(self):
+        call = "\n\nprint(send_lead({'name': 'Karim', 'phone': '01711-000003', 'message': 'x'}, 'form-3'))\n"
+        self.assertEqual(self.run_example('python', sys.executable, after=call).strip(), 'True')
         self.assertEqual(Lead.objects.get().phone, '+8801711000003')
+        self.environment['CRM_SECRET'] = 'wrong'
+        self.assertEqual(self.run_example('python', sys.executable, after=call).strip(), 'False')

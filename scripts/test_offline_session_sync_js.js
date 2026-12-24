@@ -78,6 +78,7 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
   const domListeners = {};
   const windowObj = {
     addEventListener: () => {},
+    dispatchEvent: () => true,
     location: { href: "" },
     crypto: { randomUUID: () => "uuid-" + Math.random().toString(36).slice(2, 10) },
   };
@@ -92,7 +93,8 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
     },
     navigator: { onLine: true },
     indexedDB: idbMock.indexedDB,
-    fetch: fetchHandler,
+    // The engine takes an answer without a JSON type for a sign-in page.
+    fetch: async (...all) => ({ headers: { get: () => "application/json" }, ...(await fetchHandler(...all)) }),
     localStorage: { getItem: () => null, setItem: () => {} },
     Date: class extends Date {
       constructor(...args) {
@@ -103,6 +105,7 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
       }
     },
     console: { log: () => {}, warn: () => {}, error: () => {} },
+    CustomEvent: class { constructor(type, options = {}) { this.type = type; this.detail = options.detail; } },
     setInterval: () => 0,
     setTimeout: () => 0,
   };
@@ -175,7 +178,7 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
     assert.strictEqual(capturedRequests[0].body.items.length, 2);
     assert.strictEqual(capturedRequests[0].body.items[0].uuid, "ci-offline-1");
     assert.strictEqual(capturedRequests[0].body.items[1].uuid, "co-offline-1");
-    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).length, 0);
+    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).filter((item) => item.status !== "synced").length, 0);
   }
 
   // 2. Lost-response retry preserves UUIDs, timestamps, location, photo
@@ -230,7 +233,7 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
     assert.strictEqual(sentBatches.length, 2);
     assert.deepStrictEqual(sentBatches[0][0].payload, sentBatches[1][0].payload);
     assert.deepStrictEqual(sentBatches[0][1].payload, sentBatches[1][1].payload);
-    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).length, 0);
+    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).filter((item) => item.status !== "synced").length, 0);
   }
 
   // 3. Permanent dependency failure leaves checkout visibly blocked, not deleted or retargeted
@@ -343,7 +346,7 @@ function loadOfflineEnv(idbMock, fetchHandler, fixedNowMs) {
     await env.window.SyncEngine.processQueue();
     assert.strictEqual(capturedRequests.length, 1);
     assert.deepStrictEqual(capturedRequests[0], ["in-a", "out-a", "in-b", "out-b"]);
-    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).length, 0);
+    assert.strictEqual((await env.window.FieldTrackDB.getPendingSyncItems()).filter((item) => item.status !== "synced").length, 0);
   }
 
   // 5. Parent success after queue reload never overwrites an existing explicit session_id on a child

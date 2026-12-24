@@ -48,6 +48,11 @@ while [[ $# -gt 0 ]]; do
 done
 
 REPO_ROOT="$(git rev-parse --show-toplevel)"
+# Windows writes one folder as C:\repo, C:/repo and /c/repo: compare them in one form, or the check below never matches.
+if command -v cygpath >/dev/null 2>&1; then
+  REPO_ROOT="$(cygpath -m "$REPO_ROOT")"
+  if [[ -n "$BACKUP_DIR" ]]; then BACKUP_DIR="$(cygpath -m "$BACKUP_DIR")"; fi
+fi
 REPO_NAME="$(basename "$REPO_ROOT")"
 PARENT_DIR="$(dirname "$REPO_ROOT")"
 TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
