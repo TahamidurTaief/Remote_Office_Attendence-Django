@@ -35,5 +35,8 @@ Cherry-pick `claude/pg-test-fixes` (stale PG tests). Run the full suite on both 
 10. **Backup/restore**: portable round trip incl. CRM on both backends; keep the guard test that fails when a model is neither included nor excluded with reason.
 11. **Misc**: notification bell badge not shown for `0`/`"0"`; `check --deploy` 0 warnings; secrets (AI keys, Google service account, SMTP, API keys) encrypted at rest, masked in UI, absent from logs/backups; media access denies unauthenticated and cross-tenant; service worker never caches personal/CRM/payroll/settings pages and logout clears caches.
 
+## Environment note
+Write an "Environment" section in the release notes with the exact commands to start the venv and PostgreSQL (persistent folder, not %TEMP%), so Parts 2 and 3 reuse them.
+
 ## 4. Done when
 Full suite 0 failures/0 errors on PG and SQLite (skips justified); `check --deploy` clean; `makemigrations --check`; `pip-audit` result recorded; guard script green; `docs/SECURITY_ROTATION.md` delivered; release notes section "Part 1" appended; pushed.
