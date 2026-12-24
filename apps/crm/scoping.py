@@ -7,7 +7,7 @@ owns yet are shown from team scope upwards, so somebody can assign them.
 from django.db.models import Q
 from django.http import Http404
 
-from apps.accounts.engine import PermissionEngine
+from apps.accounts.engine import PermissionEngine, can
 from apps.accounts.models import DataScope
 from apps.employees.hierarchy_services import OrgHierarchyService
 from apps.employees.models import Employee
@@ -38,10 +38,6 @@ RULES = {
 
 
 PARENTS = {FollowUp: ('lead', 'opportunity', 'account'), Activity: ('lead', 'opportunity', 'account')}
-
-
-def can(user, codename):
-    return bool(user and user.is_authenticated and (user.is_superuser or PermissionEngine.evaluate(user, codename).allowed))
 
 
 def current_employee(user):

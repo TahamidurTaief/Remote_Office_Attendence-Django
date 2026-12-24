@@ -18,10 +18,11 @@ from apps.accounts.mixins import RBACPermissionRequiredMixin
 from apps.audit.services import AuditService
 from apps.tenants.query import for_tenant
 from apps.tenants.services import CompanyConfigurationService
+from fieldtrack.hx import changed, refused
 
 from ..defaults import ensure_defaults
 from ..models import BusinessUnit, SavedView
-from ..scoping import can, current_employee, get_visible, visible
+from ..scoping import assignable_employees, can, current_employee, get_visible, visible
 from ..services import exports
 from ..services.records import restore, trash, undo
 
@@ -146,6 +147,7 @@ class Column:
     sort: str = ''
     hidden: bool = False  # off until chosen in the column menu
     tone: Callable = None
+    edit: str = ''  # name of a field that can be changed in the row; the list view needs a RowEdit for it
 
 
 @dataclass(frozen=True)
@@ -181,6 +183,7 @@ class ListView(CRMView):
     search_hint = 'Search'
     empty_text = ''
     bulk = False
+    row_id = ''  # start of the id of a row that can be swapped by itself
     import_kind = ''
     export_limit = 20000
     per_page = 25
@@ -270,6 +273,35 @@ class ListView(CRMView):
         AuditService.log_event(action='exported', actor=self.request.user, module='crm', object_type=self.model.__name__,
                                object_label=f'{total} rows', request=self.request)
         return exports.response(kind, self.page.replace('_list', 's'), [column.label for column in self.columns], table)
+
+
+class RowEdit:
+    """Mixin: change one field of one record in place. ``set_<field>(record, value)`` returns what to say.
+
+    Refusals answer 422 and the browser puts the old value back. A row the person may no longer see disappears.
+    """
+    http_method_names, required_permission = ['post'], 'crm.edit'
+    fields = ()
+
+    def post(self, request, pk):
+        record = self.record(self.model, pk, self.required_permission)
+        name = next((name for name in self.fields if name in request.POST), None)
+        if name is None:
+            return refused('Nothing was changed.')
+        try:
+            said = getattr(self, f'set_{name}')(record, request.POST[name])
+        except (ValidationError, PermissionDenied) as error:
+            return refused(explain(error))
+        record = self.fresh(pk)
+        if request.headers.get('HX-Target', '').startswith(self.row_id):
+            return changed(request, self.draw(record) if record else HttpResponse(), toast=said)
+        return changed(request, toast=said, refresh=True) if record else changed(request, toast=said, redirect_to=reverse(self.gone_url))
+
+    def person_from(self, value):
+        person = assignable_employees(self.request.user, self.tenant).filter(pk=value).first() if value.isdigit() else None
+        if person is None:
+            raise ValidationError('Choose somebody you may hand work to.')
+        return person
 
 
 # --- Form pages ----------------------------------------------------------------------------------

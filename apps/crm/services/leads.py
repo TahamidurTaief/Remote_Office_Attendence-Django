@@ -133,6 +133,25 @@ def _add_repeat(lead, data, actor):
 
 
 @transaction.atomic
+def set_status(lead, status, *, actor):
+    """Move an open lead between new, contacted and qualified. Closing and converting need more than a choice."""
+    lead = Lead.objects.select_for_update(of=('self',)).get(pk=lead.pk)
+    if not lead.is_open:
+        raise ValidationError('This lead is closed.')
+    if status not in Lead.OPEN:
+        raise ValidationError('Open the lead to close it or to turn it into a deal.')
+    if status == lead.status:
+        return lead
+    lead.status = status
+    if status != Lead.NEW and lead.responded_at is None:
+        lead.responded_at = timezone.now()  # somebody spoke to them, even if the call was not logged
+    lead.score = score(lead)
+    lead.save()
+    log(lead, 'system', lead.get_status_display(), actor=actor)
+    return lead
+
+
+@transaction.atomic
 def close_lost(lead, reason, *, actor, note=''):
     if reason is None:
         raise ValidationError('Choose why the lead was lost.')

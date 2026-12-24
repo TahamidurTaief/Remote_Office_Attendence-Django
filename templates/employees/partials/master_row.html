@@ -1,0 +1,14 @@
+{% with pct=emp.get_completion_percentage step=emp.get_next_wizard_step name=emp.get_full_name %}
+<tr id="employee-row-{{ emp.pk }}" data-title="{{ name }}" data-subtitle="{{ emp.employee_number }}" data-emp="{{ emp.pk }} {{ emp.uuid }} {{ step }} {{ emp.status }} {{ pct }}">
+    <td><div class="flex items-center gap-2.5"><c-avatar src="{% if emp.profile_photo %}{{ emp.profile_photo.url }}{% endif %}" initials="{{ name|make_list|first|upper }}" size="sm"></c-avatar><div class="min-w-0"><a class="title" href="{% url 'employees:employee_detail' emp.pk %}">{{ name }}</a><small>{{ emp.employee_number }}</small></div></div></td>
+    <td data-label="Branch">{{ emp.branch.name|default:"—" }}<small>{{ emp.department.name|default:"No department" }} • {{ emp.designation.name|default:"No designation" }}</small></td>
+    <td data-label="Manager">{% if emp.reporting_manager %}<a class="hover:underline" href="{% url 'employees:employee_detail' emp.reporting_manager.pk %}">{{ emp.reporting_manager.get_full_name }}</a>{% else %}—{% endif %}</td>
+    <td data-label="Status">{% if may_edit and emp.status == 'active' or may_edit and emp.status == 'inactive' %}
+        <button type="button" role="switch" aria-checked="{% if emp.status == 'active' %}true{% else %}false{% endif %}" aria-label="{{ name }} is active" class="ft-switch" data-ft-row hx-post="{% url 'employees:toggle_status' emp.pk %}" hx-target="#employee-row-{{ emp.pk }}" hx-swap="outerHTML"{% if emp.status == 'active' %} hx-confirm="Make {{ name }} inactive? They can no longer sign in or check in."{% endif %}><span></span></button>{% endif %}
+        <c-status-pill status="{{ emp.business_status }}" label="{{ emp.business_status_display }}"></c-status-pill>
+        {% if emp.status == 'suspended' and emp.has_active_suspension %}<small>{% if emp.active_suspension_end_date %}Until {{ emp.active_suspension_end_date|ft_date }}{% else %}No expiry{% endif %}</small>{% endif %}</td>
+    <td data-label="Completion"><span class="ft-score" style="--v:{{ pct }}%">{{ pct }}%</span></td>
+    <td data-label="Signs in with">{% if emp.user %}{{ emp.user.email|default:emp.user.phone }}{% else %}<small>No user account</small>{% endif %}</td>
+    <td class="acts">{% if pct < 100 %}<a class="ft-link text-[12px] mr-1" href="{% url 'employees:employee_wizard_step' uuid=emp.uuid step=step %}">Resume</a>{% endif %}<a class="ft-act" title="View {{ name }}" href="{% url 'employees:employee_detail' emp.pk %}"><i data-lucide="eye"></i></a><a class="ft-act" title="Edit {{ name }}" href="{% url 'employees:employee_wizard_step' uuid=emp.uuid step=1 %}"><i data-lucide="edit"></i></a><button type="button" class="ft-act" title="More for {{ name }}" @click.stop="menu($event, true)"><i data-lucide="more-vertical"></i></button></td>
+</tr>
+{% endwith %}

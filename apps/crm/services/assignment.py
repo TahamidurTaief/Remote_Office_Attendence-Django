@@ -71,6 +71,21 @@ def assign(lead, employee, *, actor=None, automatic=False, quiet=False):
 
 
 @transaction.atomic
+def hand_over(deal, employee, *, actor):
+    """Give a deal and its open follow-ups to ``employee``."""
+    if deal.owner_id == employee.pk:
+        return deal
+    deal.owner = employee
+    deal.save()
+    for followup in deal.followups.filter(status='open', is_trashed=False):
+        followup.assignee = employee
+        followup.save()
+    log(deal, 'system', f'Given to {employee.get_full_name()}', actor=actor)
+    notify('crm_leads', [employee], f'Deal handed to you: {deal}', deal.account.name, deal.get_absolute_url(), skip_user=actor)
+    return deal
+
+
+@transaction.atomic
 def auto_assign(lead, *, force=False, quiet=False):
     """Assign an unowned lead. Returns the employee, or None when it has to wait. ``quiet``: the caller informs people."""
     if lead.owner_id or not (force or get_setting('crm.auto_assign', lead.tenant)):

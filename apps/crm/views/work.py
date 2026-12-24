@@ -11,7 +11,9 @@ from django.urls import NoReverseMatch, reverse
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from apps.accounts.templatetags.ui_tags import ft_datetime
 from apps.tenants.query import for_tenant
+from fieldtrack.hx import changed, refused, wants_row
 
 from ..forms import ActivityForm, FollowUpForm
 from ..models import (
@@ -21,6 +23,7 @@ from ..models import (
 from ..scoping import can, visible_attachments
 from ..services import activities, files
 from ..services.records import trash
+from apps.admin_panel.dashboard_cache import cached_dashboard_data
 from .base import ActionView, Column, CRMView, Filter, ListView, Tab, day_range, explain
 from .deals import pipeline_totals
 from .leads import person, text_search
@@ -35,6 +38,11 @@ class Overview(CRMView):
     """What needs doing now, then how the pipeline stands."""
 
     def get(self, request):
+        # Asked for again within seconds (menu, back, refresh) it is not counted again; own changes show at once.
+        return self.render('crm/overview.html', cached_dashboard_data(request.user, 'crm', self.numbers, self.tenant.pk))
+
+    def numbers(self):
+        request = self.request
         now, today = timezone.now(), timezone.localdate()
         start, end = day_range(today, today)
         leads_, deals = self.visible(Lead), self.visible(Opportunity)
@@ -49,7 +57,7 @@ class Overview(CRMView):
         won = deals.filter(stage__is_won=True, closed_at__gte=month_start)
         late = list(waiting.filter(response_due_at__lt=now).select_related('unit').order_by('response_due_at')[:6])
         new = list(waiting.exclude(response_due_at__lt=now).select_related('unit').order_by('response_due_at')[:max(2, 8 - len(late))])
-        return self.render('crm/overview.html', {
+        return {
             'late_leads': late, 'new_leads': new, 'lead_groups': [{'late': True, 'rows': late}, {'late': False, 'rows': new}],
             'followups': mine.filter(due_at__lt=end).select_related('lead', 'opportunity', 'account', 'assignee').order_by('due_at')[:8],
             'followup_count': mine.filter(due_at__lt=end).count(),
@@ -60,7 +68,7 @@ class Overview(CRMView):
             'renewals': self.visible(AMCContract).filter(status='active', end_date__lte=today + timedelta(days=60)).select_related('account').order_by('end_date')[:5] if service else [],
             'closing': deals.filter(closed_at=None, expected_close__lte=today + timedelta(days=7)).select_related('account', 'stage').order_by('expected_close')[:5],
             'totals': pipeline_totals(deals), 'won': pipeline_sum(won), 'mine_only': bool(self.employee),
-        })
+        }
 
 
 def pipeline_sum(rows):
@@ -110,9 +118,13 @@ class FollowUpAction(CRMView):
                 moment = timezone.localtime(max(item.due_at, timezone.now())) + timedelta(days=int(days) if days in ('1', '3', '7') else 1)
                 item = activities.postpone(item, moment)
         except ValidationError as error:
+            if wants_row(request):
+                return refused(explain(error))
             messages.error(request, explain(error))
-        if request.headers.get('HX-Request'):
-            return self.render('crm/_followup.html', {'item': item, 'show_parent': request.POST.get('parent') == '1'})
+        if wants_row(request):
+            said = {'done': 'Done', 'undo': 'Open again', 'cancel': 'Cancelled'}.get(action) or f'Moved to {ft_datetime(item.due_at)}'
+            return changed(request, self.render('crm/_followup.html', {'item': item, 'show_parent': request.POST.get('parent') == '1'}),
+                           toast=f'{item.title}: {said[0].lower()}{said[1:]}.')
         return self.back('crm:followups')
 
 

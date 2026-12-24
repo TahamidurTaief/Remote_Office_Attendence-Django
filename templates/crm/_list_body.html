@@ -16,10 +16,7 @@
     </tr></thead>
     <tbody>
       {% for row in rows %}
-      <tr>
-        {% if view.bulk and may.edit %}<td class="pick"><input type="checkbox" class="ft-checkbox" name="ids" value="{{ row.record.pk }}" aria-label="Tick {{ row.record }}"></td>{% endif %}
-        {% for cell in row.cells %}{% include 'crm/_cell.html' %}{% endfor %}
-      </tr>
+      {% include 'crm/_row.html' %}
       {% endfor %}
     </tbody>
   </table>

@@ -1,5 +1,5 @@
 """The timeline and follow-ups, and what they mean for the lead or deal they belong to."""
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -88,6 +88,17 @@ def plan(parent, title, due_at, *, assignee, actor=None, replace=False):
         created_by=actor if getattr(actor, 'is_authenticated', False) else None, **{PARENT_FIELD[type(parent)]: parent})
     sync_next(parent)
     return followup
+
+
+@transaction.atomic
+def set_next(parent, day, *, employee, actor):
+    """The next step happens on ``day``: move the earliest open follow-up there, or plan one. The hour is kept."""
+    following = parent.followups.filter(status=FollowUp.OPEN, is_trashed=False).order_by('due_at').first()
+    hour = timezone.localtime(following.due_at).time() if following else time(10)
+    moment = timezone.make_aware(datetime.combine(day, hour))
+    if following:
+        return postpone(following, moment)
+    return plan(parent, getattr(parent, 'next_step', '')[:200] or 'Follow up', moment, assignee=parent.owner or employee, actor=actor)
 
 
 def close_open(parent, sync=True):

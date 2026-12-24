@@ -40,12 +40,16 @@
     </div>
     <div class="space-y-4 min-w-0">
       {% include 'crm/_followups_card.html' %}
-      <c-card title="Details"><dl class="py-1">
+      {% if assignees %}{% include 'crm/_people.html' %}{% endif %}
+      <c-card title="Details"><dl class="py-1" id="facts-{{ deal.pk }}">
         {% include 'crm/_facts.html' with label='Amount' value=deal.amount|money %}
         {% if deal.is_open %}{% include 'crm/_facts.html' with label='Chance' value=deal.probability|stringformat:'s%%' %}{% endif %}
         {% include 'crm/_facts.html' with label='Expected close' value=deal.expected_close|ft_date %}
         {% include 'crm/_facts.html' with label='Next step' value=deal.next_step %}
-        {% include 'crm/_facts.html' with label='Owner' value=deal.owner.get_full_name|default:'Nobody yet' %}
+        {% if may.edit and deal.is_open %}
+        <div class="flex items-center gap-3 py-1 text-[13px]"><dt class="w-32 shrink-0" style="color:var(--text-muted)">Next step on</dt><dd>{% include 'crm/_deal_field.html' with field='next' target='#facts-' %}</dd></div>
+        <div class="flex items-center gap-3 py-1 text-[13px]"><dt class="w-32 shrink-0" style="color:var(--text-muted)">Owner</dt><dd>{% include 'crm/_deal_field.html' with field='owner' target='#facts-' %}</dd></div>
+        {% else %}{% include 'crm/_facts.html' with label='Owner' value=deal.owner.get_full_name|default:'Nobody yet' %}{% endif %}
         {% include 'crm/_facts.html' with label='Customer' value=deal.account.name href=deal.account.get_absolute_url %}
         {% if deal.contact %}{% include 'crm/_facts.html' with label='Contact' value=deal.contact.name href=deal.contact.get_absolute_url %}{% endif %}
         {% include 'crm/_facts.html' with label='Business unit' value=deal.unit.name %}

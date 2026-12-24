@@ -1,7 +1,7 @@
 """The few numbers that say whether CRM work is waiting. Sidebar, dashboards, digest and assistant share them."""
 from datetime import datetime, time, timedelta
 
-from django.db.models import Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from ..models import AMCVisit, FollowUp, Lead, Opportunity, Quotation, ServiceTicket
@@ -27,10 +27,10 @@ def summary(user, tenant):
     """None for people without CRM work."""
     data = {}
     if can(user, 'crm.view'):
-        waiting = waiting_leads(user, tenant)
-        deals = visible(Opportunity, user, tenant).filter(closed_at=None)
-        data.update(waiting=waiting.count(), late=waiting.filter(response_due_at__lt=timezone.now()).count(),
-                    followups=my_followups(user, tenant).count(), deals=deals.count(), amount=deals.aggregate(total=Sum('amount'))['total'] or 0)
+        data.update(waiting_leads(user, tenant).aggregate(waiting=Count('pk'), late=Count('pk', filter=Q(response_due_at__lt=timezone.now()))))
+        data['followups'] = my_followups(user, tenant).count()
+        deals = visible(Opportunity, user, tenant).filter(closed_at=None).aggregate(deals=Count('pk'), amount=Sum('amount'))
+        data.update(deals=deals['deals'], amount=deals['amount'] or 0)
         if can(user, 'crm_crm_quotations.approve'):
             data['approvals'] = visible(Quotation, user, tenant).filter(status=Quotation.PENDING).count()
     if can(user, 'crm_crm_service.view'):

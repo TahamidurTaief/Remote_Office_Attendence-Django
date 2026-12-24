@@ -4,23 +4,25 @@ from django.db.models import Count, F, Sum
 from django.http import JsonResponse
 from django.shortcuts import redirect
 from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.utils.functional import cached_property
 
-from apps.accounts.templatetags.ui_tags import money
+from apps.accounts.templatetags.ui_tags import ft_datetime, money
 from apps.tenants.query import for_tenant
 
 from ..forms import LostForm, OpportunityForm, ProjectForm
 from ..models import LostReason, Opportunity, PipelineStage
 from ..scoping import can
-from ..services import activities, pipeline
-from .base import ActionView, CRMView, DeleteView, FormPage, explain
-from .leads import owner_filter, record_context, text_search
+from ..services import activities, assignment, pipeline
+from .base import ActionView, CRMView, DeleteView, FormPage, RowEdit, explain
+from .leads import assignees, owner_filter, record_context, text_search
 
-CARDS = 30
+FIRST, CARDS = 4, 30
 
 
 class Pipeline(CRMView):
-    """Board of one business unit. Each column loads 30 cards; scrolling on asks for the next 30."""
+    """Board of one business unit. Each column starts with the cards that fit on a screen; scrolling on asks for the next 30."""
 
     def deals(self):
         rows = self.visible(Opportunity).filter(unit=self.unit).select_related('account', 'owner', 'stage')
@@ -52,14 +54,15 @@ class Pipeline(CRMView):
                     'amount': totals.get(stage.pk, {}).get('amount') or 0} for stage in stages]
         return self.render('crm/pipeline.html', {
             'columns': columns, 'units': units, 'unit': self.unit, 'owners': self.owner_choices, 'q': request.GET.get('q', ''),
-            'owner': request.GET.get('owner', ''), 'has_deals': bool(totals),
+            'owner': request.GET.get('owner', ''), 'has_deals': bool(totals), 'assignees': assignees(self),
             'lost_reasons': list(for_tenant(LostReason, self.tenant).filter(is_active=True).values_list('pk', 'name')),
         })
 
     @staticmethod
     def column(rows, stage, offset=0):
-        cards = list(rows.filter(stage=stage).order_by('-stage_changed_at', '-pk')[offset:offset + CARDS + 1])
-        return {'stage': stage, 'cards': cards[:CARDS], 'next_offset': offset + CARDS if len(cards) > CARDS else None}
+        size = CARDS if offset else FIRST
+        cards = list(rows.filter(stage=stage).order_by('-stage_changed_at', '-pk')[offset:offset + size + 1])
+        return {'stage': stage, 'cards': cards[:size], 'next_offset': offset + size if len(cards) > size else None}
 
 
 class DealMove(CRMView):
@@ -92,6 +95,34 @@ class DealMove(CRMView):
         return redirect(deal)
 
 
+class DealSet(RowEdit, CRMView):
+    """Owner or date of the next step, changed on the card or on the page of the deal."""
+    model, fields, row_id, gone_url = Opportunity, ('owner', 'next'), 'deal-', 'crm:pipeline'
+
+    def set_owner(self, deal, value):
+        person = self.person_from(value)
+        assignment.hand_over(deal, person, actor=self.request.user)
+        return f'{deal.name} now belongs to {person.get_full_name()}.'
+
+    def set_next(self, deal, value):
+        if not deal.is_open:
+            raise ValidationError('This deal is closed.')
+        try:
+            day = parse_date(value)
+        except ValueError:
+            day = None
+        if day is None or day < timezone.localdate():
+            raise ValidationError('Choose today or a later day.')
+        item = activities.set_next(deal, day, employee=self.employee, actor=self.request.user)
+        return f'{item.title}: {ft_datetime(item.due_at)}.'
+
+    def fresh(self, pk):
+        return self.visible(Opportunity).select_related('account', 'owner', 'stage').filter(pk=pk).first()
+
+    def draw(self, deal):
+        return self.render('crm/_card.html', {'deal': deal})
+
+
 class DealEdit(FormPage):
     model, form_class, noun, icon, list_url = Opportunity, OpportunityForm, 'deal', 'target', 'crm:pipeline'
 
@@ -112,7 +143,7 @@ class DealDetail(CRMView):
         options = {'tenant': self.tenant, 'user': request.user}
         won = deal.stage.is_won
         return self.render('crm/opportunity_detail.html', {
-            **record_context(self, deal), 'deal': deal,
+            **record_context(self, deal), 'deal': deal, 'assignees': assignees(self),
             'details': [(item['label'], deal.details.get(item['key'])) for item in deal.unit.lead_fields if deal.details.get(item['key'])],
             'quotations': deal.quotations.filter(is_trashed=False).order_by('-pk')[:10] if can(request.user, 'crm_crm_quotations.view') else [],
             'surveys': deal.surveys.filter(is_trashed=False).select_related('engineer'),

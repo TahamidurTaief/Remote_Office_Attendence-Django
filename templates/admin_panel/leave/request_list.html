@@ -12,9 +12,9 @@
         </c-page-header>
         <!-- Stats grid -->
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
-            <c-kpi-widget label="Pending Requests" value="{{ pending_count }}" icon="clock" color="warning" ></c-kpi-widget>
-            <c-kpi-widget label="Approved Requests" value="{{ approved_count }}" icon="check-circle" color="accent" ></c-kpi-widget>
-            <c-kpi-widget label="Rejected Requests" value="{{ rejected_count }}" icon="x-circle" color="danger" ></c-kpi-widget>
+            <c-kpi-widget label="Pending Requests" value="{{ pending_count }}" count_key="leave-pending" icon="clock" color="warning" ></c-kpi-widget>
+            <c-kpi-widget label="Approved Requests" value="{{ approved_count }}" count_key="leave-approved" icon="check-circle" color="accent" ></c-kpi-widget>
+            <c-kpi-widget label="Rejected Requests" value="{{ rejected_count }}" count_key="leave-rejected" icon="x-circle" color="danger" ></c-kpi-widget>
         </div>
 
         <!-- Table Card -->
