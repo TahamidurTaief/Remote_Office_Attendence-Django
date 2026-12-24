@@ -2,6 +2,7 @@
 import csv
 import io
 import json
+import time
 import uuid
 import zipfile
 from datetime import timedelta
@@ -11,19 +12,23 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.validators import validate_email
+from django.contrib.auth import get_user_model
 from django.db import transaction
+from django.db.models.functions import Upper
 from django.utils import timezone
 
 from apps.audit.services import AuditService
+from apps.employees.models import Employee
 from apps.tenants.query import for_tenant
 
-from ..models import Account, BusinessUnit, Contact, ContactPhone, LeadSource, Product, ProductCategory, ProductPrice
+from ..models import Account, BusinessUnit, Contact, ContactPhone, Lead, LeadSource, Product, ProductCategory, ProductPrice
 from ..phones import normalize_phone
 from . import leads
 from .notify import notify
 
 MAX_BYTES, MAX_ROWS, MAX_COLUMNS = 5 * 1024 * 1024, 5000, 60
 KEEP = timedelta(hours=24)
+CHUNK, SECONDS = 50, 5  # rows saved together; time one request may take
 
 FIELDS = {
     'leads': (('name', 'Name', True, ('contact name', 'customer', 'customer name', 'full name')), ('phone', 'Phone', False, ('mobile', 'phone number', 'contact number', 'cell')),
@@ -140,6 +145,56 @@ def load(tenant, token):
 
 def forget(tenant, token):
     default_storage.delete(_path(tenant, token))
+    default_storage.delete(_path(tenant, token) + '.run')
+
+
+def progress(tenant, token):
+    """How far a started import is, or None."""
+    path = _path(tenant, token) + '.run'
+    if not default_storage.exists(path):
+        return None
+    with default_storage.open(path) as handle:
+        return json.loads(handle.read())
+
+
+def _keep_progress(tenant, token, state):
+    path = _path(tenant, token) + '.run'
+    default_storage.delete(path)
+    default_storage.save(path, ContentFile(json.dumps(state).encode()))
+
+
+def start(tenant, token, **rules):
+    if progress(tenant, token) is None:
+        _keep_progress(tenant, token, {**rules, 'next': 0, 'created': 0, 'updated': 0, 'skipped': 0, 'errors': [], 'assigned': {}})
+
+
+def advance(tenant, token, rows, importer, seconds=None):
+    """Save rows for a few seconds and remember how far it came. Returns the state; it is done when ``next`` reaches the last row.
+
+    A few rows and the note of them are saved together under a lock, so a second click or a repeated request takes the next rows and
+    never the same ones.
+    """
+    limit = time.monotonic() + (SECONDS if seconds is None else seconds)
+    while True:
+        with transaction.atomic():
+            get_user_model().objects.select_for_update(no_key=True).get(pk=importer.user.pk)
+            state = progress(tenant, token)
+            if state is None or state['next'] >= len(rows):
+                return state
+            first = state['next']
+            result = importer.save_rows(rows[first:first + CHUNK], state['mapping'], first + 2)  # row 1 is the heading
+            for name in ('created', 'updated', 'skipped'):
+                state[name] += result[name]
+            state['errors'] += [[number, reason] for number, reason, _ in result['errors']]
+            for owner, count in importer.assigned.items():
+                state['assigned'][str(owner)] = state['assigned'].get(str(owner), 0) + count
+            importer.assigned.clear()
+            state['next'] = min(first + CHUNK, len(rows))
+            if state['next'] == len(rows):
+                importer.finish(state)
+            _keep_progress(tenant, token, state)
+        if state['next'] >= len(rows) or time.monotonic() >= limit:
+            return state
 
 
 def guess_mapping(kind, header):
@@ -248,7 +303,7 @@ class Importer:
             from .assignment import auto_assign
             owner = auto_assign(lead, quiet=True)
             if owner:
-                self.assigned[owner.pk] = (owner, self.assigned.get(owner.pk, (owner, 0))[1] + 1)
+                self.assigned[owner.pk] = self.assigned.get(owner.pk, 0) + 1
             return
         fill(existing, {**data, 'budget': data.get('budget')})
 
@@ -289,34 +344,72 @@ class Importer:
             ProductPrice.objects.update_or_create(product=product, valid_from=timezone.localdate(),
                                                   defaults={'tenant': self.tenant, 'price': price})
 
-    def run(self, rows, mapping, *, commit):
-        """Check every row; with ``commit`` save the good ones. Bad rows never stop the others."""
+    def check(self, rows, mapping):
+        """What an import would do, without saving. Looks up many rows at once: thousands of single questions take half a minute."""
+        result, seen = {'created': 0, 'updated': 0, 'skipped': 0, 'errors': []}, set()
+        for start_at in range(0, len(rows), 500):
+            good = []
+            for number, row in enumerate(rows[start_at:start_at + 500], start_at + 2):
+                try:
+                    good.append((number, row, self._keys(self.clean(row, mapping))))
+                except ValidationError as error:
+                    result['errors'].append([number, ' '.join(error.messages), row])
+            known = self._known(set().union(*(keys for *_, keys in good)))
+            for number, row, keys in good:
+                found = [known[key] for key in keys if key in known]
+                again = bool(found) or bool(keys & seen)
+                seen |= keys
+                if again and self.policy == 'skip':
+                    result['skipped'] += 1
+                elif any(found):
+                    result['errors'].append([number, 'This one is in the trash. Restore it first.', row])
+                else:
+                    result['updated' if again else 'created'] += 1
+        result['errors'].sort(key=lambda error: error[0])
+        return result
+
+    def _known(self, keys):
+        """{key: is it in the trash} for the keys that exist already."""
+        texts = {key[1] if isinstance(key, tuple) else key for key in keys}
+        upper = {text.upper() for text in texts}
+        if self.kind == 'leads':
+            rows = [*leads.repeats(self.tenant).filter(phone__in=texts).values_list('unit', 'phone'),
+                    *leads.repeats(self.tenant).annotate(same=Upper('email')).filter(same__in=upper).values_list('unit', 'email')]
+            return {(unit, text.lower()): False for unit, text in rows}
+        if self.kind == 'accounts':
+            rows = for_tenant(Account, self.tenant).annotate(same=Upper('name')).filter(same__in=upper, is_trashed=False)
+            return {name.lower(): False for name in rows.values_list('name', flat=True)}
+        if self.kind == 'contacts':
+            rows = for_tenant(Contact, self.tenant).filter(is_trashed=False)
+            return {('', text.lower()): False for text in [
+                *rows.filter(phones__number__in=texts).values_list('phones__number', flat=True),
+                *rows.annotate(same=Upper('email')).filter(same__in=upper).values_list('email', flat=True)]}
+        rows = for_tenant(Product, self.tenant).annotate(same=Upper('sku')).filter(same__in=upper)
+        return {sku.lower(): trashed for sku, trashed in rows.values_list('sku', 'is_trashed')}
+
+    def save_rows(self, rows, mapping, first=2):
+        """Save the good rows. Bad rows never stop the others."""
         result = {'created': 0, 'updated': 0, 'skipped': 0, 'errors': []}
-        seen = set()
-        for number, row in enumerate(rows, 2):  # row 1 is the heading
+        for number, row in enumerate(rows, first):
             try:
                 with transaction.atomic():
                     data = self.clean(row, mapping)
-                    keys = self._keys(data)
-                    repeated = bool(keys & seen)
-                    seen |= keys
                     existing = self.existing(data)
-                    if (existing or (repeated and not commit)) and self.policy == 'skip':
+                    if existing and self.policy == 'skip':
                         result['skipped'] += 1
                         continue
-                    if commit:
-                        self.save(data, existing)
-                    elif existing is not None and existing.is_trashed:
-                        raise ValidationError('This one is in the trash. Restore it first.')
-                    result['updated' if existing or (repeated and not commit) else 'created'] += 1
+                    self.save(data, existing)
+                    result['updated' if existing else 'created'] += 1
             except ValidationError as error:
                 result['errors'].append([number, ' '.join(error.messages), row])
-        if commit:
-            for owner, count in self.assigned.values():
-                notify('crm_leads', [owner], f'{count} imported lead(s) for you', 'Open your leads to see them.', '/crm/leads/', skip_user=self.user)
-            AuditService.log_event(action='imported', actor=self.user, module='crm', object_type=self.kind.capitalize(),
-                                   object_label=f"{result['created']} new, {result['updated']} updated")
         return result
+
+    def finish(self, state):
+        for owner in Employee.objects.filter(pk__in=state['assigned']):
+            notify('crm_leads', [owner], f"{state['assigned'][str(owner.pk)]} imported lead(s) for you", 'Open your leads to see them.',
+                   '/crm/leads/', skip_user=self.user)
+        AuditService.log_event(action='imported', actor=self.user, module='crm', object_type=self.kind.capitalize(),
+                               object_label=f"{state['created']} new, {state['updated']} updated")
 
     def _keys(self, data):
         if self.kind == 'products':

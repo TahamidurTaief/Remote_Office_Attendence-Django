@@ -48,6 +48,12 @@ def score(lead):
     return min(100, sum(points for _, points in score_parts(lead)))
 
 
+def repeats(tenant):
+    """Leads that a new enquiry could belong to."""
+    since = timezone.now() - timedelta(days=get_setting('crm.duplicate_days', tenant))
+    return for_tenant(Lead, tenant).filter(status__in=Lead.OPEN, is_trashed=False, last_enquiry_at__gte=since)
+
+
 def find_repeat(tenant, unit, phone, email):
     """Open lead of the same person for the same unit inside the merge period."""
     same = Q()
@@ -57,8 +63,7 @@ def find_repeat(tenant, unit, phone, email):
         same |= Q(email__iexact=email)
     if not same:
         return None
-    since = timezone.now() - timedelta(days=get_setting('crm.duplicate_days', tenant))
-    return (for_tenant(Lead, tenant).filter(same, unit=unit, status__in=Lead.OPEN, is_trashed=False, last_enquiry_at__gte=since)
+    return (repeats(tenant).filter(same, unit=unit)
             .select_for_update().order_by('-last_enquiry_at').first())
 
 

@@ -6,6 +6,7 @@ from django.conf import settings
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
+from django.db.models.functions import Upper
 from django.urls import reverse
 from django.utils import timezone
 
@@ -196,7 +197,8 @@ class Account(RecordModel):
 
     class Meta:
         ordering = ['name']
-        indexes = [models.Index(fields=['tenant', 'is_trashed', 'name']), models.Index(fields=['tenant', 'owner'])]
+        indexes = [models.Index(fields=['tenant', 'is_trashed', 'name']), models.Index(fields=['tenant', 'owner']),
+                   models.Index(Upper('name'), 'tenant', name='crm_account_same_name')]
 
     def __str__(self):
         return self.name
@@ -219,7 +221,7 @@ class Contact(RecordModel):
 
     class Meta:
         ordering = ['name']
-        indexes = [models.Index(fields=['tenant', 'is_trashed', 'name'])]
+        indexes = [models.Index(fields=['tenant', 'is_trashed', 'name']), models.Index(Upper('email'), 'tenant', name='crm_contact_same_email')]
 
     def __str__(self):
         return self.name
@@ -301,6 +303,7 @@ class Lead(RecordModel):
             models.Index(fields=['tenant', 'owner', 'status']),
             models.Index(fields=['status', 'response_due_at']),
             models.Index(fields=['tenant', 'next_followup_at']),
+            models.Index(Upper('email'), 'tenant', name='crm_lead_same_email'),
         ]
 
     def __str__(self):
@@ -415,7 +418,7 @@ class Product(RecordModel):
 
     class Meta:
         ordering = ['name']
-        indexes = [models.Index(fields=['tenant', 'unit', 'is_active'])]
+        indexes = [models.Index(fields=['tenant', 'unit', 'is_active']), models.Index(Upper('sku'), 'tenant', name='crm_product_same_sku')]
         constraints = [models.UniqueConstraint(fields=['tenant', 'sku'], name='crm_product_sku')]
 
     def __str__(self):

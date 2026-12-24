@@ -145,7 +145,7 @@ class IsolationTests(Records):
             with self.subTest(name):
                 self.assertEqual(self.client.get(reverse(f'crm:{name}_detail', args=[self.records[name].pk])).status_code, 404)
         self.assertNotContains(self.client.get('/crm/leads/'), 'Rahim')
-        self.assertNotIn(b'Rahim', self.client.get('/crm/leads/?export=csv').content)
+        self.assertNotIn(b'Rahim', self.client.get('/crm/leads/?export=csv').getvalue())
 
     def test_foreign_ids_in_forms_are_refused(self):
         self.client.force_login(self.boss)
@@ -307,10 +307,10 @@ class WorkflowTests(Records):
         self.client.force_login(self.seller.user)  # a sales person may not take the list out of the system
         self.assertEqual(self.client.get('/crm/leads/?export=csv').status_code, 403)
         self.client.force_login(self.manager.user)
-        text = self.client.get('/crm/leads/?export=csv').content.decode('utf-8-sig')
+        text = self.client.get('/crm/leads/?export=csv').getvalue().decode('utf-8-sig')
         self.assertIn("'=HYPERLINK", text)
         self.assertEqual(len(text.strip().splitlines()), 3)
-        self.assertNotIn('HYPERLINK', self.client.get('/crm/leads/?export=csv&q=Rahim').content.decode())
+        self.assertNotIn('HYPERLINK', self.client.get('/crm/leads/?export=csv&q=Rahim').getvalue().decode())
         from openpyxl import load_workbook
         sheet = load_workbook(io.BytesIO(self.client.get('/crm/leads/?export=xlsx').content)).active
         self.assertEqual(sheet.max_row, 3)

@@ -185,7 +185,7 @@ class ListView(CRMView):
     bulk = False
     row_id = ''  # start of the id of a row that can be swapped by itself
     import_kind = ''
-    export_limit = 20000
+    export_limit, csv_limit = 20000, 100000
     per_page = 25
     template = 'crm/list.html'
 
@@ -266,13 +266,16 @@ class ListView(CRMView):
         if not self.may()['export']:
             raise PermissionDenied('Your role may not export.')
         total = rows.count()
-        if total > self.export_limit:
-            messages.error(self.request, f'Exports stop at {self.export_limit:,} rows; this list has {total:,}. Filter it first.')
+        limit = self.csv_limit if kind == 'csv' else self.export_limit
+        if total > limit:
+            other = f', or choose CSV, which holds {self.csv_limit:,}' if total <= self.csv_limit else ''
+            messages.error(self.request, f'Exports stop at {limit:,} rows; this list has {total:,}. Filter it first{other}.')
             return redirect(self.request.path)
-        table = [[column.value(record) for column in self.columns] for record in rows]
+        table = ([column.value(record) for column in self.columns] for record in rows.iterator(chunk_size=1000))
         AuditService.log_event(action='exported', actor=self.request.user, module='crm', object_type=self.model.__name__,
                                object_label=f'{total} rows', request=self.request)
-        return exports.response(kind, self.page.replace('_list', 's'), [column.label for column in self.columns], table)
+        name, header = self.page.replace('_list', 's'), [column.label for column in self.columns]
+        return exports.stream_csv(name, header, table) if kind == 'csv' else exports.response(kind, name, header, table)
 
 
 class RowEdit:

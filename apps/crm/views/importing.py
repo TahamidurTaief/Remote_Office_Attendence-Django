@@ -68,6 +68,10 @@ class ImportMap(ImportBase):
         data = self.stored(kind, token)
         if data is None:
             return redirect('crm:import', kind=kind)
+        state = importing.progress(self.tenant, token)
+        if state:  # started earlier and interrupted
+            return self.render('crm/import_run.html', {'kind': kind, 'name': data['name'], 'state': state, 'total': len(data['rows']), 'waiting': True,
+                                                       'percent': state['next'] * 100 // len(data['rows'])})
         return self.page(kind, token, data, importing.guess_mapping(kind, data['header']))
 
     def post(self, request, kind, token):
@@ -75,30 +79,45 @@ class ImportMap(ImportBase):
         if data is None:
             return redirect('crm:import', kind=kind)
         post = request.POST
+        if post.get('action') == 'continue':
+            return self.carry_on(kind, token, data)
         mapping = {key: int(post[f'map-{key}']) for key, *_ in importing.FIELDS[kind]
                    if post.get(f'map-{key}', '').isdigit() and int(post[f'map-{key}']) < len(data['header'])}
         chosen = {'unit': post.get('unit', ''), 'source': post.get('source', ''), 'policy': 'update' if post.get('policy') == 'update' else 'skip'}
         missing = [label for key, label, required, _ in importing.FIELDS[kind] if required and key not in mapping]
         if missing:
             return self.page(kind, token, data, mapping, chosen=chosen, error=f"Choose a column for: {', '.join(missing)}.", status=422)
-        importer = importing.Importer(
-            kind, self.tenant, request.user, self.employee, policy=chosen['policy'],
-            unit=next((unit for unit in self.units() if str(unit.pk) == chosen['unit']), None),
-            source=for_tenant(LeadSource, self.tenant).filter(pk=chosen['source']).first() if chosen['source'].isdigit() else None)
-        action = post.get('action')
-        result = importer.run(data['rows'], mapping, commit=action == 'import')
-        if action == 'errors':
+        if post.get('action') == 'import':
+            importing.start(self.tenant, token, mapping=mapping, **chosen)
+            return self.carry_on(kind, token, data)
+        result = self.importer(kind, chosen).check(data['rows'], mapping)
+        if post.get('action') == 'errors':
             table = [[number, reason, *row] for number, reason, row in result['errors']]
             return exports.response('csv', f'{kind}-problems', ['Row', 'Problem', *data['header']], table)
-        if action != 'import':
-            return self.page(kind, token, data, mapping, result=result, chosen=chosen)
+        return self.page(kind, token, data, mapping, result=result, chosen=chosen)
+
+    def importer(self, kind, chosen):
+        return importing.Importer(
+            kind, self.tenant, self.request.user, self.employee, policy=chosen['policy'],
+            unit=next((unit for unit in self.units() if str(unit.pk) == chosen['unit']), None),
+            source=for_tenant(LeadSource, self.tenant).filter(pk=chosen['source']).first() if chosen['source'].isdigit() else None)
+
+    def carry_on(self, kind, token, data):
+        """Save rows for a few seconds. The page that shows how far it is asks for the next ones by itself."""
+        request, state = self.request, importing.progress(self.tenant, token)
+        if state:
+            state = importing.advance(self.tenant, token, data['rows'], self.importer(kind, state))
+        if state is None:
+            return redirect('crm:import_map', kind=kind, token=token)
+        if state['next'] < len(data['rows']):
+            return self.render('crm/import_run.html', {'kind': kind, 'name': data['name'], 'state': state, 'total': len(data['rows']),
+                                                       'percent': state['next'] * 100 // len(data['rows'])})
         importing.forget(self.tenant, token)
-        text = f"{result['created']} added, {result['updated']} updated, {result['skipped']} skipped."
-        messages.success(request, text)
-        if result['errors']:
+        messages.success(request, f"{state['created']} added, {state['updated']} updated, {state['skipped']} skipped.")
+        if state['errors']:
             fixed = importing.store(self.tenant, {'kind': kind, 'user': request.user.pk, 'name': f"Not imported from {data['name']}"[:200],
-                                                  'header': ['Problem', *data['header']], 'rows': [[reason, *row] for _, reason, row in result['errors']]})
-            messages.warning(request, f"{len(result['errors'])} row(s) had problems and were not imported. They are listed here.")
+                                                  'header': ['Problem', *data['header']], 'rows': [[reason, *data['rows'][number - 2]] for number, reason in state['errors']]})
+            messages.warning(request, f"{len(state['errors'])} row(s) had problems and were not imported. They are listed here.")
             return redirect('crm:import_problems', kind=kind, token=fixed)
         return redirect(LIST_URL[kind])
 
