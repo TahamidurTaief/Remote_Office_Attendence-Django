@@ -21,6 +21,7 @@ from apps.crm.models import Account, Lead, LeadSource
 from apps.crm.tests.base import CRMTestCase
 from apps.crm.tests.test_pages import Records
 from apps.employees.models import EmployeeProfile
+from apps.projects.models import Project, ProjectType
 from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 
 try:
@@ -328,6 +329,25 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         page.wait_for_timeout(1300)
         self.assertEqual(page.evaluate('location.pathname'), reverse('staff:attendance'))
         self.assertEqual([item for item in self.problems if item.startswith('script')], [])
+
+    def test_project_tabs_are_in_the_address_and_their_buttons_work(self):
+        project = Project.objects.create(name='Tower', project_type=ProjectType.objects.create(name='HVAC nav'), start_date=timezone.localdate(), created_by=self.boss, **({'tenant': self.tenant} if hasattr(Project, 'tenant') else {}))
+        page = self.sign_in(self.boss)
+        self.open(page, 'projects:project_list')
+        page.evaluate(VISIT, reverse('projects:project_detail', args=[project.pk]))
+        for tab, dialog in (('logs', 'add-log-modal'), ('manpower', 'add-manpower-modal'), ('materials', 'add-material-modal')):
+            with self.subTest(tab=tab):
+                with page.expect_response(re.compile(f'/{tab}/')):
+                    page.locator(f'button[hx-target="#tab-{tab}-content"]').click()
+                page.wait_for_url(re.compile(f'tab={tab}'))
+                page.locator(f"""button[\\@click*="{dialog}"]""").first.click()
+                page.locator(f'#modal-{dialog} [role=dialog]').wait_for(timeout=5000)
+                page.keyboard.press('Escape')
+                page.locator(f'#modal-{dialog} [role=dialog]').wait_for(state='hidden')
+        with page.expect_response(re.compile('/materials/')):
+            page.reload()
+        self.assertTrue(page.locator('#tab-materials-content').is_visible())
+        self.assertEqual(self.problems, [])
 
     def test_forms_errors_unsaved_text_and_dialogs(self):
         page = self.sign_in(self.boss)

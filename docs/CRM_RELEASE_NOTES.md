@@ -68,3 +68,113 @@ stays silenced because the app runs on a subdomain. `pip-audit`: one finding, Pi
 - The strict CSP cannot be enforced until inline scripts and handlers have moved to files. Alpine still needs `unsafe-eval`.
 - The service worker keeps `/staff/home/` and `/staff/check-in/` for offline check-in, and deletes them at logout.
 - Page sizes and speed were not touched (Part 3).
+
+## Part 2: pages change without a reload (24 December 2026)
+
+Links, forms, back and forward replace only the content area. Sidebar, top bar, bottom tabs, dialogs, toasts and the notification poller
+stay. HTMX and Alpine only; no framework was added. Without JavaScript every link and form works as before.
+
+### How it works
+
+- **Server:** the same view and the same template answer both ways. `PartialPageMiddleware` (`fieldtrack/partials.py`) sees that the
+  content area is asked for, and `c-app-shell` leaves the shell out. No view has to know. These answers are `private, no-store` and
+  vary on the HTMX headers. Errors come back as a panel in place; signing in, files and pages with another shell are loaded in full.
+- **Browser:** `static/js/navigation.js` is the one path for links, forms and history. It uses HTMX to send and swap, but **not `hx-boost`
+  itself**: HTMX 1.9 sends a boosted form even when the page has cancelled it, and it would have sent every `@submit.prevent` form twice.
+- **Memory:** visited pages are kept for 30 seconds in memory (12 at most) and dropped by anything that is not a GET. Nothing is written
+  to browser storage, and HTMX's own history cache is off. Menu links are fetched after 200 ms of hovering, two at a time, never reports.
+- **HTMX settings:** `selfRequestsOnly` on, `allowEval` and `allowScriptTags` off. Only scripts marked `data-ft-page` run in swapped content.
+- **Tabs** of an employee and a project load when they are opened and are part of the address (`?tab=`).
+- **Answers of views:** `hx()` in `fieldtrack/hx.py` sends a toast, closes a dialog or refreshes a list. It replaced `<script>reload</script>`.
+
+### What still loads in full
+
+`/logout/`, `/login/`, `/admin/`, `/media/`, `/static/`, `/oauth/`; addresses with `/export/`, `/download/` or `/pdf/` or ending in a file
+type; `?export=`; links with `download` or `target`; other sites, `tel:`, `mailto:`; anything inside `hx-boost="false"` (creating a backup).
+
+### Writing a page from now on
+
+1. Put scripts in `<script data-ft-page>`. Top level: `var` or `function`, never `let` or `const`, because it runs on every visit.
+2. Start with `ftPage.ready(fn)`, not `DOMContentLoaded`. Use `ftPage.on(target, event, fn)`, `ftPage.every(ms, fn)`,
+   `ftPage.after(ms, fn)` and `ftPage.leave(fn)`: they are undone when the page is left. For a part with a name of its own:
+   `ftPage.register(name, init, destroy)`.
+3. Go somewhere with `ftPage.visit(url)`, load again with `ftPage.reload()`. Never `location.href` or `location.reload()`.
+4. After an `await`, the person may be on another page. Read the form before it, and check `element.isConnected` after it.
+5. An Alpine component declares every property it assigns, and removes in `destroy()` what `init()` added by hand.
+6. A list: `<div id="..." data-ft-results>` around the results. Filters, sorting and page numbers then change only that, and the
+   address. `data-ft-results="submit"` waits for the button. Lists without the mark swap the whole content area.
+7. Ask with `data-confirm="..."` on a form or `hx-confirm`: both open the shared dialog.
+
+`fieldtrack/tests_page_scripts.py` fails when a page breaks rules 1 to 3 or 5.
+
+### Defects found and fixed
+
+- **Two dialogs on one page shared their handlers** (undeclared Alpine properties), so on the CRM lists and the pipeline closing one could
+  affect the other, and each visit left listeners behind.
+- **A check-in could have been lost** when another page was opened while the connection was failing. The data is now read when the button
+  is pressed. If the page is left before the position is known, nothing is sent and the person is told so.
+- `my_project_detail.html` ended in the middle of a script: approving a task there never worked.
+- The export links of the attendance list ignored the filter just chosen. The CSRF token was put into the address of GET filters.
+- The role editor lost changes without asking. The confirm dialog could not be used with the keyboard; dialogs now return the focus.
+- "Add Daily Log", "Add Requirement" and the button for material on the project page did nothing.
+- 53 pages carried a second command palette; details in the leave table did not open.
+
+### Numbers
+
+Seeded data, development server, median of 5. Full page → content only. Limits: 150 ms and 60 KB.
+
+| Page | KB | KB sent (gzip) | Server ms |
+|---|---|---|---|
+| `/admin-panel/dashboard/` | 110 → 36 | 21.1 → 6.8 | 43 → 24 |
+| `/employees/` | 120 → 46 | 20.2 → 6.5 | 50 → 42 |
+| `/admin-panel/attendance/` | 177 → 103 | 23.2 → 9.2 | 80 → 61 |
+| `/leave/admin/` | 88 → 14 | 17.3 → 3.4 | 43 → 25 |
+| `/payroll/` | 103 → 29 | 18.6 → 4.7 | 41 → 33 |
+| `/projects/` | 98 → 24 | 18.2 → 4.3 | 47 → 38 |
+| `/projects/tasks/` | 182 → 109 | 26.9 → 13.0 | 75 → 62 |
+| `/crm/leads/` | 114 → 40 | 20.5 → 6.3 | 77 → 50 |
+| `/crm/pipeline/` | 93 → 19 | 17.6 → 3.6 | 58 → 42 |
+| `/audit/trash/` | 86 → 12 | 17.5 → 3.8 | 38 → 33 |
+| `/settings/company/` | 87 → 13 | 16.8 → 2.8 | 42 → 34 |
+| `/staff/home/` | 68 → 24 | 15.7 → 6.0 | 33 → 27 |
+| `/staff/check-in/` | 113 → 69 | 23.8 → 13.6 | 36 → 27 |
+| `/staff/my-tasks/` | 65 → 21 | 15.3 → 5.4 | 26 → 19 |
+
+Fifty moves leave the number of listeners and timers unchanged.
+
+### Tests
+
+| | Passed | Skipped | Failed |
+|---|---|---|---|
+| PostgreSQL 16 | 1054 | 3 | 0 |
+| SQLite | 1031 | 24 | 0 |
+
+The full suites ran once, on commit `d782f7d`. The project page was fixed after that; its tests, the navigation and the page script
+tests were run again on both databases, together with one new test.
+
+New: `tests_partials`, `tests_page_scripts`, `tests_navigation_browser` (Chromium, 1280 and 390 pixels, light and dark: 24 pages
+visited twice, history, scroll, lists, tabs, forms, dialogs, pipeline, quotation, role editor, offline, slow network, no JavaScript).
+
+### Environment
+
+Everything is in the worktree and ignored by git: `.venv/`, and `.devenv/` with PostgreSQL 16 (port 5545), its data, a migrated and a
+seeded SQLite file, the Tailwind program and the logs. In Git Bash, from the worktree:
+
+```
+. .devenv/env.sh                                       # paths, settings, a random SECRET_KEY kept in .devenv/secret
+pg_up                                                  # start PostgreSQL
+$PY .devenv/tools/quick.py sqlite 2 fieldtrack.tests_partials    # chosen tests, in 2 processes
+$PY .devenv/tools/suite.py pg 3                        # everything on PostgreSQL
+$PY .devenv/tools/suite.py sqlite 2                    # everything on SQLite
+SQLITE_PATH=$S_WIN/ui.sqlite3 $PY scripts/verify_ui.py # gate before a commit
+.devenv/tailwindcss-windows-x64-3.4.13.exe -i static/css/source.css -o static/css/dist/styles.css --minify
+pg_ctl -D $S/pgdata stop                               # only the server; keep the files
+```
+
+### Open
+
+- Reports, leave balances and expired data swap the whole content area, because their export links or dialogs belong to the results.
+- Status and owner changes outside the pipeline still go through their form or dialog, not through editing in the row.
+- Browsers tested: Chromium only. Not tried on a real phone or inside the Android app.
+- `scripts/verify_staff_responsive_dashboard.js` failed before this work and still does. Nothing runs it.
+- `main` has uncommitted edits by the owner in the sidebar, top bar and project list. Expect conflicts there when merging.

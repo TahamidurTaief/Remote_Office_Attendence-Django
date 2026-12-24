@@ -1,7 +1,7 @@
 <c-app-shell page_title="Project: {{ project.name }} | FieldTrack" active_href="{{ request.path }}">
 <c-page-container>
-<div x-data="{
-    activeTab: 'tasks',
+<div x-init="$watch('activeTab', (open) => ftNavigation.mark('tab', open))" x-data="{
+    activeTab: ['logs', 'manpower', 'materials', 'signoff', 'activities'].find((name) => name === '{{ request.GET.tab|escapejs }}') || 'tasks',
     statusFilter: 'all',
     searchQuery: '',
     selectedMember: '{{ selected_member_id|default:'' }}',
@@ -296,7 +296,7 @@
             active_condition="activeTab === 'logs'"
             hx-get="{% url 'projects:project_partial_logs' project.pk %}"
             hx-target="#tab-logs-content"
-            hx-trigger="click once"
+            hx-trigger="click once{% if request.GET.tab == 'logs' %}, load{% endif %}"
             hx-swap="innerHTML"
             @click="activeTab = 'logs'">
         </c-tab-button>
@@ -308,7 +308,7 @@
             active_condition="activeTab === 'manpower'"
             hx-get="{% url 'projects:project_partial_manpower' project.pk %}"
             hx-target="#tab-manpower-content"
-            hx-trigger="click once"
+            hx-trigger="click once{% if request.GET.tab == 'manpower' %}, load{% endif %}"
             hx-swap="innerHTML"
             @click="activeTab = 'manpower'">
         </c-tab-button>
@@ -320,7 +320,7 @@
             active_condition="activeTab === 'materials'"
             hx-get="{% url 'projects:project_partial_materials' project.pk %}"
             hx-target="#tab-materials-content"
-            hx-trigger="click once"
+            hx-trigger="click once{% if request.GET.tab == 'materials' %}, load{% endif %}"
             hx-swap="innerHTML"
             @click="activeTab = 'materials'">
         </c-tab-button>
@@ -338,7 +338,7 @@
             active_condition="activeTab === 'activities'"
             hx-get="{% url 'projects:project_partial_activities' project.pk %}"
             hx-target="#tab-activities-content"
-            hx-trigger="click once"
+            hx-trigger="click once{% if request.GET.tab == 'activities' %}, load{% endif %}"
             hx-swap="innerHTML"
             @click="activeTab = 'activities'">
         </c-tab-button>
@@ -610,7 +610,7 @@
         <c-card padding="sm">
             <c-section-header title="Daily Progress Logs" subtitle="Field activity notes, completed works, and delay explanations">
                 <c-slot name="actions">
-                    <c-button type="button" @click="('open-modal', {id: 'add-log-modal'})" variant="primary" size="sm" icon="plus" label="Add Daily Log"></c-button>
+                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-log-modal'})" variant="primary" size="sm" icon="plus" label="Add Daily Log"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
@@ -625,7 +625,7 @@
             <c-section-header title="Manpower Deployment" subtitle="Trade requirements, required allocations, and present worker headcounts">
                 <c-slot name="actions">
                     <c-button href="{% url 'projects:export_manpower_csv' project.pk %}" variant="secondary" size="sm" icon="download" label="CSV"></c-button>
-                    <c-button type="button" @click="('open-modal', {id: 'add-manpower-modal'})" variant="primary" size="sm" icon="plus" label="Add Requirement"></c-button>
+                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-manpower-modal'})" variant="primary" size="sm" icon="plus" label="Add Requirement"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
@@ -640,7 +640,7 @@
             <c-section-header title="Material Tracking" subtitle="Procurement ledger tracking required, received, and remaining materials">
                 <c-slot name="actions">
                     <c-button href="{% url 'projects:export_materials_csv' project.pk %}" variant="secondary" size="sm" icon="download" label="CSV"></c-button>
-                    <c-button type="button" @click="('open-modal', {id: 'add-material-modal'})" variant="primary" size="sm" icon="plus" label="Add Material"></c-button>
+                    <c-button type="button" @click="$dispatch('open-modal', {id: 'add-material-modal'})" variant="primary" size="sm" icon="plus" label="Add Material"></c-button>
                 </c-slot>
             </c-section-header>
         </c-card>
