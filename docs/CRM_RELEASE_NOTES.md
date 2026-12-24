@@ -1,5 +1,17 @@
 # CRM release notes
 
+> ## ⚠ DO FIRST
+>
+> **This repository is public, and its history contains staff databases, 931 attendance photos, an old `SECRET_KEY` and the Android
+> signing key.** Anyone may have copied them already. Merging this branch does not remove them.
+>
+> 1. **Make the repository private** (GitHub → Settings → General → Danger Zone). The second repository named in `docs/SECURITY_ROTATION.md` too.
+> 2. **Replace every key and password** as described in [`docs/SECURITY_ROTATION.md`](SECURITY_ROTATION.md).
+> 3. Afterwards, if wanted, clean the history with `git filter-repo`. This also makes cloning about 865 MB smaller. Everyone has to clone again.
+>
+> Only the owner can do these steps. None of them has been done.
+
+
 ## Part 1: tests on PostgreSQL and security (24 December 2026)
 
 Branch `feat/crm-settings-navigation`, continued from `fb1693c` (the branch had already been merged into `main` by then).
@@ -180,3 +192,118 @@ pg_ctl -D $S_WIN/pgdata stop                              # only the server; kee
 - Browsers tested: Chromium only. Not tried on a real phone or inside the Android app.
 - `scripts/verify_staff_responsive_dashboard.js` failed before this work and still does. Nothing runs it.
 - `main` has uncommitted edits by the owner in the sidebar, top bar and project list. Expect conflicts there when merging.
+
+## Part 3: page weight, speed, browser QA (24 December 2026)
+
+### Numbers
+
+Large seeded database on PostgreSQL. `scripts/measure_pages.py` opens every menu page, page 2 of each list and one record of each kind.
+
+| | Before | After | Limit |
+|---|---|---|---|
+| Pages over a limit (size, queries or time) | 51 of 115 | 2 of 119 | 120 KB, 30 queries, 300 ms (reports 500 ms) |
+| Monthly report | 182 KB, 4248 ms | 100 KB, 28 queries, about 500 to 600 ms alone | 500 ms |
+| CRM lists, pipeline, CRM reports, time in the database | | 3–35 ms, 30 ms, up to 7 ms | 300 ms |
+| Import: check 5,000 rows | about 24 s | about 1 s | |
+| Import: save 5,000 leads | one request of about 75 s | about 13 requests of at most 5 s; can be continued for a day | |
+| CSV of 50,000 leads | all in memory | first byte after 0.34 s, 8 MB of memory | |
+
+The two pages over the limit are the two views of the monthly report. They are drawn from the whole month of every employee.
+
+Phone (Pixel 7 profile, slow 4G, processor slowed 4 times). **Not Lighthouse**: it is not installed here; the score is worked out from its published curves.
+
+| Page | Largest paint | Blocking time | Score, estimated |
+|---|---|---|---|
+| Dashboard | 2.3 s | 276 ms | 90 |
+| Employees | 2.2 s | 283 ms | 90 |
+| Leads | 2.1 s | 181 ms | 95 |
+| Sign-in | 1.9 s | | 98 |
+
+### What is new
+
+- **Editing in the row:** owner and status of a lead, owner and next step of a deal, "done" of an activity, status and person of a task,
+  approve and reject of leave and expenses, active switch of an employee. Checked for permission, audited, put back when refused.
+- **Dashboards** answer from a short cache (`DASHBOARD_CACHE_SECONDS`, 30 by default); long project lists load in parts; charts are drawn when they are scrolled to.
+- **Import** goes on by itself in short requests and can be continued after a break. **CSV** exports are streamed, up to 100,000 rows; Excel up to 20,000.
+- **Settings → Scheduled Jobs** shows the last run of every job in `docs/scheduling.md`, not only those of the CRM.
+- Marking a lead contacted or qualified counts as the first response.
+
+### Defects found and fixed
+
+Most have a test that failed before the fix. Colours, sizes and the calendar were checked in the browser.
+
+- **Chosen filters looked empty.** The shared select forgot its value: the list was filtered but the field said "All", and the next change
+  dropped the first filter. The same component is used in edit forms, where the wrong option would have been saved.
+- **A failed nightly backup was reported as a success** (exit status 0). It now fails visibly, and there is one daily backup a day.
+- **The document expiry job stopped at the first document of an employee without a sign-in,** and repeated its notices and emails.
+- **Back after signing out could show a page of the person before.** Pages of signed-in people are now `no-store`. Logout also cleared a cache by an outdated name.
+- Text typed by users could end up inside a click handler (script injection). Handlers get their text from the page now.
+- Buttons that raised an error or did nothing: suspend and delete dialog of an employee (no protection against a second click), last line
+  of a quotation, empty part of a day in the month calendar, row menu on phones, payroll steps that looked like buttons.
+- Remove buttons of trusted devices appeared under a mouse only, so never on a phone. Questions before a deletion now name what goes.
+- Working days of a branch were lost in reports; the timeline of an employee and a picture without a name crashed; the alert for late projects was wrong.
+- `scripts/purge_media_sqlite_history.sh`: its check that the backup lies outside the repository never matched on Windows.
+- Phones: controls are at least 44 px to touch. Pale badges, grey text and cards without a dark theme are readable. The assistant's button no longer covers "Save".
+
+### Browser QA
+
+- All 116 pages at 360, 390, 768, 1024 and 1280 px, light and dark at two of them: no script errors, failed requests, sideways scrolling or cut text left.
+- Every kind of button on every page pressed at 390 and 1280 px, and every link opened. What was found is in the list above.
+- Pixel 7 and iPhone 14 profiles, rotation, an Android web view (no pop-ups, camera and file input, downloads, back), a slow line that breaks, and a second person signing in on the same phone.
+- These stay as tests: `tests_quality_browser`, `tests_phone_browser`, `tests_navigation_browser`, `tests_filters` and
+  `tests_crm_browser` (lead to deal, lost, refused pipeline move, undo, approval and PDF, copying a role, visible focus).
+
+### Tests and gates
+
+| | Passed | Skipped | Failed |
+|---|---|---|---|
+| PostgreSQL 16.13 | 1132 | 2 | 0 |
+| SQLite | 1113 | 23 | 0 |
+
+PostgreSQL: one run on the last code commit, `242ee59`. SQLite: one run on `63848b6` (1106 passed), plus the 7 new CRM browser tests; after
+the last template changes the browser and template tests were run again on SQLite. Skipped tests need the other database.
+
+Also passed: `check --deploy` (0 warnings), `makemigrations --check`, `migrate` from an empty PostgreSQL database and from a seeded older
+one, back to the old migrations and forward again without loss, `collectstatic`, `verify_ui.py`, `check_secrets.py`. `pip-audit`: one
+finding, Pillow 13.0.0 / CVE-2026-137940; no fixed release existed on 24 December 2026.
+
+### Deploying
+
+1. Do the steps in the box at the top of this file.
+2. Back up the database.
+3. Environment: nothing new is required. Optional: `TRUSTED_PROXY_NETWORKS`, `CSP_REPORT_ONLY`, `DASHBOARD_CACHE_SECONDS`.
+4. `python manage.py migrate`: `accounts.0021` (one column) and `crm.0002` (indexes; writes to leads, contacts, accounts and products wait while they are built).
+5. `python manage.py collectstatic --noinput`, then restart all web workers. On cPanel (`passenger_wsgi.py`):
+   `mkdir -p tmp && touch tmp/restart.txt`. That file is no longer in git, so deploying the code alone does not restart the app.
+6. Scheduler: compare with the crontab in `docs/scheduling.md`. New there: `check_workflow_sla`.
+7. Browsers fetch the new files by themselves (service worker cache `fieldtrack-static-v14`).
+8. Check: sign in, Settings → Scheduled Jobs, one check-in, one quotation as PDF.
+
+**Going back:** `python manage.py migrate crm 0001`, `python manage.py migrate accounts 0020`, deploy the previous version, `collectstatic`,
+restart. No data is lost: the first removes indexes, the second a counter. Do this before the old code is deployed, which does not know the migrations.
+
+### Merging with the owner's local edits
+
+`main` (`fb1693c`) is part of this branch, so the pull request merges without conflicts. The uncommitted edits in the owner's folder were
+tried on a copy (committed on `main`, then this branch merged): `source.css`, `sidebar.js`, `sidebar.html`, `sidebar-dropdown.html`,
+`sidebar-submenu.html`, `topbar.html` and `project_list.html` merge by themselves. **Only `static/css/dist/styles.css` conflicts.** Take
+either version and build it again:
+
+```
+tailwindcss -i static/css/source.css -o static/css/dist/styles.css --minify
+```
+
+Commit the local edits before pulling. Look at the sidebar and the project list afterwards: both sides changed their spacing.
+
+### Tools and examples
+
+- Ten old check scripts were removed. They compared the exact text of replaced files, and tests cover what they were for. The others run as part of the suite.
+- The PHP example in `docs/crm_inbound_api.md` could not be run without PHP. It was replaced by Python; Python, curl and Node examples are run by tests.
+- Environment as described under Part 2. In addition: `DATABASE_URL=… python scripts/measure_pages.py --all`.
+
+### Known limits
+
+- Tested in Chromium only. Firefox and WebKit are not installed on the test machine, the iPhone was a profile in Chromium, and the Android app itself was not run.
+- The Inter font is 344 KB. Making it smaller needs tools that were not available.
+- Holidays are shared by all companies in one installation. That is how it was; it matters only with more than one company.
+- Open from Part 1: enforcing the strict CSP, and Pillow. Closed since: editing in the row, page sizes, PHP example, phone checks.
