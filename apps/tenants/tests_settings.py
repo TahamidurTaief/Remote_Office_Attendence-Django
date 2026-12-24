@@ -66,7 +66,7 @@ class SettingsPagesTests(TestCase):
         self.assertRedirects(self.client.get('/tenants/settings/company/'), reverse('settings:company'))
 
     def section_data(self, key, **changes):
-        data = {name: value for name, value in section_values(key, self.tenant).items() if value is not False}
+        data = {name: 'on' if value is True else value for name, value in section_values(key, self.tenant).items() if value is not False}
         return {**data, **changes}
 
     def test_secret_is_encrypted_hidden_and_not_audited(self):
@@ -154,3 +154,29 @@ class SettingsPagesTests(TestCase):
         self.client.post(reverse('settings:personal'), {'notify': ['crm_leads']})
         self.assertEqual(UserPreference.muted_user_ids('crm_leads', [self.staff.pk]), set())
         self.assertEqual(UserPreference.muted_user_ids('crm_digest', [self.staff.pk, self.admin.pk]), {self.staff.pk})
+
+    def test_every_field_is_saved_and_audited(self):
+        samples = {'text': 'New text', 'textarea': 'New text', 'email': 'new@example.test', 'time': '10:30', 'secret': 'New-secret-1', 'networks': '127.0.0.0/8'}
+        for section in SECTIONS.values():
+            for item in section.fields.values():
+                with self.subTest(section=section.key, field=item.key):
+                    now = section_values(section.key, self.tenant)[item.key]
+                    if item.kind == 'bool':
+                        new = not now
+                    elif item.kind == 'int':
+                        new = item.min if now != item.min else item.min + 1
+                    elif item.kind == 'choice':
+                        new = next(value for value, _ in item.choices if value != now)
+                    elif item.kind == 'multi':
+                        new = [item.choices[0][0]]
+                    else:
+                        new = '19:30' if item.key == 'work_end' else samples[item.kind]
+                    events = AuditEvent.objects.count()
+                    data = self.section_data(section.key, **{item.key: 'on' if new is True else new})
+                    if new is False:
+                        del data[item.key]
+                    self.assertRedirects(self.client.post(reverse(f'settings:{section.key}'), data), reverse(f'settings:{section.key}'), fetch_redirect_response=False)
+                    self.assertEqual(get_setting(f'{section.key}.{item.key}', self.tenant), new)
+                    cache.clear()
+                    self.assertEqual(get_setting(f'{section.key}.{item.key}', self.tenant), new)
+                    self.assertGreater(AuditEvent.objects.count(), events)

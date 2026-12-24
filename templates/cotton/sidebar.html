@@ -38,11 +38,11 @@
 
     <nav id="ft-sidebar-nav" class="flex-1 py-1 overflow-y-auto scrollbar-hide" aria-label="Pages">
       {% if nav.pins %}
-      <c-sidebar-section label="Pinned" icon="pin">
+      <div data-pinned-section><c-sidebar-section label="Pinned" icon="pin">
         {% for pin in nav.pins %}
         <c-sidebar-link href="{{ pin.url }}" label="{{ pin.label }}" icon="{{ pin.icon }}" key="{{ pin.key }}" :pinned="True" pinnable="1"></c-sidebar-link>
         {% endfor %}
-      </c-sidebar-section>
+      </c-sidebar-section></div>
       {% endif %}
 
       {% for item in nav.items %}
@@ -52,11 +52,11 @@
             {% if child.children %}
             <c-sidebar-submenu id="{{ child.key }}" label="{{ child.label }}" icon="{{ child.icon }}" :is_active="child.active" :badge="child.badge" search="{{ child.search }} {{ item.label }}">
               {% for leaf in child.children %}
-              <c-sidebar-link href="{{ leaf.url }}" label="{{ leaf.label }}" icon="{{ leaf.icon }}" key="{{ leaf.key }}" :pinnable="leaf.pinnable" :pinned="leaf.pinned" :is_active="leaf.active" :badge="leaf.badge" search="{{ leaf.search }} {{ child.label }} {{ item.label }}"></c-sidebar-link>
+              <c-sidebar-link href="{{ leaf.url }}" label="{{ leaf.label }}" icon="{{ leaf.icon }}" key="{{ leaf.key }}" :pinnable="leaf.pinnable" :pinned="leaf.pinned" :is_active="leaf.active" :badge="leaf.badge" search="{{ leaf.search }}"></c-sidebar-link>
               {% endfor %}
             </c-sidebar-submenu>
             {% else %}
-            <c-sidebar-link href="{{ child.url }}" label="{{ child.label }}" icon="{{ child.icon }}" key="{{ child.key }}" :pinnable="child.pinnable" :pinned="child.pinned" :is_active="child.active" :badge="child.badge" search="{{ child.search }} {{ item.label }}"></c-sidebar-link>
+            <c-sidebar-link href="{{ child.url }}" label="{{ child.label }}" icon="{{ child.icon }}" key="{{ child.key }}" :pinnable="child.pinnable" :pinned="child.pinned" :is_active="child.active" :badge="child.badge" search="{{ child.search }}"></c-sidebar-link>
             {% endif %}
           {% endfor %}
         </c-sidebar-dropdown>

@@ -1,3 +1,4 @@
+import shutil
 import os
 os.environ["DJANGO_ALLOW_ASYNC_UNSAFE"] = "true"
 
@@ -19,13 +20,14 @@ from playwright.sync_api import sync_playwright
 
 from apps.employees.models import EmployeeProfile
 from apps.branches.models import Branch
+from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 from apps.attendance.models import Attendance, AttendancePolicy
 from apps.accounts.models import UserSession
 
 User = get_user_model()
 
 
-class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
+class PhotoPrepBrowserRegressionTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
     """
     Automated Playwright browser test suite verifying:
     1. 4032x3024 camera photo -> correctly oriented 1280x960 JPEG, never upscaled.
@@ -49,7 +51,7 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(
             headless=True,
-            executable_path='/usr/bin/google-chrome',
+            executable_path=os.getenv('PLAYWRIGHT_CHROME') or shutil.which('google-chrome'),
             args=['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu']
         )
 
@@ -57,12 +59,12 @@ class PhotoPrepBrowserRegressionTests(StaticLiveServerTestCase):
     def tearDownClass(cls):
         try:
             cls.browser.close()
+        finally:
             cls.playwright.stop()
-        except Exception:
-            pass
+        super().tearDownClass()
+        wait_for_server_threads()
         cls._media_override.disable()
         cls._temp_media.cleanup()
-        super().tearDownClass()
 
     def setUp(self):
         uid = uuid.uuid4().hex[:8]

@@ -1,0 +1,11 @@
+<c-crm-page title="Importing {{ kind }}" subtitle="{{ name }}" icon="upload">
+  <c-card><div class="space-y-3 py-2" role="status">
+    <p class="text-[13px]"><strong>{{ state.next }}</strong> of {{ total }} rows done: {{ state.created }} added, {{ state.updated }} updated, {{ state.skipped }} skipped, {{ state.errors|length }} with problems.</p>
+    <c-progress-bar :value="percent"></c-progress-bar>
+    <form method="post" class="flex flex-wrap items-center justify-between gap-2" {% if not waiting %}x-data x-init="setTimeout(() => $el.isConnected && $el.requestSubmit(), 50)"{% endif %}>{% csrf_token %}
+      <input type="hidden" name="action" value="continue">
+      <p class="text-[13px]" style="color:var(--text-secondary)">{% if waiting %}This import was interrupted. What is done stays saved.{% else %}Keep this page open. If it closes, open it again within a day to go on.{% endif %}</p>
+      <button class="ft-btn ft-btn-primary ft-btn-md">Continue</button>
+    </form>
+  </div></c-card>
+</c-crm-page>

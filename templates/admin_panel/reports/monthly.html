@@ -1,6 +1,7 @@
 {% load static %}
 <c-app-shell page_title="Monthly Report | FieldTrack" active_href="{{ request.path }}">
   <div class="p-6 max-w-7xl mx-auto space-y-6" x-data="{ excelView: false }">
+<div id="list-results" data-ft-results="submit" class="space-y-6">
 
     <!-- Breadcrumb + Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4" style="border-color: var(--border);">
@@ -74,14 +75,14 @@
         <!-- Month Nav Controls -->
         <div class="flex items-center gap-2">
           <a href="?year={{ prev_y }}&month={{ prev_m }}&employee={{ selected_employee }}&branch={{ selected_branch }}"
-             class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
+             class="ft-tap p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
             <i data-lucide="chevron-left" class="w-4 h-4"></i>
           </a>
           <span class="px-4 py-1.5 bg-primary/10 text-primary rounded-lg font-bold text-xs min-w-[140px] text-center">
             {{ month_name }} {{ year }}
           </span>
           <a href="?year={{ next_y }}&month={{ next_m }}&employee={{ selected_employee }}&branch={{ selected_branch }}"
-             class="p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
+             class="ft-tap p-2 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors text-slate-600 dark:text-slate-300">
             <i data-lucide="chevron-right" class="w-4 h-4"></i>
           </a>
         </div>
@@ -122,7 +123,7 @@
       <c-kpi-widget title="Total Leave" value="{{ total_on_leave }}" label="Approved leaves" icon="plane" color="sky"></c-kpi-widget>
       <c-kpi-widget title="Total Late" value="{{ total_late }}" label="Late check-ins" icon="clock" color="amber"></c-kpi-widget>
       <c-kpi-widget title="Total Overtime" value="{{ total_overtime }}" label="Overtime hours" icon="clock-4" color="indigo"></c-kpi-widget>
-      <c-kpi-widget title="Avg Attendance" value="{{ avg_att_pct }}%" label="Attendance rate" icon="trending-up" color="purple"></c-kpi-widget>
+      <c-kpi-widget title="Avg Attendance" value="{% if avg_att_pct is None %}—{% else %}{{ avg_att_pct }}%{% endif %}" label="Attendance rate" icon="trending-up" color="purple"></c-kpi-widget>
     </div>
 
     <!-- Monthly Matrix Table Card -->
@@ -145,54 +146,19 @@
                   <th class="px-4 py-3 font-bold">Actions</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-200 dark:divide-slate-800">
+              <tbody class="ft-figures divide-y divide-slate-200 dark:divide-slate-800">
                 {% for row in rows %}
-                  <tr class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
-                    <!-- Employee Info -->
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800">
-                      <div class="flex items-center gap-3">
-                        <c-avatar src="{% if row.employee.profile_photo %}{{ row.employee.profile_photo.url }}{% endif %}" initials="{{ row.employee.full_name|make_list|first|upper }}" size="sm"></c-avatar>
-                        <div>
-                          <p class="font-semibold text-slate-800 dark:text-slate-200 text-xs">{{ row.employee.full_name }}</p>
-                          <p class="text-2xs text-slate-400 mt-0.5">{{ row.employee.department }} ({{ row.employee.employee_id }})</p>
-                          {% if row.needs_time_review %}
-                            <div class="mt-1">
-                              <c-badge variant="warning" dot="true" label="Time Check" ></c-badge>
-                            </div>
-                          {% endif %}
-                          {% if row.leave_balances %}
-                            <div class="text-[9px] text-slate-500 mt-1 flex flex-wrap gap-1 max-w-xs">
-                              {% for bal in row.leave_balances %}
-                                <span class="inline-block bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded">
-                                  {{ bal.type.name }}: {{ bal.remaining }}d
-                                </span>
-                              {% endfor %}
-                            </div>
-                          {% endif %}
-                        </div>
-                      </div>
-                    </td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center font-bold text-emerald-600 text-xs">{{ row.present }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center font-bold text-xs {% if row.absent > 0 %}text-rose-500{% else %}text-slate-400{% endif %}">{{ row.absent }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center font-bold text-xs {% if row.on_leave > 0 %}text-sky-600{% else %}text-slate-400{% endif %}">{{ row.on_leave }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center font-bold text-xs {% if row.late > 0 %}text-amber-500{% else %}text-slate-400{% endif %}">{{ row.late }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center text-purple-600 text-xs font-semibold">{{ row.field_visits }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center text-slate-700 dark:text-slate-300 text-xs font-semibold">{{ row.total_hours }}h</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center text-indigo-600 dark:text-indigo-400 text-xs font-semibold">{{ row.overtime|default:"—" }}</td>
-                    <td class="px-4 py-3 border-r border-slate-200 dark:border-slate-800 text-center">
-                      {% if row.att_pct is None %}
-                        <c-status-pill status="warning" label="Incomplete"></c-status-pill>
-                      {% elif row.att_pct >= 90 %}
-                        <c-status-pill status="active" label="{{ row.att_pct }}%"></c-status-pill>
-                      {% elif row.att_pct >= 70 %}
-                        <c-status-pill status="warning" label="{{ row.att_pct }}%"></c-status-pill>
-                      {% else %}
-                        <c-status-pill status="inactive" label="{{ row.att_pct }}%"></c-status-pill>
-                      {% endif %}
-                    </td>
-                    <td class="px-4 py-3">
-                      <c-button href="{% url 'admin_panel:reports_employee' row.employee.pk %}?year={{ year }}&month={{ month }}" variant="secondary" label="Profile" extra_class="text-xs py-1 px-2.5"></c-button>
-                    </td>
+                  <tr>
+                    <td><div class="flex items-center gap-2.5"><c-avatar src="{% if row.employee.profile_photo %}{{ row.employee.profile_photo.url }}{% endif %}" initials="{{ row.employee.full_name|make_list|first|upper }}" size="sm"></c-avatar><div><b>{{ row.employee.full_name }}</b><small>{{ row.employee.department }} ({{ row.employee.employee_id }})</small>{% if row.needs_time_review %}<c-badge variant="warning" dot="true" label="Time Check"></c-badge>{% endif %}{% if row.leave_balances %}<small>{% for bal in row.leave_balances %}{{ bal.type.name }}: {{ bal.remaining }}d{% if not forloop.last %} · {% endif %}{% endfor %}</small>{% endif %}</div></div></td>
+                    <td class="text-emerald-600">{{ row.present }}</td>
+                    <td{% if row.absent > 0 %} class="text-rose-500"{% endif %}>{{ row.absent }}</td>
+                    <td{% if row.on_leave > 0 %} class="text-sky-600"{% endif %}>{{ row.on_leave }}</td>
+                    <td{% if row.late > 0 %} class="text-amber-500"{% endif %}>{{ row.late }}</td>
+                    <td class="text-purple-600">{{ row.field_visits }}</td>
+                    <td>{{ row.total_hours }}h</td>
+                    <td class="text-indigo-600">{{ row.overtime|default:"—" }}</td>
+                    <td>{% if row.att_pct is None %}<c-status-pill status="warning" label="Incomplete"></c-status-pill>{% elif row.att_pct >= 90 %}<c-status-pill status="active" label="{{ row.att_pct }}%"></c-status-pill>{% elif row.att_pct >= 70 %}<c-status-pill status="warning" label="{{ row.att_pct }}%"></c-status-pill>{% else %}<c-status-pill status="inactive" label="{{ row.att_pct }}%"></c-status-pill>{% endif %}</td>
+                    <td><a class="ft-link" href="{% url 'admin_panel:reports_employee' row.employee.pk %}?year={{ year }}&month={{ month }}">Profile</a></td>
                   </tr>
                 {% endfor %}
               </tbody>
@@ -206,13 +172,13 @@
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-purple-600">{{ total_field }}</td>
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold">—</td>
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-indigo-600 font-bold">{{ total_overtime }}</td>
-                  <td colspan="2" class="px-4 py-2.5 text-primary text-right font-bold">Average Rate: {{ avg_att_pct }}%</td>
+                  <td colspan="2" class="px-4 py-2.5 text-primary text-right font-bold">Average Rate: {% if avg_att_pct is None %}—{% else %}{{ avg_att_pct }}%{% endif %}</td>
                 </tr>
               </tfoot>
             </table>
           </div>
           <div class="p-4 border-t border-slate-200 dark:border-slate-800">
-            <c-pagination :page_obj="page_obj" base_url="?year={{ year }}&month={{ month }}&employee={{ selected_employee }}&branch={{ selected_branch }}&page=" hx_target="#monthly-report-table-container" hx_select="#monthly-report-table-container" ></c-pagination>
+            <c-pagination :page_obj="page_obj" base_url="?year={{ year }}&month={{ month }}&employee={{ selected_employee }}&branch={{ selected_branch }}&page=" ></c-pagination>
           </div>
         {% else %}
           <div class="p-8 text-center">
@@ -222,8 +188,9 @@
       </c-card>
     </div>
   </div>
+</div>
 
-  <script>
+  <script data-ft-page>
     function copyMonthlyTableTSV() {
       const table = document.getElementById('monthlyReportTable');
       if (!table) return;

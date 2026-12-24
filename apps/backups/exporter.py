@@ -145,6 +145,7 @@ EXCLUDED_FIELDS: dict[str, dict[str, str]] = {
     "accounts.CustomUser": {
         "password": "Credential hash excluded from portable business archive.",
         "active_session_key": "Active session key excluded.",
+        "rbac_version": "Marker of the permission cache; means nothing in another database.",
         "groups": "References excluded framework auth.Group.",
         "user_permissions": "References excluded framework auth.Permission.",
     },

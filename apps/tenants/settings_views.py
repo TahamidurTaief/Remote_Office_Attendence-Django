@@ -100,6 +100,10 @@ class JobsView(SettingsView):
         'crm_assign_unassigned': 'Give new leads an owner', 'crm_sla_check': 'Warn about late first calls',
         'crm_followup_digest': 'Follow-up reminders', 'crm_expire_quotations': 'Close quotations past their date',
         'crm_amc_renewals': 'AMC renewals and visits', 'crm_stale_leads': 'Find leads nobody works on',
+        'run_daily_attendance_jobs': 'Close yesterday\u2019s attendance', 'generate_ot_candidates': 'Overtime requests',
+        'send_missing_checkout_reminders': 'Forgotten check-outs', 'dispatch_event_reminders': 'Calendar reminders',
+        'check_expiring_documents': 'Documents that expire', 'reactivate_suspended': 'End of suspensions',
+        'check_workflow_sla': 'Late approvals', 'run_backup': 'Backup',
     }
 
     def get(self, request):
@@ -107,7 +111,7 @@ class JobsView(SettingsView):
         for name, label in self.JOBS.items():
             runs = list(JobRun.objects.filter(tenant=self.tenant, name=name)[:5])
             for run in runs:
-                run.summary = ', '.join(f"{key.replace('_', ' ')}: {value}" for key, value in run.counts.items()) or 'nothing to do'
+                run.summary = ', '.join(f"{key.replace('_', ' ')}: {value}" for key, value in run.counts.items()) or 'Done'
             jobs.append({'name': name, 'label': label, 'runs': runs})
         return render(request, 'settings/jobs.html', {'jobs': jobs})
 

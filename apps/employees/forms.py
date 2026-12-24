@@ -1,3 +1,4 @@
+from fieldtrack.uploads import check_upload
 from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
@@ -1095,6 +1096,12 @@ class EmployeeDocumentForm(forms.ModelForm):
             'file': forms.FileInput(attrs={'class': FILE_INPUT}),
             'expiry_date': forms.DateInput(attrs={'class': TEXT_INPUT, 'type': 'date'}),
         }
+
+    def clean_file(self):
+        upload = self.cleaned_data.get('file')
+        if upload and 'file' in self.changed_data:
+            check_upload(upload)
+        return upload
 
 
 class AssetForm(forms.ModelForm):

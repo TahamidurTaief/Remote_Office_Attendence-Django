@@ -10,6 +10,7 @@ from django.utils import timezone
 from apps.audit.services import AuditService
 from apps.tenants.app_settings import company_profile, get_setting
 from apps.tenants.formatting import format_money
+from apps.tenants.query import locked
 from apps.workflow.models import WorkflowDefinition, WorkflowInstance, WorkflowStep
 from apps.workflow.services import cancel_workflow, record_action
 
@@ -98,14 +99,10 @@ def _definition():
     return definition
 
 
-def _locked(quote):
-    return Quotation.objects.select_for_update(of=('self',)).select_related('unit', 'account', 'owner', 'workflow').get(pk=quote.pk)
-
-
 @transaction.atomic
 def submit(quote, *, actor):
     """Draft -> approved, or -> waiting for approval when the discount is above the limit."""
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status != Quotation.DRAFT:
         raise ValidationError('This quotation was already submitted.')
     if not quote.lines.exists():
@@ -130,7 +127,7 @@ def submit(quote, *, actor):
 
 @transaction.atomic
 def decide(quote, *, actor, approve, note=''):
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status != Quotation.PENDING:
         raise ValidationError('This quotation is not waiting for approval.')
     if quote.created_by_id == actor.pk and not actor.is_superuser:
@@ -152,7 +149,7 @@ def decide(quote, *, actor, approve, note=''):
 @transaction.atomic
 def withdraw(quote, *, actor):
     """Back to draft before anything was sent."""
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status not in (Quotation.PENDING, Quotation.APPROVED):
         raise ValidationError('Only an unsent quotation can go back to draft.')
     if quote.status == Quotation.PENDING:
@@ -179,7 +176,7 @@ def snapshot(quote):
 
 @transaction.atomic
 def mark_sent(quote, *, actor, channel='hand'):
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status not in (Quotation.APPROVED, Quotation.SENT):
         raise ValidationError('Submit the quotation before sending it.')
     QuotationVersion.objects.get_or_create(quotation=quote, version=quote.version, defaults={
@@ -218,7 +215,7 @@ def cover_message(quote):
 
 @transaction.atomic
 def answer(quote, *, actor, accepted, note=''):
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status != Quotation.SENT and not (quote.status == Quotation.EXPIRED and accepted):
         raise ValidationError('Only a sent quotation can be accepted or rejected.')
     quote.status = Quotation.ACCEPTED if accepted else Quotation.REJECTED
@@ -237,7 +234,7 @@ def answer(quote, *, actor, accepted, note=''):
 @transaction.atomic
 def revise(quote, *, actor):
     """New editable version under the same number. The sent version stays readable."""
-    quote = _locked(quote)
+    quote = locked(quote)
     if quote.status not in (Quotation.SENT, Quotation.REJECTED, Quotation.EXPIRED):
         raise ValidationError('Only a sent quotation gets a new version.')
     quote.version += 1

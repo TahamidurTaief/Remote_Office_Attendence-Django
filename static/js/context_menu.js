@@ -260,7 +260,7 @@
                 if (action.actionUrl) {
                     this.triggerActionUrl(action.actionUrl);
                 } else if (action.type === 'link' && action.href) {
-                    window.location.href = action.href;
+                    ftPage.visit(action.href);
                 } else if (action.hxGet) {
                     if (window.htmx) htmx.ajax('GET', action.hxGet, { target: '#modal-container', swap: 'innerHTML' });
                 } else if (action.el) {
@@ -274,7 +274,7 @@
                 if (window.htmx) {
                     htmx.ajax('GET', url, { target: target, swap: swap });
                 } else {
-                    window.location.href = url;
+                    ftPage.visit(url);
                 }
             },
             openAiWithContext: function () {

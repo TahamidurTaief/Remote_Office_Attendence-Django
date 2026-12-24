@@ -4,7 +4,7 @@
     </c-slot>
  
  
-    <c-command-palette></c-command-palette>
+
  
     <div class="p-4 lg:p-6 w-full space-y-6 font-sans">
         <c-page-header title="{{ employee.get_full_name }}">
@@ -85,7 +85,7 @@
                 <c-profile-card :employee="employee" ></c-profile-card>
             </div>
  
-            <div class="lg:col-span-3 space-y-6" x-data="{ tab: '{{ active_tab|default:'identity'|escapejs }}' }">
+            <div class="lg:col-span-3 space-y-6" x-data="{ tab: '{{ active_tab|default:'identity'|escapejs }}' }" x-init="$watch('tab', (open) => ftNavigation.mark('tab', open))">
                 <c-card padding="lg">
                     <div class="border-b border-gray-200 dark:border-gray-700 mb-6">
                         <nav class="flex items-center gap-1.5 overflow-x-auto scrollbar-hide pb-3">
@@ -208,7 +208,7 @@
  
  
                     <!-- Employment History Tab -->
-                    <div x-show="tab === 'history'" x-cloak class="space-y-4">
+                    <div id="tab-history" x-show="tab === 'history'" x-cloak{% if active_tab != 'history' %} hx-get="{{ request.path }}?tab=history" hx-select="#tab-history > *" hx-target="this" hx-trigger="intersect once"{% endif %} class="space-y-4">{% if active_tab == 'history' %}
                         <c-timeline>
                             {% for hist in employee.employment_history.all %}
                             <c-timeline-item title="{{ hist.field_changed|title }} Update" time="{{ hist.effective_date|ft_date }}">
@@ -222,29 +222,29 @@
                             <div class="text-sm text-slate-400 py-6 italic text-center">No employment history events recorded.</div>
                             {% endfor %}
                         </c-timeline>
-                    </div>
+                    {% else %}<c-skeleton type="list"></c-skeleton>{% endif %}</div>
  
                     <!-- Documents Tab Componentized -->
-                    <div x-show="tab === 'documents'" x-cloak>
+                    <div id="tab-documents" x-show="tab === 'documents'" x-cloak{% if active_tab != 'documents' %} hx-get="{{ request.path }}?tab=documents" hx-select="#tab-documents > *" hx-target="this" hx-trigger="intersect once"{% endif %}>{% if active_tab == 'documents' %}
                         <c-doc-list :employee="employee" :documents="active_documents" :archived_documents="archived_documents" ></c-doc-list>
-                    </div>
+                    {% else %}<c-skeleton type="list"></c-skeleton>{% endif %}</div>
  
                     <!-- Assets Tab Componentized -->
-                    <div x-show="tab === 'assets'" x-cloak>
+                    <div id="tab-assets" x-show="tab === 'assets'" x-cloak{% if active_tab != 'assets' %} hx-get="{{ request.path }}?tab=assets" hx-select="#tab-assets > *" hx-target="this" hx-trigger="intersect once"{% endif %}>{% if active_tab == 'assets' %}
                         <c-asset-list :employee="employee" :asset_assignments="active_asset_assignments" :historical_assignments="historical_asset_assignments" ></c-asset-list>
-                    </div>
+                    {% else %}<c-skeleton type="list"></c-skeleton>{% endif %}</div>
  
                     <!-- Activity Feed Tab -->
                     {% if request.user.is_superuser or 'employees.edit' in request.user.resolved_permissions %}
-                    <div x-show="tab === 'activity'" x-cloak>
+                    <div id="tab-activity" x-show="tab === 'activity'" x-cloak{% if active_tab != 'activity' %} hx-get="{{ request.path }}?tab=activity" hx-select="#tab-activity > *" hx-target="this" hx-trigger="intersect once"{% endif %}>{% if active_tab == 'activity' %}
                         <c-activity-feed :logs="employee.activity_logs.all" ></c-activity-feed>
-                    </div>
+                    {% else %}<c-skeleton type="list"></c-skeleton>{% endif %}</div>
                     {% endif %}
  
                     <!-- Audit Log Tab -->
                     {% if request.user.is_superuser or 'audit.view' in request.user.resolved_permissions %}
                     <div x-show="tab === 'audit'" x-cloak>
-                        <div id="audit-tab-content">
+                        <div id="audit-tab-content"{% if active_tab == 'audit' %} hx-get="{% url 'employees:master_audit' employee.pk %}" hx-trigger="load" hx-target="this"{% endif %}>
                             <div class="flex justify-center py-8">
                                 <div class="animate-pulse flex space-x-4 w-full">
                                     <div class="flex-1 space-y-4 py-1">

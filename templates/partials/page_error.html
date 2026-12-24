@@ -1,0 +1,11 @@
+<c-app-shell page_title="{{ title }}" shell_type="{{ request.META.HTTP_X_FT_SHELL|default:'admin' }}">
+  <div class="ft-card max-w-md mx-auto mt-10 p-8 text-center" role="alert">
+    <i data-lucide="{{ icon }}" class="w-10 h-10 mx-auto mb-3" style="color:var(--text-muted)"></i>
+    <h1 class="text-[16px] font-semibold mb-1" style="color:var(--text)">{{ title }}</h1>
+    <p class="text-[13px] mb-5" style="color:var(--text-secondary)">{{ text }}</p>
+    <div class="flex justify-center gap-2">
+      <c-button href="{{ path }}" variant="secondary" icon="refresh-cw">Try again</c-button>
+      <c-button href="{% if request.META.HTTP_X_FT_SHELL == 'staff' %}{% url 'staff:home' %}{% else %}{% url 'dashboard' %}{% endif %}" icon="home">Home</c-button>
+    </div>
+  </div>
+</c-app-shell>

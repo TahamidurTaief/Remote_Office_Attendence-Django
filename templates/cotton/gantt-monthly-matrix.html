@@ -47,39 +47,24 @@
       <tbody class="divide-y divide-gray-100 dark:divide-slate-800 font-mono">
         <template x-for="(task, tIndex) in filteredMonthlyTasks" :key="'mt-'+task.id">
           <tr class="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-              :class="task.is_group_header ? 'bg-sky-50/40 dark:bg-sky-950/20 font-bold' : (tIndex % 2 === 1 ? 'bg-slate-50/30 dark:bg-slate-900/30' : '')">
+              :class="tIndex % 2 === 1 && 'bg-slate-50/30 dark:bg-slate-900/30'">
 
             {# Sticky Left Activity Name #}
             <td class="py-2 px-3 text-[11px] text-gray-800 dark:text-gray-200 sticky left-0 z-20 bg-white dark:bg-slate-900 border-r border-gray-200 dark:border-slate-800 font-sans truncate max-w-[240px]">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="text-[10px] text-gray-400 font-mono shrink-0 w-5 text-right" x-text="'#'+task.order"></span>
-                <span class="truncate" :class="task.is_group_header ? 'font-bold text-[#1F497D] dark:text-sky-300 uppercase tracking-wide' : 'font-medium'" x-text="task.activity"></span>
+                <span class="truncate font-medium" x-text="task.activity"></span>
               </div>
             </td>
 
-            {# 42 Half-Month Timeline Cells #}
-            <template x-for="(cell, cIndex) in task.cells" :key="'cell-'+task.id+'-'+cIndex">
-              <td class="p-0.5 text-center border-r border-gray-100 dark:border-slate-800 h-7 transition-colors min-w-[36px] w-9"
-                  :class="monthlySlots[cIndex] && monthlySlots[cIndex].is_second_half ? 'bg-slate-50/40 dark:bg-slate-900/40' : ''">
-
-                <template x-if="cell.has_bar">
-                  <div class="w-full h-5.5 flex items-center justify-center text-[9px] font-bold tracking-tight shadow-2xs transition-transform"
-                       :class="[
-                         cell.color_class,
-                         cell.is_start ? 'rounded-l-sm' : '',
-                         cell.is_end ? 'rounded-r-sm' : ''
-                       ]"
-                       :title="task.activity + ' &bull; ' + (monthlySlots[cIndex] ? monthlySlots[cIndex].month_label + ' (' + monthlySlots[cIndex].date_range + ')' : '')">
-                    <template x-if="cell.badge">
-                      <span class="px-1 py-0.2 rounded-xs bg-white/90 text-slate-900 text-[8px] font-extrabold uppercase shadow-xs whitespace-nowrap"
-                            x-text="cell.badge"></span>
-                    </template>
-                  </div>
-                </template>
-
-                <template x-if="!cell.has_bar">
-                  <div class="w-full h-5"></div>
-                </template>
+            {# One cell for each half month #}
+            <template x-for="slot in monthlySlots" :key="slot.slot_idx">
+              <td class="p-0.5 text-center border-r border-gray-100 dark:border-slate-800 h-7 min-w-[36px] w-9" :class="slot.is_second_half && 'bg-slate-50/40 dark:bg-slate-900/40'"
+                  x-data="{ get bar() { return task.bars[slot.slot_idx] } }">
+                <div x-show="bar" class="w-full h-5.5 flex items-center justify-center text-[9px] font-bold tracking-tight shadow-2xs"
+                     :class="bar && [task.color, bar.start ? 'rounded-l-sm' : '', bar.end ? 'rounded-r-sm' : '']" :title="task.activity + ' • ' + slot.month_label + ' (' + slot.date_range + ')'">
+                  <span x-show="bar?.badge" x-text="bar?.badge" class="px-1 py-0.2 rounded-xs bg-white/90 text-slate-900 text-[8px] font-extrabold uppercase shadow-xs whitespace-nowrap"></span>
+                </div>
               </td>
             </template>
           </tr>

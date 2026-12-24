@@ -7,7 +7,7 @@
   </c-badge>
 </div>
 
-<script>
+<script data-ft-page>
   (function () {
     async function refreshPendingSyncBadge() {
       const badgeEl = document.getElementById('pending-sync-badge');
@@ -28,9 +28,9 @@
       } catch (e) {}
     }
 
-    document.addEventListener('DOMContentLoaded', refreshPendingSyncBadge);
-    window.addEventListener('sync-queue-updated', refreshPendingSyncBadge);
-    window.addEventListener('online', refreshPendingSyncBadge);
-    window.addEventListener('offline', refreshPendingSyncBadge);
+    ftPage.ready(refreshPendingSyncBadge);
+    ftPage.on(window, 'sync-queue-updated', refreshPendingSyncBadge);
+    ftPage.on(window, 'online', refreshPendingSyncBadge);
+    ftPage.on(window, 'offline', refreshPendingSyncBadge);
   })();
 </script>

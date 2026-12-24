@@ -15,6 +15,7 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, models, transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.accounts.models import CustomUser
@@ -80,6 +81,20 @@ from apps.workflow.models import (
     WorkflowInstance,
     WorkflowStep,
 )
+
+
+def _leave_type(category, name):
+    """Ids differ between databases; an empty one has no leave types yet."""
+    existing = LeaveType.objects.filter(Q(category=category) | Q(name=name)).order_by("pk").first()
+    return existing or LeaveType.objects.create(
+        category=category, name=name, default_days_per_year=10)
+
+
+def _head_office():
+    branch = Branch.objects.order_by("pk").first()
+    if branch is None:
+        raise CommandError("Create a branch first, for example with: manage.py seed_data")
+    return branch
 
 
 class Command(BaseCommand):
@@ -426,7 +441,7 @@ class Command(BaseCommand):
 
     def _seed_employees(self, rng, record_metric):
         """Enrich all 41 employees, build tree hierarchy, assign safe assets and leave rules."""
-        branch = Branch.objects.get(id=1)
+        branch = _head_office()
         dept_mgmt = Department.objects.get(code="MGMT")
         dept_eng = Department.objects.get(code="ENG")
         dept_pmo = Department.objects.get(code="PMO")
@@ -665,8 +680,8 @@ class Command(BaseCommand):
 
     def _seed_leaves(self, rng, start_date, end_date, record_metric):
         """Create leave balances for 2026 and controlled leave requests."""
-        casual_type = LeaveType.objects.get(id=1)
-        sick_type = LeaveType.objects.get(id=2)
+        casual_type = _leave_type("casual", "Casual Leave")
+        sick_type = _leave_type("sick", "Sick Leave")
 
         active_profiles = EmployeeProfile.objects.filter(is_active=True).select_related("user", "master_employee")
         for prof in active_profiles:
@@ -788,7 +803,7 @@ class Command(BaseCommand):
 
     def _seed_attendance(self, rng, start_date, end_date, record_metric):
         """Generate realistic attendance across working days within period."""
-        branch = Branch.objects.get(id=1)
+        branch = _head_office()
         active_profiles = list(
             EmployeeProfile.objects.filter(is_active=True)
             .select_related("user", "master_employee")
@@ -840,7 +855,7 @@ class Command(BaseCommand):
                     ab_log, created = AttendanceAbsentLog.objects.get_or_create(
                         employee=prof,
                         date=curr_date,
-                        defaults={"leave_type_deducted": LeaveType.objects.get(id=1)},
+                        defaults={"leave_type_deducted": _leave_type("casual", "Casual Leave")},
                     )
                     if created:
                         record_metric("AttendanceAbsentLog", "created")
@@ -966,7 +981,7 @@ class Command(BaseCommand):
 
     def _seed_projects(self, rng, start_date, end_date, record_metric):
         """Create HVAC projects with in-progress, delayed, and completed states."""
-        branch = Branch.objects.get(id=1)
+        branch = _head_office()
         ptype, _ = ProjectType.objects.get_or_create(name="HVAC Installation")
         admin_user = CustomUser.objects.filter(role="admin").first()
 
@@ -1345,7 +1360,7 @@ class Command(BaseCommand):
 
     def _seed_payroll(self, rng, start_date, end_date, record_metric):
         """Create SalaryStructure, Components, Policy, Assignments, and July/August/September Runs."""
-        branch = Branch.objects.get(id=1)
+        branch = _head_office()
         admin_user = CustomUser.objects.filter(role="admin").first()
 
         # Payroll Policy
@@ -1457,7 +1472,8 @@ class Command(BaseCommand):
                         self.stdout.write(self.style.WARNING(f"Payroll sync notice for {r_name}: {exc}"))
 
                 # Progress workflow status if not Draft
-                if final_status != PayrollRunStatus.DRAFT and admin_user:
+                calculated = EmployeePayrollCalculation.objects.filter(payroll_run=prun).exists()
+                if final_status != PayrollRunStatus.DRAFT and admin_user and calculated:
                     PayrollService.transition_payroll_status(
                         prun,
                         PayrollRunStatus.REVIEW,

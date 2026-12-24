@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="{{ run.name|default:'Payroll Run' }}">
@@ -117,7 +117,7 @@
         </c-page-header>
         <!-- Visual Stepper Flow -->
         <c-card padding="sm">
-            <c-stepper step_count="7" 
+            <c-stepper clickable="false" step_count="7" 
                        current="{% if run.status == 'draft' %}{% if not run.calculations.exists %}1{% else %}3{% endif %}{% elif run.status == 'review' %}5{% elif run.status == 'approved_locked' %}6{% elif run.status == 'disbursed' %}7{% else %}1{% endif %}"
                        step1="Draft"
                        step2="Sync Inputs"

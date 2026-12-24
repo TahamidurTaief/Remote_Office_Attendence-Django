@@ -4,9 +4,10 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 lg:p-6 w-full space-y-6">
+<div id="list-results" data-ft-results="submit" class="space-y-6">
         <c-page-header title="Manager Delegations">
             <c-slot name="actions">
                 <c-button hx-get="{% url 'employees:delegation_create' %}"
@@ -72,4 +73,5 @@
         </c-table>
         <c-pagination :page_obj="page_obj"></c-pagination>
     </div>
+</div>
 </c-app-shell>

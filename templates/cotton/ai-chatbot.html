@@ -20,47 +20,7 @@
      class="fixed z-[90] select-none touch-none"
      :style="posX !== null && posY !== null ? ('left: ' + posX + 'px; top: ' + posY + 'px;') : ((window.innerWidth || 1024) < 768 ? 'bottom: calc(72px + env(safe-area-inset-bottom, 0px)); right: calc(1rem + env(safe-area-inset-right, 0px));' : 'bottom: calc(1rem + env(safe-area-inset-bottom, 0px)); right: calc(1rem + env(safe-area-inset-right, 0px));')">
 
-  {# ── Full Screen Red & Orange AI Wave Hover Overlay (Active ONLY on Hover when modal is closed and not dragging) ── #}
-  <template x-teleport="body">
-    <div x-show="hovering && !open && !isDragging"
-         x-transition:enter="transition ease-out duration-700"
-         x-transition:enter-start="opacity-0 scale-105"
-         x-transition:enter-end="opacity-100 scale-100"
-         x-transition:leave="transition ease-in duration-500"
-         x-transition:leave-start="opacity-100 scale-100"
-         x-transition:leave-end="opacity-0 scale-105"
-         class="fixed inset-0 pointer-events-none z-[85] overflow-hidden"
-         x-cloak>
-      
-      {# 1. Low Opacity Inward Ambient Glow focused at Top-Left #}
-      <div class="absolute inset-0 bg-orange-500/5 backdrop-blur-[0.5px] shadow-[inset_0_0_100px_rgba(249,115,22,0.08)]"></div>
-
-      {# 2. Top-Left Primary Low Opacity Ambient Wave #}
-      <div class="absolute -top-32 -left-32 w-[650px] h-[650px] rounded-full bg-orange-500/10 blur-3xl animate-pulse"
-            style="animation-duration: 6s;"></div>
-
-      {# 3. Ambient Colors Moving Around Screen Corners (Low Opacity) #}
-      <div class="absolute -top-32 -right-32 w-[500px] h-[500px] rounded-full bg-red-500/5 blur-3xl animate-pulse"
-            style="animation-duration: 8s; animation-delay: 1.5s;"></div>
-      <div class="absolute -bottom-32 -left-32 w-[550px] h-[550px] rounded-full bg-orange-500/5 blur-3xl animate-pulse"
-            style="animation-duration: 7s; animation-delay: 3s;"></div>
-      <div class="absolute -bottom-32 -right-32 w-[450px] h-[450px] rounded-full bg-red-500/5 blur-3xl animate-pulse"
-            style="animation-duration: 9s; animation-delay: 0.5s;"></div>
-
-      {# 4. Ultra-Clean Floating Red-Orange Badge #}
-      <div class="absolute bottom-20 right-6 flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-white/95 dark:bg-slate-900/95 border border-orange-500/40 shadow-2xl backdrop-blur-xl animate-bounce max-w-[calc(100vw-3rem)]"
-            style="animation-duration: 2.2s;">
-        <span class="relative flex h-2 w-2 shrink-0">
-          <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75"></span>
-          <span class="relative inline-flex rounded-full h-2 w-2 bg-orange-500"></span>
-        </span>
-        <span class="text-[11px] font-bold text-orange-600 dark:text-orange-400 truncate">
-          TaiefLab AI Assistant Ready
-        </span>
-        <i data-lucide="sparkles" class="w-3.5 h-3.5 text-orange-500 animate-spin shrink-0" style="animation-duration: 5s;"></i>
-      </div>
-    </div>
-  </template>
+  <div x-ref="wave"></div>
 
   {# ── Floating Launcher Button (Draggable & Interactive) ── #}
   <div class="relative group/launcher flex items-center justify-center">
@@ -87,7 +47,7 @@
             @pointerup="onPointerUp($event)"
             @pointercancel="onPointerCancel($event)"
             @click="handleButtonClick($event)"
-            @mouseenter="if (!isDragging) hovering = true"
+            @mouseenter="ftPanel($data, 'wave', $refs.wave); if (!isDragging) hovering = true"
             @mouseleave="hovering = false"
             class="relative w-12 h-12 rounded-full shadow-lg flex items-center justify-center p-0 overflow-hidden bg-white dark:bg-slate-900 border-2 border-white/60 dark:border-slate-700/60 transition-transform duration-150 select-none cursor-grab active:cursor-grabbing"
             :class="{

@@ -1,17 +1,26 @@
 """The public lead endpoint. Everything an attacker or a clumsy website may send."""
 import json
+import os
 import re
 import secrets
+import shutil
+import subprocess
+import sys
+import tempfile
 import time
 from datetime import timedelta
+from pathlib import Path
 from unittest.mock import patch
 
-from django.test import Client
+from django.conf import settings
+from django.core.cache import cache
+from django.test import Client, LiveServerTestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from apps.crm.models import InboundKey, InboundRequest, Lead
 from apps.crm.services import inbound
+from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 
 from .base import CRMTestCase
 
@@ -115,6 +124,19 @@ class InboundTests(CRMTestCase):
         self.assertEqual((response.status_code, response.json()), (503, {'error': 'try_again'}))
         self.assertNotIn('01711000001', ' '.join(logs.output))
 
+    def test_the_audit_log_names_the_lead_and_never_the_secret(self):
+        from apps.audit.models import AuditEvent
+        self.send()
+        lead = Lead.objects.get()
+        event = AuditEvent.objects.get(object_type='Lead', object_id=str(lead.pk), action='created')
+        self.assertEqual(event.ip_address, '127.0.0.1')
+        self.client.force_login(self.boss)
+        self.client.post(reverse('settings:integrations'), {'action': 'rotate', 'key': self.key.pk})
+        fresh = InboundKey.objects.get(pk=self.key.pk).secret
+        for row in AuditEvent.objects.filter(module='crm').values():
+            self.assertNotIn(self.secret, str(row))
+            self.assertNotIn(fresh, str(row))
+
     def test_secret_is_stored_encrypted_shown_once_and_rotated(self):
         from django.db import connection
         with connection.cursor() as cursor:
@@ -156,3 +178,53 @@ class InboundTests(CRMTestCase):
         self.assertEqual(self.browser.post(reverse('crm:lead_add'), {}).status_code, 403)
         from fieldtrack import urls
         self.assertTrue(re.search('inbound', str(urls.urlpatterns)))
+
+
+class DocumentedExampleTests(LiveServerDatabaseMixin, LiveServerTestCase):
+    """The examples of docs/crm_inbound_api.md run exactly as printed. Only the server name is replaced."""
+    TOOLS = {'bash': ('bash', 'openssl', 'curl'), 'js': ('node',), 'python': ()}
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        CRMTestCase.__dict__['setUpTestData'].__func__(type(self))
+        self.key, secret = inbound.create_key(self.tenant, name='Docs', unit=self.display, source=self.website)
+        self.environment = {**os.environ, 'CRM_KEY': self.key.key_id, 'CRM_SECRET': secret, 'NO_PROXY': '*'}
+        text = Path(settings.BASE_DIR, 'docs/crm_inbound_api.md').read_text(encoding='utf-8')
+        self.examples = {language: code.replace('https://trackme.signtechlimited.com', self.live_server_url)
+                         for language, code in re.findall(r'```(\w+)\n(.*?)```', text, re.S)}
+
+    person = CRMTestCase.__dict__['person']
+
+    @classmethod
+    def tearDownClass(cls):
+        super().tearDownClass()
+        wait_for_server_threads()
+
+    def run_example(self, language, *command, before='', after=''):
+        missing = [tool for tool in self.TOOLS[language] if not shutil.which(tool)]
+        if missing:
+            self.skipTest(f'{", ".join(missing)} is not installed')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, {'bash': 'a.sh', 'js': 'a.mjs', 'python': 'a.py'}[language])
+            path.write_text(before + self.examples[language] + after, encoding='utf-8', newline='\n')
+            done = subprocess.run([shutil.which(command[0]) or command[0], *command[1:], path.as_posix()], env=self.environment, capture_output=True, text=True,
+                                  encoding='utf-8', timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
+    def test_shell(self):
+        self.assertIn('{"status": "received"}', self.run_example('bash', 'bash'))
+        self.assertEqual(Lead.objects.get().details, {'model': 'OH75A'})
+
+    def test_node(self):
+        call = "\nconsole.log(await sendLead({ name: 'Rina \u09B0\u09BF\u09A8\u09BE', phone: '01711-000002' }, 'form-9'));\n"
+        self.assertEqual(self.run_example('js', 'node', after=call).strip(), 'true')
+        self.assertEqual(Lead.objects.get().name, 'Rina \u09b0\u09bf\u09a8\u09be')
+
+    def test_python(self):
+        call = "\n\nprint(send_lead({'name': 'Karim', 'phone': '01711-000003', 'message': 'x'}, 'form-3'))\n"
+        self.assertEqual(self.run_example('python', sys.executable, after=call).strip(), 'True')
+        self.assertEqual(Lead.objects.get().phone, '+8801711000003')
+        self.environment['CRM_SECRET'] = 'wrong'
+        self.assertEqual(self.run_example('python', sys.executable, after=call).strip(), 'False')

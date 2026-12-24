@@ -6,7 +6,7 @@ from django.contrib.auth.decorators import login_required
 from django.views.decorators.http import require_POST
 from apps.accounts.decorators import require_reauth
 from .models import BackupRecord, GoogleDriveConfig
-from .utils import create_backup
+from .utils import create_backup, remove_backup_files
 from .gdrive import upload_to_drive, test_drive_connection
 from .encryption import generate_wrapped_key, decrypt_file_to_bytes, unwrap_key
 
@@ -160,11 +160,7 @@ def test_drive_connection_view(request):
 @require_POST
 def delete_backup(request, pk):
     backup = get_object_or_404(BackupRecord, pk=pk)
-    if backup.file_path and os.path.exists(backup.file_path):
-        os.remove(backup.file_path)
-        db_filepath = backup.file_path.replace(".json", ".sqlite3")
-        if os.path.exists(db_filepath):
-            os.remove(db_filepath)
+    remove_backup_files(backup.file_path)
     backup.delete()
     messages.success(request, "Backup deleted.")
     return redirect("backups:backup_list")

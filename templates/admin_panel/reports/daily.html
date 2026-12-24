@@ -1,6 +1,7 @@
 {% load static %}
 <c-app-shell page_title="Daily Attendance Report | FieldTrack" active_href="{{ request.path }}">
 <div class="p-6 max-w-7xl mx-auto space-y-6" x-data="{ excelView: false }">
+<div id="list-results" data-ft-results="submit" class="space-y-6">
 
     <!-- Breadcrumb + Header -->
     <div class="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4" style="border-color: var(--border);">
@@ -234,7 +235,7 @@
                         {% if row.location %}
                             <span title="{{ row.location.address }}">{{ row.location.address|truncatechars:35 }}</span>
                         {% else %}
-                            <span class="text-slate-300">—</span>
+                            <span class="text-slate-400">—</span>
                         {% endif %}
                     </td>
                     <!-- Actions -->
@@ -271,8 +272,9 @@
         </c-table>
     </div>
 </div>
+</div>
 
-<script>
+<script data-ft-page>
   function triggerDailyDownload(event, fallbackUrl) {
     if (event) {
       event.stopPropagation();
@@ -305,7 +307,7 @@
       document.body.removeChild(a);
     } catch (e) {
       // Fallback: direct navigation
-      window.location.assign(fallbackUrl);
+      ftPage.visit(fallbackUrl);
     }
   }
 

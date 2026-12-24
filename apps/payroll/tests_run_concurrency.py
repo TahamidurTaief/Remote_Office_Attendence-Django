@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db import close_old_connections, connection, transaction
+from django.db import connections, connection, transaction
 from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -219,16 +219,16 @@ class PayrollRunPostgreSQLConcurrencyTests(TransactionTestCase):
         adj_result = []
 
         def _approver():
-            close_old_connections()
+            connections.close_all()
             with transaction.atomic():
                 locked_run = PayrollRun.objects.select_for_update().get(pk=run.pk)
                 lock_acquired.set()
                 release_approval.wait(timeout=5)
                 PayrollService.transition_payroll_status(locked_run, PayrollRunStatus.APPROVED_LOCKED, admin)
-            close_old_connections()
+            connections.close_all()
 
         def _adjuster():
-            close_old_connections()
+            connections.close_all()
             lock_acquired.wait(timeout=5)
             try:
                 with transaction.atomic():
@@ -249,7 +249,7 @@ class PayrollRunPostgreSQLConcurrencyTests(TransactionTestCase):
             except ValidationError:
                 adj_result.append("rejected")
             finally:
-                close_old_connections()
+                connections.close_all()
 
         t_app = threading.Thread(target=_approver)
         t_adj = threading.Thread(target=_adjuster)

@@ -180,7 +180,7 @@ class AdminLiveAttendanceBoardTests(TestCase):
         self.assertIn("Admin Live Branch A", html)
         self.assertIn("Inside Geofence", html)
         self.assertIn(reverse("attendance:live_locations"), html)
-        self.assertIn("window.location.reload()", html)
+        self.assertIn("ftPage.reload()", html)
         self.assertIn(f'href="{url}"', html)
         self.assertNotIn('href="/attendance/status/"', html)
 

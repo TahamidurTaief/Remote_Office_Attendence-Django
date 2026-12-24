@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.mixins import AccessMixin
+from apps.audit.utils import get_trusted_client_ip
 from apps.accounts.mixins import AdminRequiredMixin
 from django.views.generic import ListView, CreateView, UpdateView, DetailView, View
 from django.shortcuts import render, redirect, get_object_or_404
@@ -37,7 +38,7 @@ def get_item(dictionary, key):
 
 
 def log_rbac_event(actor, action, target=None, summary="", request=None, before=None, after=None):
-    ip = request.META.get('REMOTE_ADDR') if request else None
+    ip = get_trusted_client_ip(request) or None
     AuditService.log_event(
         actor=actor,
         action=action,

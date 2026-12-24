@@ -9,7 +9,7 @@
             <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
             <span>Restore Selected</span>
         </button>
-        <button type="submit" name="bulk_action" value="permanent_delete" @click.prevent="window.confirmAction('Are you sure you want to permanently delete the selected records? This is destructive and irreversible.', () => $el.form.submit())" class="ft-btn ft-btn-ghost ft-btn-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center gap-1">
+        <button type="submit" name="bulk_action" value="permanent_delete" @click.prevent="window.confirmAction('Are you sure you want to permanently delete the selected records? This is destructive and irreversible.', () => $el.form.requestSubmit($el))" class="ft-btn ft-btn-ghost ft-btn-sm text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 flex items-center gap-1">
             <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
             <span>Permanently Delete Selected</span>
         </button>

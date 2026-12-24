@@ -5,6 +5,9 @@
     <script defer src="{% static 'js/webview_env.js' %}"></script>
     <script defer src="{% static 'js/location_guard.js' %}"></script>
     <script defer src="{% static 'js/location_tracker.js' %}"></script>
+    <script id="ft-needs-location" data-ft-page>
+      ftPage.ready(() => { LocationGuard.enter(); ftPage.leave(() => window.LocationTracker?.clearTimers()); });
+    </script>
   </c-slot>
 <div class="max-w-md mx-auto space-y-3 pb-16 select-none">
 
@@ -13,7 +16,7 @@
     {# Left: Back Button & Title #}
     <div class="flex items-center gap-3">
       <a href="{% url 'staff:home' %}"
-         class="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-xs hover:bg-slate-50 transition-transform active:scale-90"
+         class="ft-tap w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-xs hover:bg-slate-50 transition-transform active:scale-90"
          aria-label="Back to Home">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </a>
@@ -31,12 +34,10 @@
     <div class="flex items-center gap-2">
       <button type="button"
               @click="$dispatch('open-drawer-notifications')"
-              class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative"
+              class="ft-tap w-10 h-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative"
               aria-label="Notifications">
         <i data-lucide="bell" class="w-5 h-5"></i>
-        <span class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">
-          {{ unread_notifications|default:2 }}
-        </span>
+        {% if unread_notifications and unread_notifications|stringformat:'s' != '0' %}<span data-notif-badge class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">{{ unread_notifications }}</span>{% endif %}
       </button>
 
       <div class="relative">
@@ -58,14 +59,14 @@
     <button type="button"
             id="tab-btn-office"
             onclick="switchAttendanceType('office')"
-            class="flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs">
+            class="ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs">
       <i data-lucide="building-2" class="w-4 h-4"></i>
       <span>Office</span>
     </button>
     <button type="button"
             id="tab-btn-field"
             onclick="switchAttendanceType('field')"
-            class="flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all">
+            class="ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all">
       <i data-lucide="flag" class="w-4 h-4"></i>
       <span>Field Visit</span>
     </button>
@@ -291,7 +292,7 @@
         <div class="w-8 h-8 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-[#16A34A] border-2 border-emerald-400 dark:border-emerald-600 flex items-center justify-center mb-1">
           <i data-lucide="clock" class="w-4 h-4"></i>
         </div>
-        <p class="text-[10px] text-slate-400 font-medium">Shift starts</p>
+        <p class="text-[10px] text-slate-400 font-medium truncate">Shift starts</p>
         <p class="text-[11px] font-bold text-slate-800 dark:text-white">
           {{ branch.schedule.office_start_time|ft_time|default:"09:00 AM" }}
         </p>
@@ -303,7 +304,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ active_session.check_in_time|ft_time }}
           </p>
@@ -311,7 +312,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ today_attendance.check_in_time|ft_time }}
           </p>
@@ -319,7 +320,7 @@
           <div class="w-8 h-8 rounded-full bg-orange-50 dark:bg-orange-950/50 text-[#F97316] border-2 border-orange-400 dark:border-orange-600 flex items-center justify-center mb-1">
             <i data-lucide="clock" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-in</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-in</p>
           <p class="text-[11px] font-bold text-[#F97316]">Pending</p>
         {% endif %}
       </div>
@@ -330,7 +331,7 @@
           <div class="w-8 h-8 rounded-full bg-emerald-50 text-emerald-600 border-2 border-emerald-400 flex items-center justify-center mb-1">
             <i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-out</p>
           <p class="text-[11px] font-bold text-emerald-600">
             {{ today_attendance.check_out_time|ft_time }}
           </p>
@@ -338,7 +339,7 @@
           <div class="w-8 h-8 rounded-full bg-slate-50 dark:bg-slate-800 text-slate-400 border-2 border-slate-300 dark:border-slate-600 flex items-center justify-center mb-1">
             <i data-lucide="clock" class="w-4 h-4"></i>
           </div>
-          <p class="text-[10px] text-slate-400 font-medium">Check-out</p>
+          <p class="text-[10px] text-slate-400 font-medium truncate">Check-out</p>
           <p class="text-[11px] font-bold text-slate-800 dark:text-white">
             {{ branch.schedule.office_end_time|ft_time|default:"06:00 PM" }}
           </p>
@@ -351,7 +352,7 @@
   <div class="mt-3">
     <div class="flex items-center justify-between mb-2">
       <h3 class="text-xs font-bold text-slate-900 dark:text-white">Recent Attendance</h3>
-      <a href="{% url 'staff:attendance' %}" class="text-xs font-semibold text-[#1877F2] hover:underline">View all</a>
+      <a href="{% url 'staff:attendance' %}" class="ft-tap text-xs font-semibold text-[#1877F2] hover:underline">View all</a>
     </div>
 
     <div class="space-y-2">
@@ -366,85 +367,35 @@
               <p class="text-xs font-bold text-slate-900 dark:text-white truncate">
                 {{ att.date|ft_date }}
               </p>
-              <p class="text-[10px] text-slate-400 font-medium">
+              <p class="text-[10px] text-slate-400 font-medium truncate">
                 {{ att.date|date:"l" }}
               </p>
             </div>
           </div>
           <div class="flex items-center gap-2 shrink-0">
             {% if att.status == 'late' %}
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-[#F97316] border border-orange-200">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-[#C2410C] border border-orange-200">
                 Late
               </span>
             {% else %}
-              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#10B981] border border-emerald-200">
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#047857] border border-emerald-200">
                 Present
               </span>
             {% endif %}
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums">
+            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 tabular-nums max-[379px]:max-w-[72px] text-right">
               {{ att.check_in_time|ft_time }} – {{ att.check_out_time|ft_time|default:"Active" }}
             </span>
             <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600"></i>
           </div>
         </a>
       {% empty %}
-        {# Fallback mock rows matching reference Image 3 #}
-        <div class="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-xl bg-emerald-50 text-[#10B981] flex items-center justify-center shrink-0">
-              <i data-lucide="calendar" class="w-4 h-4"></i>
-            </div>
-            <div>
-              <p class="text-xs font-bold text-slate-900 dark:text-white">Sep 03, 2026</p>
-              <p class="text-[10px] text-slate-400 font-medium">Thursday</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#10B981] border border-emerald-200">Present</span>
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400">09:04 AM – 06:10 PM</span>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i>
-          </div>
-        </div>
-
-        <div class="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-xl bg-orange-50 text-[#F97316] flex items-center justify-center shrink-0">
-              <i data-lucide="calendar" class="w-4 h-4"></i>
-            </div>
-            <div>
-              <p class="text-xs font-bold text-slate-900 dark:text-white">Sep 02, 2026</p>
-              <p class="text-[10px] text-slate-400 font-medium">Wednesday</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-orange-50 text-[#F97316] border border-orange-200">Late</span>
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400">09:22 AM – 06:02 PM</span>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i>
-          </div>
-        </div>
-
-        <div class="bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 rounded-2xl p-3 flex items-center justify-between shadow-xs">
-          <div class="flex items-center gap-3 min-w-0">
-            <div class="w-9 h-9 rounded-xl bg-emerald-50 text-[#10B981] flex items-center justify-center shrink-0">
-              <i data-lucide="calendar" class="w-4 h-4"></i>
-            </div>
-            <div>
-              <p class="text-xs font-bold text-slate-900 dark:text-white">Sep 01, 2026</p>
-              <p class="text-[10px] text-slate-400 font-medium">Tuesday</p>
-            </div>
-          </div>
-          <div class="flex items-center gap-2">
-            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-[#10B981] border border-emerald-200">Present</span>
-            <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400">08:57 AM – 06:05 PM</span>
-            <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300"></i>
-          </div>
-        </div>
+        <c-empty-state icon="calendar" title="No attendance yet" description="Your check-ins of the last days appear here."></c-empty-state>
       {% endfor %}
     </div>
   </div>
 
   {# ── 9. Android Bottom Navigation (< 768px) ─────────────────────────── #}
-  <c-bottom-nav active_tab="attendance" :unread_notifications="unread_notifications"></c-bottom-nav>
+
 </div>
 
 <c-forgot-checkout-sheet></c-forgot-checkout-sheet>
@@ -452,21 +403,21 @@
 <c-slot name="scripts">
 <script src="{% static 'js/punch_draft.js' %}"></script>
 {{ office_config|json_script:"office-config-data" }}
-<script>
-  const CURRENT_USER_ID = {{ request.user.id|default:"null" }};
-  let isGpsReady = false;
-  let isPhotoReady = false;
-  const photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
-  const officeConfig = (function () {
+<script data-ft-page>
+  var CURRENT_USER_ID = {{ request.user.id|default:"null" }};
+  var isGpsReady = false;
+  var isPhotoReady = false;
+  var photoRequired = {% if policy.photo_required %}true{% else %}false{% endif %};
+  var officeConfig = (function () {
     const el = document.getElementById('office-config-data');
     if (!el) return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' };
     try { return JSON.parse(el.textContent); } catch (e) { return { is_usable: false, message: 'Office proximity unavailable—office location needs configuration.' }; }
   })();
-  let officeLat = officeConfig.latitude;
-  let officeLng = officeConfig.longitude;
-  const ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
-  let pendingOfflineCheckInUuid = null;
-  let watchId = null;
+  var officeLat = officeConfig.latitude;
+  var officeLng = officeConfig.longitude;
+  var ACTIVE_SESSION_ID = {% if active_session %}{{ active_session.id }}{% else %}null{% endif %};
+  var pendingOfflineCheckInUuid = null;
+  var watchId = null;
 
   // 1. Live Clock
   function updateCheckinClock() {
@@ -514,11 +465,11 @@
     typeInput.value = type;
 
     if (type === 'office') {
-      officeBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs';
-      fieldBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all';
+      officeBtn.className = 'ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs';
+      fieldBtn.className = 'ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all';
     } else {
-      fieldBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs';
-      officeBtn.className = 'flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all';
+      fieldBtn.className = 'ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs';
+      officeBtn.className = 'ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all';
     }
     persistPunchDraft();
   }
@@ -555,9 +506,10 @@
     });
   }
 
-  let locationCapturedAt = null;
+  var locationCapturedAt = null;
 
   async function startGPS() {
+    const field = document.getElementById('id_latitude');  // gone when the person opened another page meanwhile
     const retryBtn = document.getElementById('gps-retry-btn');
     const loadingTitle = document.getElementById('gps-loading-title');
     const loadingSubtitle = document.getElementById('gps-loading-subtitle');
@@ -574,6 +526,7 @@
         targetAccuracyMeters: 50,
         maxDurationMs: 15000
       });
+      if (!field.isConnected) return;
       if (fixRes && fixRes.ok && fixRes.coords) {
         locationCapturedAt = fixRes.coords.capturedAt || new Date(fixRes.coords.timestamp || Date.now()).toISOString();
         handleLocationSuccess({ coords: fixRes.coords, timestamp: fixRes.coords.timestamp });
@@ -607,6 +560,7 @@
         timeout: 15000,
         maximumAge: 0
       });
+      if (!field.isConnected) return;
       if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
         throw new Error('GPS accuracy out of bounds');
       }
@@ -614,6 +568,7 @@
       locationCapturedAt = new Date(sampleTs).toISOString();
       handleLocationSuccess(pos);
     } catch (err) {
+      if (!field.isConnected) return;
       isGpsReady = false;
       locationCapturedAt = null;
       handleLocationError(err);
@@ -624,7 +579,8 @@
     const lat = Number(position.coords.latitude);
     const lng = Number(position.coords.longitude);
     const acc = Number(position.coords.accuracy);
-    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
+    const addressField = document.getElementById('id_address');
+    if (!addressField || !Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(acc) || acc <= 0) {
       return;
     }
     const sampleTs = (Number.isFinite(position.timestamp) && position.timestamp > 0) ? position.timestamp : Date.now();
@@ -702,7 +658,7 @@
     .then(r => r.json())
     .then(data => {
       if (data && data.display_name) {
-        document.getElementById('id_address').value = data.display_name;
+        addressField.value = data.display_name;
         if (liveAddrEl) {
           liveAddrEl.textContent = data.display_name;
           liveAddrEl.dataset.resolved = 'true';
@@ -711,7 +667,7 @@
     })
     .catch(() => {
       const fallback = `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
-      document.getElementById('id_address').value = fallback;
+      addressField.value = fallback;
       if (liveAddrEl && !liveAddrEl.dataset.resolved) {
         liveAddrEl.textContent = fallback;
       }
@@ -745,10 +701,10 @@
   }
 
   // 5. Photo Handling & State Preservation
-  let activePreparedPhoto = null;
-  let activePunchUuid = null;
-  let activeCaptureTimestamp = null;
-  let activePunchEventTime = null;
+  var activePreparedPhoto = null;
+  var activePunchUuid = null;
+  var activeCaptureTimestamp = null;
+  var activePunchEventTime = null;
 
   async function handlePhotoSelect(input) {
     if (input.files && input.files[0]) {
@@ -880,6 +836,11 @@
   }
 
   // 7. Form Submission
+  function leftBeforeSending() {
+    if (window.showToast) showToast('You left the page before your location was found. Nothing was sent.', 'warning');
+    return null;
+  }
+
   async function acquireFreshLocationOnSubmit(btn, defaultBtnHtml) {
     btn.disabled = true;
     btn.innerHTML = '<i data-lucide="loader" class="w-5 h-5 animate-spin"></i> Getting GPS...';
@@ -891,6 +852,7 @@
         targetAccuracyMeters: 50,
         maxDurationMs: 10000
       });
+      if (!btn.isConnected) return leftBeforeSending();
       if (fixRes && fixRes.ok && fixRes.coords) {
         const lat = Number(fixRes.coords.latitude);
         const lng = Number(fixRes.coords.longitude);
@@ -926,6 +888,7 @@
         timeout: 10000,
         maximumAge: 0
       });
+      if (!btn.isConnected) return leftBeforeSending();
       if (!pos || !pos.coords || !Number.isFinite(pos.coords.accuracy) || pos.coords.accuracy <= 0 || pos.coords.accuracy > 100) {
         throw new Error('GPS accuracy out of bounds');
       }
@@ -940,6 +903,7 @@
         capturedAt
       };
     } catch (err) {
+      if (!btn.isConnected) return leftBeforeSending();
       btn.disabled = false;
       btn.innerHTML = defaultBtnHtml;
       if (window.lucide) lucide.createIcons();
@@ -963,6 +927,10 @@
     const defaultBtnHtml = '<i data-lucide="fingerprint" class="w-5 h-5"></i> Check In Now';
     const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
     if (!freshFix) return;
+    // Read everything now: if the person opens another page, a weak connection must still be able to store this punch.
+    const address = document.getElementById('id_address').value || 'Verified Branch Location';
+    const punchType = document.getElementById('id_attendance_type')?.value || 'office';
+    const photo = activePreparedPhoto, photoFile = document.getElementById('camera-input')?.files[0];
 
     const lat = freshFix.lat;
     const lng = freshFix.lng;
@@ -1005,8 +973,8 @@
           latitude: lat,
           longitude: lng,
           accuracy: acc,
-          address: document.getElementById('id_address').value || 'Verified Branch Location',
-          type: document.getElementById('id_attendance_type').value || 'office',
+          address: address,
+          type: punchType,
           sync_uuid: sync_uuid,
           submission_mode: 'offline',
           is_offline_queued: true,
@@ -1016,7 +984,7 @@
         }).then(() => {
           clearPunchDraft();
           if (window.showToast) showToast(toastMessage || 'Offline check-in saved locally. Will sync when back online.', 'info');
-          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-in: ' + err, 'error');
           btn.disabled = false;
@@ -1024,15 +992,14 @@
         });
       };
 
-      if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
+      if (photo && typeof photo.getDataUrl === 'function') {
         try {
-          const photoBase64 = await activePreparedPhoto.getDataUrl();
+          const photoBase64 = await photo.getDataUrl();
           enqueue(photoBase64);
         } catch (e) {
           enqueue(null);
         }
       } else {
-        const photoFile = document.getElementById('camera-input').files[0];
         if (photoFile) {
           const reader = new FileReader();
           reader.onload = function(e) { enqueue(e.target.result); };
@@ -1053,8 +1020,8 @@
     formData.append('latitude', lat);
     formData.append('longitude', lng);
     formData.append('accuracy', acc);
-    formData.append('address', document.getElementById('id_address').value || 'Verified Branch Location');
-    formData.append('type', document.getElementById('id_attendance_type').value || 'office');
+    formData.append('address', address);
+    formData.append('type', punchType);
     formData.append('sync_uuid', sync_uuid);
     formData.append('submission_mode', 'online');
     formData.append('is_offline_queued', 'false');
@@ -1073,10 +1040,9 @@
       formData.append('expected_office_radius', officeConfig.radius_meters);
     }
 
-    if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
-      formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
+    if (photo && (photo.file || photo.blob)) {
+      formData.append('photo', photo.file || photo.blob, 'attendance.jpg');
     } else {
-      const photoFile = document.getElementById('camera-input').files[0];
       if (photoFile) formData.append('photo', photoFile);
     }
 
@@ -1099,7 +1065,7 @@
       ciResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        setTimeout(() => { window.location.href = res.url; }, 1000);
+        if (btn.isConnected) ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1107,7 +1073,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          setTimeout(() => { window.location.href = '/login/'; }, 1000);
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1118,7 +1084,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Check-in completed successfully!', 'success');
-        setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
+        if (btn.isConnected) ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (data.office_config) {
           Object.assign(officeConfig, data.office_config);
@@ -1147,7 +1113,7 @@
           window.openForgotCheckoutModal(data.unresolved_session_id);
         }
         if (data.error && data.error.includes('already checked in')) {
-          setTimeout(() => { window.location.reload(); }, 1200);
+          if (btn.isConnected) ftPage.after(1200, () => ftPage.reload());
           return;
         }
         btn.disabled = false;
@@ -1179,6 +1145,10 @@
     const defaultBtnHtml = '<i data-lucide="log-out" class="w-5 h-5"></i> Check Out Now';
     const freshFix = await acquireFreshLocationOnSubmit(btn, defaultBtnHtml);
     if (!freshFix) return;
+    // Read everything now: if the person opens another page, a weak connection must still be able to store this punch.
+    const address = document.getElementById('id_address').value || 'Verified Branch Location';
+    const punchType = document.getElementById('id_attendance_type')?.value || 'office';
+    const photo = activePreparedPhoto, photoFile = document.getElementById('camera-input')?.files[0];
 
     const lat = freshFix.lat;
     const lng = freshFix.lng;
@@ -1222,7 +1192,7 @@
           latitude: lat,
           longitude: lng,
           accuracy: acc,
-          address: document.getElementById('id_address').value || 'Verified Branch Location',
+          address: address,
           sync_uuid: sync_uuid,
           submission_mode: 'offline',
           is_offline_queued: true,
@@ -1238,7 +1208,7 @@
         }
         window.queueOfflineAction(offlinePayload).then(() => {
           if (window.showToast) showToast(toastMessage || 'Offline check-out saved locally. Will sync when back online.', 'info');
-          setTimeout(() => { window.location.href = '/staff/home/'; }, 1000);
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/staff/home/'));
         }).catch(err => {
           if (window.showToast) showToast('Failed to save offline check-out: ' + err, 'error');
           btn.disabled = false;
@@ -1246,15 +1216,14 @@
         });
       };
 
-      if (activePreparedPhoto && typeof activePreparedPhoto.getDataUrl === 'function') {
+      if (photo && typeof photo.getDataUrl === 'function') {
         try {
-          const photoBase64 = await activePreparedPhoto.getDataUrl();
+          const photoBase64 = await photo.getDataUrl();
           enqueue(photoBase64);
         } catch (e) {
           enqueue(null);
         }
       } else {
-        const photoFile = document.getElementById('camera-input').files[0];
         if (photoFile) {
           const reader = new FileReader();
           reader.onload = function(e) { enqueue(e.target.result); };
@@ -1318,10 +1287,9 @@
       formData.append('depends_on_sync_uuid', targetDependsOnSyncUuid);
     }
 
-    if (activePreparedPhoto && (activePreparedPhoto.file || activePreparedPhoto.blob)) {
-      formData.append('photo', activePreparedPhoto.file || activePreparedPhoto.blob, 'attendance.jpg');
+    if (photo && (photo.file || photo.blob)) {
+      formData.append('photo', photo.file || photo.blob, 'attendance.jpg');
     } else {
-      const photoFile = document.getElementById('camera-input').files[0];
       if (photoFile) formData.append('photo', photoFile);
     }
 
@@ -1344,7 +1312,7 @@
       coResponseReceived = true;
       if (res.redirected && res.url && res.url.includes('/login')) {
         if (window.showToast) showToast('Session expired. Redirecting to login...', 'warning');
-        setTimeout(() => { window.location.href = res.url; }, 1000);
+        if (btn.isConnected) ftPage.after(1000, () => ftPage.visit(res.url));
         return { success: false, error: 'Session expired' };
       }
       const ct = res.headers.get('content-type') || '';
@@ -1352,7 +1320,7 @@
         const text = await res.text();
         if (text.includes('<!DOCTYPE') || text.includes('<html') || text.includes('login')) {
           if (window.showToast) showToast('Session expired. Please log in again.', 'warning');
-          setTimeout(() => { window.location.href = '/login/'; }, 1000);
+          if (btn.isConnected) ftPage.after(1000, () => ftPage.visit('/login/'));
           return { success: false, error: 'Session expired' };
         }
         throw new Error('Unexpected response format from server');
@@ -1363,7 +1331,7 @@
       if (data.success) {
         clearPunchDraft();
         if (window.showToast) showToast('Checked out successfully!', 'success');
-        setTimeout(() => { window.location.href = '/staff/home/'; }, 800);
+        if (btn.isConnected) ftPage.after(800, () => ftPage.visit('/staff/home/'));
       } else {
         if (window.showToast) showToast(data.error || 'Check-out failed', 'error');
         if (data.code === 'UNRESOLVED_PREVIOUS_SESSION' && data.unresolved_session_id && window.openForgotCheckoutModal) {
@@ -1387,7 +1355,7 @@
   }
 
   // 8. Lifecycle Initialization
-  document.addEventListener('DOMContentLoaded', async () => {
+  ftPage.ready(async () => {
     if (!ACTIVE_SESSION_ID && window.PunchDraft && CURRENT_USER_ID !== null) {
       const draft = window.PunchDraft.load(Date.now(), CURRENT_USER_ID);
       if (draft) {
@@ -1405,7 +1373,7 @@
     if (draftProjectEl) draftProjectEl.addEventListener('change', persistPunchDraft);
 
     updateCheckinClock();
-    setInterval(updateCheckinClock, 1000);
+    ftPage.every(1000, updateCheckinClock);
     startGPS();
 
     if (!ACTIVE_SESSION_ID && window.FieldTrackDB && typeof window.FieldTrackDB.getActiveOfflineCheckIn === 'function') {

@@ -43,6 +43,7 @@
     </div>
     <div id="crm-list" class="ft-card overflow-hidden" aria-live="polite">{% include 'crm/_list_body.html' %}</div>
     {% if view.bulk and may.edit %}{% include 'crm/_bulk.html' %}{% endif %}
+    {% if assignees %}{% include 'crm/_people.html' %}{% endif %}
   </div>
   <c-modal id="save-view" title="Save this view" size="sm">
     <form method="post" action="{% url 'crm:save_view' %}" class="space-y-4" x-data @submit="$refs.query.value = window.location.search">

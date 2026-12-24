@@ -12,6 +12,7 @@
         </c-page-header>
 
         {% if projects %}
+        <div id="list-results" data-ft-results class="space-y-4">
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
             {% for project in projects %}
             <c-card padding="md" extra_class="flex flex-col justify-between gap-4">
@@ -48,6 +49,7 @@
             <c-pagination :page_obj="page_obj"></c-pagination>
         </div>
         {% endif %}
+        </div>
         {% else %}
         <c-card padding="lg">
             <c-empty-state icon="bar-chart-2" title="No projects available" description="You do not have access to any projects yet, or no projects have been created.">

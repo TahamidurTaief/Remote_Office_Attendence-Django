@@ -61,8 +61,9 @@ class MobileWebBackupIntegrationTests(TestCase):
         self.assertEqual(resp["Pragma"], "no-cache")
         self.assertEqual(resp["X-Content-Type-Options"], "nosniff")
 
-        body = b"".join(resp.streaming_content) if resp.streaming else resp.content
-        resp.close()
+        # Reading the stream to its end closes the response. Calling close() by hand would also run
+        # close_old_connections, which drops the PostgreSQL connection that holds this test's transaction.
+        body = resp.getvalue()
         with zipfile.ZipFile(io.BytesIO(body), "r") as zf:
             self.assertIn("manifest.json", zf.namelist())
 
@@ -74,7 +75,7 @@ class MobileWebBackupIntegrationTests(TestCase):
         self.assertEqual(dl["Content-Type"], "application/zip")
         self.assertIn("private", dl["Cache-Control"])
         self.assertIn("no-store", dl["Cache-Control"])
-        dl.close()
+        self.assertEqual(dl.getvalue(), body)
 
     def test_2_expired_session_blocks_import_and_retry_prevents_duplicate_execution(self):
         from django.test import Client

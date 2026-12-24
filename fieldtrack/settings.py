@@ -128,6 +128,12 @@ SECURE_HSTS_PRELOAD = _parse_env_bool('SECURE_HSTS_PRELOAD', False)
 # W021: browsers only preload registrable domains; this app is served from a subdomain.
 SILENCED_SYSTEM_CHECKS = ['security.W021']
 TRUST_X_FORWARDED_FOR = os.getenv('TRUST_X_FORWARDED_FOR', 'False').lower() in ('true', '1', 'yes')
+# X-Forwarded-For is believed only when the connection comes from here. The default fits a proxy on the same machine or
+# Docker network. Where visitors connect from such a network without a proxy, set it to the address of the proxy alone.
+TRUSTED_PROXY_NETWORKS = _parse_comma_separated(os.getenv('TRUSTED_PROXY_NETWORKS')) or [
+    '127.0.0.0/8', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16', '::1/128', 'fc00::/7']
+# Tells the browser console which inline scripts a stricter Content-Security-Policy would block. Blocks nothing itself.
+CSP_REPORT_ONLY_STRICT = _parse_env_bool('CSP_REPORT_ONLY', True)
 
 # Browsers on these sites may call the inbound lead API directly; everybody else has to go through a server.
 CRM_INBOUND_ORIGINS = _parse_comma_separated(os.getenv('CRM_INBOUND_ORIGINS')) or [
@@ -176,6 +182,7 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     'django.middleware.gzip.GZipMiddleware',
     'fieldtrack.html_minify.HtmlWhitespaceMiddleware',
+    'fieldtrack.partials.PartialPageMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'fieldtrack.csp.ContentSecurityPolicyMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
@@ -183,6 +190,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    'fieldtrack.private_pages.PrivatePagesMiddleware',
     'apps.accounts.middleware.ThrottledSessionExpiryMiddleware',
     'apps.tenants.middleware.TenantMiddleware',
     'apps.audit.middleware.AuditRequestContextMiddleware',

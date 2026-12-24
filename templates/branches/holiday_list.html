@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Holidays">
@@ -28,6 +28,8 @@
             </c-filter-bar>
         </c-card>
 
+        <div id="list-results" data-ft-results class="space-y-4">
+
         <!-- Table -->
         <c-card padding="none">
             <div class="overflow-x-auto">
@@ -47,7 +49,7 @@
                                 <span class="font-semibold text-xs" style="color:var(--text)">{{ holiday.name }}</span>
                             </td>
                             <td>
-                                <span class="text-xs" style="color:var(--text-secondary)">{{ holiday.date }}</span>
+                                <span class="text-xs" style="color:var(--text-secondary)">{{ holiday.date|ft_date }}</span>
                             </td>
                             <td>
                                 {% if holiday.branch %}
@@ -97,5 +99,6 @@
             </div>
             {% endif %}
         </c-card>
+        </div>
     </div>
 </c-app-shell>

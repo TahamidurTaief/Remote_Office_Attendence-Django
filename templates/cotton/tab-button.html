@@ -2,6 +2,7 @@
 Props:
 - label: tab text
 - count: optional badge count
+- count_key: name in the ft:counts event that updates it
 - icon: optional Lucide icon name
 - is_active: boolean/string
 - active: boolean/string
@@ -11,11 +12,11 @@ Props:
 - extra_class: extra CSS classes
 - attrs: passed to button or anchor
 {% endcomment %}
-<c-vars label="" count="" icon="" is_active="" active="" active_condition="" href="" variant="underline" extra_class="" />
+<c-vars label="" count="" count_key="" icon="" is_active="" active="" active_condition="" href="" variant="underline" extra_class="" />
 
 {% if href %}
 <a href="{{ href }}"
-  class="px-3.5 py-2 text-[12px] font-semibold transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap min-h-[36px] sm:min-h-[32px] select-none {% if is_active == 'true' or is_active == True or active == 'true' or active == True %}{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}{% else %}{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}{% endif %} {{ extra_class }}"
+  class="px-3.5 py-2 text-[12px] font-semibold transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap min-h-[44px] sm:min-h-[32px] select-none {% if is_active == 'true' or is_active == True or active == 'true' or active == True %}{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}{% else %}{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}{% endif %} {{ extra_class }}"
   {% if active_condition %}
   :class="{{ active_condition }} ? '{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}' : '{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}'"
   {% endif %}
@@ -24,12 +25,12 @@ Props:
   {% if label %}<span>{{ label }}</span>{% endif %}
   {{ slot }}
   {% if count is not None and count != '' %}
-    <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 font-mono text-slate-600 dark:text-slate-400">{{ count }}</span>
+    <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 font-mono text-slate-600 dark:text-slate-400"{% if count_key %} data-ft-count="{{ count_key }}"{% endif %}>{{ count }}</span>
   {% endif %}
 </a>
 {% else %}
 <button type="button"
-  class="px-3.5 py-2 text-[12px] font-semibold transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap min-h-[36px] sm:min-h-[32px] select-none {% if is_active == 'true' or is_active == True or active == 'true' or active == True %}{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}{% else %}{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}{% endif %} {{ extra_class }}"
+  class="px-3.5 py-2 text-[12px] font-semibold transition-all duration-150 cursor-pointer flex items-center gap-1.5 whitespace-nowrap min-h-[44px] sm:min-h-[32px] select-none {% if is_active == 'true' or is_active == True or active == 'true' or active == True %}{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}{% else %}{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}{% endif %} {{ extra_class }}"
   {% if active_condition %}
   :class="{{ active_condition }} ? '{% if variant == 'pill' %}bg-primary/10 text-primary font-bold rounded-lg{% else %}border-b-2 border-primary text-primary font-bold{% endif %}' : '{% if variant == 'pill' %}bg-transparent text-slate-500 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200 rounded-lg{% else %}border-b-2 border-transparent text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200{% endif %}'"
   {% endif %}
@@ -38,7 +39,7 @@ Props:
   {% if label %}<span>{{ label }}</span>{% endif %}
   {{ slot }}
   {% if count is not None and count != '' %}
-    <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 font-mono text-slate-600 dark:text-slate-400">{{ count }}</span>
+    <span class="px-1.5 py-0.2 rounded-full text-[10px] bg-slate-100 dark:bg-slate-800 font-mono text-slate-600 dark:text-slate-400"{% if count_key %} data-ft-count="{{ count_key }}"{% endif %}>{{ count }}</span>
   {% endif %}
 </button>
 {% endif %}

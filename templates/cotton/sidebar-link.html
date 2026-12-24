@@ -1,8 +1,8 @@
 {% load ui_tags %}<c-vars href="" label="" icon="" key="" pinned="" pinnable="" is_active="" badge="" search="" level="2"></c-vars>
 {% comment %} c-sidebar-link — one page in the sidebar. level 1 is a top-level page, 2 a page inside a dropdown. sidebar.js adds the search filter to rows with data-search and the pin button to rows with data-pinnable. {% endcomment %}
-{% spaceless %}<div class="{% if level == '1' %}relative{% else %}ft-submenu-item{% if is_active %} active{% endif %}{% endif %}" data-search="{{ search|default:label }}"{% if pinnable %} data-pinnable="{{ key }}"{% if pinned %} data-is-pinned{% endif %}{% endif %}>
+{% spaceless %}<div class="{% if level == '1' %}relative{% else %}ft-submenu-item{% if is_active %} active{% endif %}{% endif %}" data-search="{{ search }}"{% if key %} data-key="{{ key }}"{% endif %}{% if pinnable %} data-pinnable{% if pinned %} data-is-pinned{% endif %}{% endif %}>
   <a href="{{ href }}" data-nav-item{% if is_active %} aria-current="page"{% endif %} class="{% if level == '1' %}ft-nav-item{% if is_active %} active{% endif %}{% else %}ft-submenu-link{% endif %}"{% if level == '1' %} :title="collapsed ? $el.querySelector('.ft-nav-label').textContent : null"{% endif %}>
-    <i data-lucide="{{ icon|default:'circle' }}" class="{% if level == '1' %}ft-icon{% else %}ft-submenu-icon{% endif %}"></i>
+    <i data-lucide="{{ icon|default:'circle' }}"{% if level == '1' %} class="ft-icon"{% endif %}></i>
     <span class="ft-nav-label"{% if level == '1' %} x-show="!collapsed"{% endif %}>{{ label }}</span>
     {% if badge %}<span class="ft-badge-pill"{% if level == '1' %} x-show="!collapsed"{% endif %}>{{ badge|cap_badge }}</span>{% endif %}
   </a>

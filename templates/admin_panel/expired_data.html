@@ -10,12 +10,13 @@
     
     confirmDelete() {
         if (this.deleteMode === 'all') {
-            document.getElementById('delete-all-form').submit();
+            document.getElementById('delete-all-form').requestSubmit();
         } else {
-            document.getElementById('bulk-action-form').submit();
+            document.getElementById('bulk-action-form').requestSubmit();
         }
     }
 }">
+<div id="list-results" data-ft-results="submit" class="space-y-4">
     
     <div>
         <p class="text-sm text-gray-500">Manage attendance records older than 3 months.</p>
@@ -150,7 +151,7 @@
                                 <input type="checkbox" name="record_ids" value="{{ att.id }}" class="record-checkbox rounded border-gray-300 text-primary-500 focus:ring-primary-500" @change="updateCount()">
                             </td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm font-medium text-gray-900">{{ att.employee.full_name }}</td>
-                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.date }}</td>
+                            <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.date|ft_date }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_in_time|ft_time|default:"-" }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.check_out_time|ft_time|default:"-" }}</td>
                             <td class="px-6 py-2.5 whitespace-nowrap text-sm text-gray-500">{{ att.get_type_display }}</td>
@@ -244,7 +245,7 @@
               x-transition:leave="ease-in duration-200"
               x-transition:leave-start="opacity-100 translate-y-0 sm:scale-100"
               x-transition:leave-end="opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95"
-              @click.away="showModal = false">
+              @click.outside="showModal = false">
               
               <div class="p-6">
                   <div class="flex items-start gap-4">
@@ -271,5 +272,6 @@
               </div>
          </div>
     </div>
+</div>
 </div>
 </c-app-shell>

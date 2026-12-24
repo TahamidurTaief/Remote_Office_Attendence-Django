@@ -102,7 +102,7 @@
     </div>
 </div>
 
-<script>
+<script data-ft-page>
 if (typeof window.openForgotCheckoutModal !== 'function') {
     window.openForgotCheckoutModal = function(attId) {
         const el = document.getElementById('forgot-checkout-att-id');
@@ -136,7 +136,7 @@ if (typeof window.submitForgotCheckoutForm !== 'function') {
             const contentType = r.headers.get('content-type') || '';
             if ((r.redirected && r.url && r.url.includes('/login')) || !contentType.includes('application/json')) {
                 if (window.showToast) window.showToast('Session expired, please log in again', 'warning');
-                setTimeout(() => { window.location.href = '/login/'; }, 1000);
+                ftPage.after(1000, () => ftPage.visit('/login/'));
                 return null;
             }
             return r.json();
@@ -148,7 +148,7 @@ if (typeof window.submitForgotCheckoutForm !== 'function') {
             }
             if (data.success) {
                 if (window.showToast) window.showToast('Request submitted successfully!', 'success');
-                setTimeout(() => window.location.reload(), 1000);
+                ftPage.after(1000, () => ftPage.reload());
             } else {
                 window.dispatchEvent(new CustomEvent('forgot-checkout-done'));
                 if (window.showToast) window.showToast('Error: ' + (data.error || 'Failed to submit'), 'error');

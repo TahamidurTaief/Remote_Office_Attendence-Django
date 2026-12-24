@@ -5,9 +5,10 @@ from django.utils import timezone
 from apps.employees.models import EmployeeProfile
 from apps.attendance.models import Attendance, OvertimeRequest
 from apps.attendance.schedule_utils import calculate_daily_overtime
+from apps.tenants.jobs import RecordedJob
 
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = 'Daily automated job to generate pending OvertimeRequest candidates from attendance data'
 
     def add_arguments(self, parser):

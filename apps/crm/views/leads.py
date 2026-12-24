@@ -5,7 +5,6 @@ from django.shortcuts import redirect
 from django.utils import timezone
 from django.utils.functional import cached_property
 
-from apps.employees.models import Employee
 from apps.tenants.query import for_tenant
 
 from ..forms import AssignForm, ConvertForm, FollowUpForm, LeadForm, LostForm
@@ -14,7 +13,7 @@ from ..phones import phone_search_digits
 from ..scoping import assignable_employees, can, visible
 from ..services import activities, assignment, leads
 from ..services.records import trash
-from .base import ActionView, Column, CRMView, DeleteView, Filter, FormPage, ListView, Tab, explain
+from .base import ActionView, Column, CRMView, DeleteView, Filter, FormPage, ListView, RowEdit, Tab, explain
 
 STATUS_TONE = {'new': 'info', 'contacted': 'primary', 'qualified': 'success', 'converted': 'success', 'lost': 'neutral'}
 
@@ -61,8 +60,16 @@ def owner_filter(path='owner', label='Owner'):
         **({f'{path}__isnull': True} if value == 'none' else {f'{path}_id': value})))
 
 
+def assignees(view):
+    """[(id, name)] this person may give a lead or deal to, for the menus."""
+    if not view.may()['edit']:
+        return []
+    people = sales_people(assignable_employees(view.request.user, view.tenant), view.tenant)
+    return [(item.pk, item.get_full_name()) for item in people[:200]]
+
+
 class LeadList(ListView):
-    model, page, title, icon = Lead, 'lead_list', 'Leads', 'user-plus'
+    model, page, title, icon, row_id = Lead, 'lead_list', 'Leads', 'user-plus', 'lead-'
     subtitle = 'Enquiries that are not deals yet.'
     add_url, add_label, bulk, import_kind = 'crm:lead_add', 'New lead', True, 'leads'
     search_hint = 'Name, company, phone or email'
@@ -72,9 +79,9 @@ class LeadList(ListView):
         Column('company', 'Company', lambda lead: lead.company, sort='company'),
         Column('phone', 'Phone', lambda lead: lead.phone, 'phone'),
         Column('unit', 'Unit', lambda lead: lead.unit.name, sort='unit__sort_order'),
-        Column('status', 'Status', lambda lead: lead.get_status_display(), 'badge', 'status', tone=lambda lead: STATUS_TONE[lead.status]),
+        Column('status', 'Status', lambda lead: lead.get_status_display(), 'badge', 'status', tone=lambda lead: STATUS_TONE[lead.status], edit='status'),
         Column('score', 'Score', lambda lead: lead.score, 'score', 'score'),
-        Column('owner', 'Owner', lambda lead: person(lead.owner), 'person', 'owner__first_name'),
+        Column('owner', 'Owner', lambda lead: person(lead.owner), 'person', 'owner__first_name', edit='owner'),
         Column('next', 'Next follow-up', lambda lead: lead.next_followup_at, 'due', 'next_followup_at'),
         Column('created', 'Received', lambda lead: lead.created_at, 'datetime', 'created_at'),
         Column('source', 'Source', lambda lead: lead.source.name if lead.source else '', hidden=True),
@@ -107,8 +114,7 @@ class LeadList(ListView):
         return text_search(rows, text, ('name', 'company', 'email', 'city', 'requirement'), ('phone',))
 
     def extra(self, records):
-        people = assignable_employees(self.request.user, self.tenant) if self.may()['edit'] else Employee.objects.none()
-        return {'assignees': [(item.pk, item.get_full_name()) for item in people.filter(crm_memberships__isnull=False).distinct()[:200]],
+        return {'assignees': assignees(self),
                 'lost_reasons': list(for_tenant(LostReason, self.tenant).filter(is_active=True).values_list('pk', 'name'))}
 
 
@@ -198,14 +204,30 @@ class LeadAssign(LeadAction):
         return message
 
 
+class LeadSet(RowEdit, LeadList):
+    """Owner or status, chosen in the list."""
+    fields, gone_url = ('owner', 'status'), 'crm:lead_list'
+
+    def set_owner(self, lead, value):
+        person = self.person_from(value)
+        assignment.assign(lead, person, actor=self.request.user)
+        return f'{lead} now belongs to {person.get_full_name()}.'
+
+    def set_status(self, lead, value):
+        return f'{lead}: {leads.set_status(lead, value, actor=self.request.user).get_status_display().lower()}.'
+
+    def fresh(self, pk):
+        return self.queryset().filter(pk=pk).first()
+
+    def draw(self, lead):
+        return self.render('crm/_row.html', {'view': self, 'row': self.row(lead)})
+
+
 class LeadQualify(LeadAction):
     def perform(self, lead, data):
         if not lead.is_open:
             raise ValidationError('This lead is closed.')
-        lead.status = Lead.QUALIFIED
-        lead.score = leads.score(lead)
-        lead.save()
-        activities.log(lead, 'system', 'Qualified', actor=self.request.user)
+        leads.set_status(lead, Lead.QUALIFIED, actor=self.request.user)
         return 'Marked as qualified.'
 
 

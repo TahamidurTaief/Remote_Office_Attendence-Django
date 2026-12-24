@@ -3,7 +3,7 @@
         <c-sidebar active_href="{{ request.path }}" ></c-sidebar>
     </c-slot>
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4 font-sans">
         <c-page-header title="Employee Profile">
@@ -61,7 +61,7 @@
                                 <div class="min-w-0">
                                     <h4 class="text-xs font-semibold truncate text-slate-800 dark:text-slate-100">{{ doc.document_type }}</h4>
                                     <p class="text-[10px] mt-0.5 {% if doc.expiry_date <= today %}text-rose-500 font-bold{% else %}text-slate-400{% endif %}">
-                                        Expires: {{ doc.expiry_date }}
+                                        Expires: {{ doc.expiry_date|ft_date }}
                                     </p>
                                     {% if doc.file %}
                                     <a href="{% url 'employees:document_download' doc.pk %}" target="_blank" class="inline-flex items-center gap-1 text-[11px] font-medium hover:underline mt-1 text-primary">

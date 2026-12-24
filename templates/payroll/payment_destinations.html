@@ -3,7 +3,7 @@
         <c-sidebar active_href="{% url 'payroll:payment_destinations' %}"></c-sidebar>
     </c-slot>
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Payroll Payment Destinations">
@@ -40,6 +40,7 @@
                 </form>
             </div>
 
+            <div id="list-results" data-ft-results>
             <div class="overflow-x-auto mt-4">
                 <table class="w-full text-left text-xs text-gray-600 dark:text-gray-300">
                     <thead class="text-xs uppercase bg-gray-50 dark:bg-gray-800 text-gray-700 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
@@ -98,6 +99,7 @@
                 </table>
             </div>
             <c-pagination :page_obj="page_obj"></c-pagination>
+            </div>
         </c-card>
     </div>
 </c-app-shell>

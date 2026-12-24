@@ -93,7 +93,7 @@ class VendorAwareBackupTests(TransactionTestCase):
         # Verify subprocess called with arg array, shell=False, isolated env
         call_kwargs = mock_run.call_args.kwargs
         self.assertFalse(call_kwargs["shell"])
-        self.assertEqual(set(call_kwargs["env"].keys()), {"PATH", "PGPASSWORD"})
+        self.assertEqual(set(call_kwargs["env"]) - {"SYSTEMROOT"}, {"PATH", "PGPASSWORD"})
         self.assertGreater(call_kwargs["timeout"], 0)
         self.assertFalse(os.path.exists(rec.file_path.replace(".json", ".sql")))
 
@@ -107,7 +107,19 @@ class VendorAwareBackupTests(TransactionTestCase):
         self.assertIn("pg_dump utility not found", str(ctx.exception))
         rec = BackupRecord.objects.latest("id")
         self.assertEqual(rec.status, "failed")
+        self.assertIn("pg_dump utility not found", rec.error_message)
+        self.assertEqual(os.listdir(self.tmp_dir.name), [])
         mock_upload.assert_not_called()
+
+    def test_removing_a_backup_also_removes_the_database_copy(self):
+        for suffix in (".json", ".sql", ".sqlite3"):
+            with open(os.path.join(self.tmp_dir.name, "b1" + suffix), "w") as handle:
+                handle.write("x")
+        keep = os.path.join(self.tmp_dir.name, "b2.sql")
+        with open(keep, "w") as handle:
+            handle.write("x")
+        backup_utils.remove_backup_files(os.path.join(self.tmp_dir.name, "b1.json"))
+        self.assertEqual(os.listdir(self.tmp_dir.name), ["b2.sql"])
 
     @patch("apps.backups.utils.upload_to_drive")
     @patch("shutil.which", return_value="/usr/bin/pg_dump")
@@ -144,6 +156,7 @@ class VendorAwareBackupTests(TransactionTestCase):
         rec_enc = BackupRecord.objects.latest("id")
         self.assertEqual(rec_enc.status, "failed")
         self.assertIn("Encryption failed", rec_enc.error_message)
+        self.assertEqual(os.listdir(self.tmp_dir.name), [], "staff data was left behind unencrypted")
         mock_upload.assert_not_called()
 
         # Upload failure after valid unencrypted backup -> gdrive_uploaded stays False, error recorded
@@ -166,3 +179,74 @@ class VendorAwareBackupTests(TransactionTestCase):
             with self.assertRaisesMessage(RuntimeError, "database is busy"):
                 backup_utils._backup_sqlite(path)
         self.assertEqual([f for f in os.listdir(self.tmp_dir.name) if f.endswith(".tmp")], [])
+
+
+@unittest.skipUnless(connection.vendor == "postgresql", "Needs a real PostgreSQL server")
+class PostgresBackupRestoreTests(TransactionTestCase):
+    """The .sql copy restores into an empty database with every row, using the real pg_dump and psql."""
+
+    def setUp(self):
+        import shutil
+        for tool in ("pg_dump", "psql"):
+            self.assertTrue(shutil.which(tool), f"{tool} must be installed where backups run")
+        self.tmp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp_dir.cleanup)
+        for patcher in (patch.object(backup_utils, "BACKUP_DIR", self.tmp_dir.name),
+                        patch.object(backup_utils, "cleanup_old_backups")):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.user = User.objects.create_user(email="pg_bkp@example.com", password="pass", role="staff")
+
+    def run_psql(self, database, *args):
+        config = connection.settings_dict
+        env = dict(os.environ, PGPASSWORD=str(config.get("PASSWORD") or ""))
+        done = subprocess.run(
+            ["psql", "-X", "-v", "ON_ERROR_STOP=1", "-h", str(config["HOST"] or "localhost"),
+             "-p", str(config["PORT"] or 5432), "-U", str(config["USER"]), "-d", database, *args],
+            env=env, capture_output=True, text=True, encoding="utf-8", timeout=120)
+        self.assertEqual(done.returncode, 0, done.stderr[-1000:])
+        return done.stdout
+
+    def test_round_trip_keeps_every_row(self):
+        from apps.audit.models import AuditEvent
+        from apps.backups.models import GoogleDriveConfig
+        from apps.crm.models import Account
+        from apps.tenants.models import Tenant
+        tenant = Tenant.objects.create(name="Backup tenant", slug="backup-tenant")
+        Account.objects.create(tenant=tenant, name="আলোক স্কুল")
+        GoogleDriveConfig.get_config()  # otherwise made on first use, which is after the dump
+        audited = AuditEvent.objects.count()
+        self.assertGreater(audited, 0)
+        record = backup_utils.create_backup(backup_type="manual", created_by=self.user)
+        self.assertEqual(record.status, "completed")
+        dump = record.file_path.replace(".json", ".sql")
+
+        scratch = f"{connection.settings_dict['NAME']}_restore"
+        with connection.cursor() as cursor:
+            cursor.execute(f'DROP DATABASE IF EXISTS "{scratch}"')
+            cursor.execute(f'CREATE DATABASE "{scratch}" TEMPLATE template0')
+        try:
+            self.run_psql(scratch, "-q", "-f", dump)
+            with connection.cursor() as cursor:
+                # The audit log goes on after the dump was made ("backup completed"), so it is compared below.
+                tables = [name for name in connection.introspection.table_names(cursor) if name != 'audit_auditevent']
+                query = " UNION ALL ".join(f"SELECT '{name}', count(*) FROM \"{name}\"" for name in tables) + " ORDER BY 1"
+                cursor.execute(query)
+                expected = [f"{name}|{count}" for name, count in cursor.fetchall()]
+            self.assertEqual(self.run_psql(scratch, "-At", "-c", query).split(), expected)
+            self.assertIn("crm_account|1", expected)
+            self.assertGreaterEqual(int(self.run_psql(scratch, "-At", "-c", "SELECT count(*) FROM audit_auditevent")), audited)
+            self.assertEqual(self.run_psql(scratch, "-At", "-c", "SELECT name FROM crm_account").strip(), "আলোক স্কুল")
+        finally:
+            with connection.cursor() as cursor:
+                cursor.execute(f'DROP DATABASE IF EXISTS "{scratch}"')
+
+    def test_missing_pg_dump_leaves_no_file_and_no_secret(self):
+        with (patch("shutil.which", return_value=None),
+              patch.dict(connection.settings_dict, {"PASSWORD": "very-secret-value"}),
+              self.assertRaisesMessage(RuntimeError, "pg_dump utility not found")):
+            backup_utils.create_backup(backup_type="manual", created_by=self.user)
+        record = BackupRecord.objects.latest("id")
+        self.assertEqual(record.status, "failed")
+        self.assertNotIn("very-secret-value", record.error_message)
+        self.assertEqual(os.listdir(self.tmp_dir.name), [])

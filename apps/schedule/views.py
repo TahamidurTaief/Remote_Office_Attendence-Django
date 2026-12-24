@@ -1,4 +1,5 @@
 from django.shortcuts import render, redirect, get_object_or_404
+from django.http import JsonResponse
 from django.urls import reverse_lazy, reverse
 from django.views.generic import CreateView, UpdateView, DeleteView, View
 from django.utils import timezone
@@ -18,29 +19,36 @@ from apps.branches.models import Holiday, Branch
 from apps.notifications.models import Notification
 from apps.notifications.dispatch import send_email_notification
 
-_CALENDAR_FIELDS = (
-    'id', 'title', 'source_type', 'category_label', 'edit_url', 'time_str', 'description',
-    'assigned_employees', 'project_name',
-)
+_CALENDAR_FIELDS = ('id', 'title', 'source_type', 'category_label', 'time_str')
+_CALENDAR_DETAILS = ('id', 'title', 'source_type', 'category_label', 'edit_url', 'time_str', 'description', 'assigned_employees', 'project_name')
+_CALENDAR_SHOWN = 3  # events of one kind that a day shows; the rest and all details are asked for when the day is opened
 
 
 def _compact_calendar_data(weeks_data):
-    """Month data for the browser: sent once, without empty values, with styles referenced by index."""
-    styles, days = [], {}
+    """Month data for the browser: the first events of each kind and how many there are, with styles referenced by index."""
+    styles, days, grid = [], {}, []
     for week in weeks_data:
         for day in week:
-            items = []
+            grid.append({
+                'date_str': day['date_str'], 'date_formatted': day['date_formatted'], 'num': day['day_num'], 'month': day['date'].strftime('%b') if day['day_num'] == 1 else '',
+                'short': f"{day['date']:%a, %b} {day['day_num']}", 'current': day['is_current_month'], 'today': day['is_today'],
+                'holiday': 'gov' if day['has_gov_holiday'] else 'office' if day['has_office_holiday'] else '',
+            })
+            items, counts = [], defaultdict(int)
             for event in day['all_events']:
-                style = [event['color_classes'], event['dot_color_class']]
-                if style not in styles:
-                    styles.append(style)
-                item = {field: str(event[field]) for field in _CALENDAR_FIELDS if event.get(field)}
-                item['style'] = styles.index(style)
-                items.append(item)
+                counts[event['source_type']] += 1
+                if counts[event['source_type']] <= _CALENDAR_SHOWN:
+                    items.append(_calendar_item(event, _CALENDAR_FIELDS, styles))
             if items:
-                days[day['date_str']] = items
-    return {'styles': styles, 'days': days}
+                days[day['date_str']] = {'items': items, 'counts': counts}
+    return {'styles': styles, 'days': days, 'grid': grid}
 
+
+def _calendar_item(event, fields, styles):
+    style = [event['color_classes'], event['dot_color_class']]
+    if style not in styles:
+        styles.append(style)
+    return {**{field: str(event[field]) for field in fields if event.get(field)}, 'style': styles.index(style)}
 
 
 class CalendarMonthView(RoleRequiredMixin, View):
@@ -625,6 +633,12 @@ class CalendarMonthView(RoleRequiredMixin, View):
                     'events_count': len(day_events),
                 })
             weeks_data.append(week_data)
+
+        if request.GET.get('day'):  # one day was opened: everything about it
+            styles = []
+            events = next((day['all_events'] for week in weeks_data for day in week if day['date_str'] == request.GET['day']), [])
+            items = [_calendar_item(event, _CALENDAR_DETAILS, styles) for event in events]
+            return JsonResponse({'events': items, 'styles': styles})
 
         calendar_data = _compact_calendar_data(weeks_data)
 

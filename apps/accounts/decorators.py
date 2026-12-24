@@ -1,7 +1,7 @@
 from functools import wraps
 from datetime import timedelta
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
+from fieldtrack.redirects import came_from
 from django.shortcuts import render, redirect
 from django.http import JsonResponse
 from apps.accounts.models import SecurityPolicy, UserSession
@@ -46,8 +46,7 @@ def require_reauth(view_func):
                 target = request.path
                 if request.method not in ('GET', 'HEAD'):
                     # An action cannot be repeated by a link: go back to the page that has its button.
-                    page = request.META.get('HTTP_REFERER', '')
-                    target = page if url_has_allowed_host_and_scheme(page, allowed_hosts={request.get_host()}) else '/'
+                    target = came_from(request, '/')
                 request.session['pending_reauth_target'] = target
                 if 'application/json' in request.headers.get('Accept', ''):
                     message = 'Confirm your password first: reload this page and try again.'

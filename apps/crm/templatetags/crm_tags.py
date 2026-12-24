@@ -25,5 +25,7 @@ def crm_today(context):
 @register.simple_tag(takes_context=True)
 def crm_undo(context):
     """The record this person deleted on the previous page, once."""
+    if getattr(context.get('request'), 'ft_prefetch', False):  # fetched ahead of a click that may never come
+        return None
     session = getattr(context.get('request'), 'session', None)
     return session.pop('crm_undo', None) if session is not None and 'crm_undo' in session else None

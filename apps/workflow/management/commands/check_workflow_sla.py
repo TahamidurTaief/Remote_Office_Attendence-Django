@@ -2,8 +2,9 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from apps.workflow.models import WorkflowInstance
 from apps.workflow.services import escalate_instance
+from apps.tenants.jobs import RecordedJob
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = 'Queries all WorkflowInstances that have breached their SLA deadlines and escalates them'
 
     def add_arguments(self, parser):

@@ -24,3 +24,16 @@ class TemplateRulesTests(SimpleTestCase):
         bad = [f'{path}: c-{match.group(1)}' for path, match in self.tags()
                if match.group(1) != 'vars' and match.group(2).rstrip().endswith('/')]
         self.assertEqual(bad, [])
+
+    def test_a_question_before_a_deletion_names_what_goes(self):
+        whole = ('Empty the whole trash', 'Change the backup key')  # these are about everything there is
+        bad = [f'{path.name}: {text}' for path in Path(settings.BASE_DIR, 'templates').rglob('*.html')
+               for text in re.findall(r'(?:data|hx)-confirm="([^"]+)"', path.read_text(encoding='utf-8')) if '{{' not in text and not text.startswith(whole)]
+        self.assertEqual(bad, [])
+
+    def test_no_dialog_of_the_browser(self):
+        """confirm(), alert() and prompt() stop the page and do not exist in the Android app's web view without extra code."""
+        files = [*Path(settings.BASE_DIR, 'templates').rglob('*.html'), *Path(settings.BASE_DIR, 'static/js').glob('*.js')]
+        bad = [f'{path.name}: {found.group(0)}' for path in files
+               for found in re.finditer(r'(?:window\.|[;{(=\s"])(?:confirm|alert|prompt)\(\s*[\'"`]', path.read_text(encoding='utf-8'))]
+        self.assertEqual(bad, [])

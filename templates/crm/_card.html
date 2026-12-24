@@ -1,0 +1,9 @@
+<article id="deal-{{ deal.pk }}" class="ft-card p-3 space-y-1.5 cursor-grab" data-deal="{{ deal.pk }}" data-move="{% url 'crm:opportunity_move' deal.pk %}" {% if may.edit %}draggable="true" @dragstart="grab($event)"{% endif %}>
+  <div class="flex items-start gap-1"><a class="text-[13px] font-medium flex-1 min-w-0 break-words hover:underline" href="{{ deal.get_absolute_url }}" draggable="false">{{ deal.name }}</a>
+    {% if may.edit %}<button type="button" class="ft-act -mr-1 -mt-1 shrink-0" aria-label="Move {{ deal.name }}" @click="pick($el.closest('[data-deal]'))"><i data-lucide="arrow-right-left"></i></button>{% endif %}</div>
+  <p class="text-[12px] truncate" style="color:var(--text-muted)">{{ deal.account.name }}</p>
+  <div class="flex items-center justify-between gap-2 text-[12px]"><strong>{{ deal.amount|money }}</strong>{% if may.edit and deal.is_open %}{% include 'crm/_deal_field.html' with field='owner' target='#deal-' %}{% else %}<span class="truncate" style="color:var(--text-muted)">{{ deal.owner.get_full_name|default:'Nobody' }}</span>{% endif %}</div>
+  {% if deal.is_stage_overdue %}<p class="text-[11px] text-red-600 dark:text-red-400">{{ deal.days_in_stage }} days in this stage</p>{% endif %}
+  {% if may.edit and deal.is_open %}<p class="flex items-center justify-between gap-2 text-[11px] {% if deal.next_followup_at and deal.next_followup_at < now %}text-red-600 dark:text-red-400{% endif %}"><span>Next step</span>{% include 'crm/_deal_field.html' with field='next' target='#deal-' %}</p>
+  {% elif deal.next_followup_at %}<p class="text-[11px] {% if deal.next_followup_at < now %}text-red-600 dark:text-red-400{% endif %}" {% if deal.next_followup_at >= now %}style="color:var(--text-muted)"{% endif %}>Follow-up {{ deal.next_followup_at|ft_datetime }}</p>{% elif not deal.stage.is_closed %}<p class="text-[11px]" style="color:var(--text-muted)">No follow-up planned</p>{% endif %}
+</article>

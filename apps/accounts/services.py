@@ -3,6 +3,7 @@ from typing import Iterable, Optional, Set, Tuple, List, Dict, Any
 from django.db import transaction
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.contrib.auth import get_user_model
+from apps.audit.utils import get_trusted_client_ip
 from apps.accounts.rbac_models import Role, UserRoleAssignment, RolePermission, DataScope
 from apps.accounts.engine import PermissionEngine, SCOPE_HIERARCHY
 from apps.audit.services import AuditService
@@ -297,7 +298,7 @@ class RoleAssignmentService:
                 action="user_role_removed",
                 target=user,
                 summary=f"Removed role '{r.name}' from user '{user.email or user.phone}'",
-                ip=request.META.get('REMOTE_ADDR') if request else None
+                ip=get_trusted_client_ip(request) or None
             )
 
         # 6. Apply addition
@@ -324,7 +325,7 @@ class RoleAssignmentService:
                 action="user_role_assigned",
                 target=user,
                 summary=f"Assigned role '{r.name}' to user '{user.email or user.phone}'",
-                ip=request.META.get('REMOTE_ADDR') if request else None
+                ip=get_trusted_client_ip(request) or None
             )
 
         # 7. Update compatibility persona on CustomUser based on ALL active roles
@@ -557,7 +558,7 @@ class RolePermissionAssignmentService:
                 action="role_permissions_matrix_updated",
                 target=role,
                 summary=summary,
-                ip=request.META.get('REMOTE_ADDR') if request else None
+                ip=get_trusted_client_ip(request) or None
             )
 
         # 9. Invalidate PermissionEngine caches for all users with this role

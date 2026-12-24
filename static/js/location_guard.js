@@ -165,7 +165,15 @@
             this.bindEvents();
         },
 
+        // A page that needs the location was opened: watch until it is left.
+        enter() {
+            this.init();
+            ftPage.leave(() => this.stopWatch());
+        },
+
         bindEvents() {
+            if (this.bound) return;
+            this.bound = true;
             window.addEventListener('request-location-check', () => {
                 this.requestLocation(true);
             });
@@ -175,7 +183,7 @@
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'hidden') {
                     this.stopWatch();
-                } else if (document.visibilityState === 'visible') {
+                } else if (document.visibilityState === 'visible' && document.getElementById('ft-needs-location')) {
                     if (this.isReady || this.state === 'granted') {
                         this.startWatch();
                     }
@@ -705,10 +713,5 @@
 
     window.LocationGuard = LocationGuard;
 
-    // Auto-init on DOMContentLoaded
-    if (document.readyState === 'loading') {
-        document.addEventListener('DOMContentLoaded', () => LocationGuard.init());
-    } else {
-        LocationGuard.init();
-    }
+    // Started by the pages that include this file: ftPage.ready(() => LocationGuard.enter())
 })();

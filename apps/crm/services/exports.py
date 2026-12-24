@@ -1,18 +1,12 @@
 """One way to write tables to files, so CSV, XLSX and PDF always hold the same rows."""
-import csv
 import io
 from datetime import date, datetime
 from decimal import Decimal
 
-from django.http import HttpResponse
+from django.http import HttpResponse, StreamingHttpResponse
 from django.utils import timezone
 
-DANGEROUS = ('=', '+', '-', '@', '\t', '\r')
-
-
-def safe_text(value):
-    """Spreadsheets run text starting with these characters as a formula; a leading apostrophe stops that."""
-    return f"'{value}" if value and value[0] in DANGEROUS else value
+from fieldtrack.spreadsheets import csv_writer, safe_text, save_workbook
 
 
 def plain(value):
@@ -29,7 +23,7 @@ def plain(value):
 
 def csv_bytes(header, rows):
     out = io.StringIO()
-    writer = csv.writer(out)
+    writer = csv_writer(out)
     writer.writerow(header)
     for row in rows:
         writer.writerow([f'{value:%Y-%m-%d %H:%M}' if isinstance(value, datetime) else value for value in map(plain, row)])
@@ -52,8 +46,27 @@ def xlsx_bytes(header, rows, title='Export'):
     for row in rows:
         sheet.append([float(value) if isinstance(value, Decimal) else value for value in map(plain, row)])
     out = io.BytesIO()
-    book.save(out)
+    save_workbook(book, out)
     return out.getvalue()
+
+
+def stream_csv(name, header, rows):
+    """A CSV file written while it is sent, so a long table needs no more memory than a short one."""
+    def lines():
+        out = io.StringIO('\ufeff')  # the mark lets Excel read Bangla
+        out.seek(0, io.SEEK_END)
+        writer = csv_writer(out)
+        writer.writerow(header)
+        for number, row in enumerate(rows, 1):
+            writer.writerow([f'{value:%Y-%m-%d %H:%M}' if isinstance(value, datetime) else value for value in map(plain, row)])
+            if number % 500 == 0:
+                yield out.getvalue()
+                out.seek(0), out.truncate()
+        yield out.getvalue()
+    result = StreamingHttpResponse((text.encode('utf-8') for text in lines()), content_type='text/csv; charset=utf-8')
+    result['Content-Disposition'] = f'attachment; filename="{name}-{timezone.localdate():%Y%m%d}.csv"'
+    result['Cache-Control'] = 'private, no-store'
+    return result
 
 
 def response(kind, name, header, rows):

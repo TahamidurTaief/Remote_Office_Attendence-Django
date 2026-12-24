@@ -1,7 +1,7 @@
 {% load leave_extras %}
 <c-app-shell page_title="My Leaves | FieldTrack" active_href="{{ request.path }}" shell_type="staff">
 
-    <c-command-palette></c-command-palette>
+
 
     {# ── MOBILE VIEW (< md) Matching Reference Screenshot 1 Exactly ── #}
     <div class="md:hidden max-w-md mx-auto pt-1 pb-24 px-4 select-none">
@@ -12,7 +12,7 @@
 
         {# Request Leave Green Pill Button #}
         <a href="{% url 'leave:staff_request_create' %}"
-           class="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-green-700 active:scale-95 text-white text-xs font-bold shadow-xs transition-all mb-3.5">
+           class="ft-tap inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#16A34A] hover:bg-green-700 active:scale-95 text-white text-xs font-bold shadow-xs transition-all mb-3.5">
             <i data-lucide="plus-circle" class="w-4 h-4 stroke-[2.2]"></i>
             <span>Request Leave</span>
         </a>
@@ -111,7 +111,7 @@
         </div>
 
         {# Native Bottom Navigation #}
-        <c-bottom-nav active_tab="leave"></c-bottom-nav>
+
     </div>
 
     {# ── DESKTOP & TABLET VIEW (hidden md:block) with Full Cotton Components Untouched ── #}

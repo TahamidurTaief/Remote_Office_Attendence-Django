@@ -1,0 +1,11 @@
+{% comment %} Rows from number ``start`` on. The last row fetches the next ones when it comes into view, also when a filter hides all rows above it. {% endcomment %}
+{% for task in shown_tasks %}
+{% include 'projects/partials/task_row.html' %}
+{% empty %}
+<tr>
+    <td colspan="6" class="wide py-8 text-center text-gray-400">
+        <c-empty-state icon="list-checks" title="No tasks found" description="Add tasks manually or apply a template."></c-empty-state>
+    </td>
+</tr>
+{% endfor %}
+{% if next_start %}<tr hx-get="{{ request.path }}?part=tasks&amp;start={{ next_start }}{% if selected_member_id %}&amp;member={{ selected_member_id }}{% endif %}" hx-trigger="intersect once" hx-target="this" hx-swap="outerHTML"><td colspan="6" class="wide text-center text-gray-400" role="status">Loading more tasks…</td></tr>{% endif %}

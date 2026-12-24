@@ -1,6 +1,7 @@
 {% load leave_extras %}
 <c-app-shell page_title="Employee Leave Balances | FieldTrack Admin" active_href="{{ request.path }}">
 <div class="p-6 max-w-7xl mx-auto space-y-6">
+<div id="list-results" data-ft-results class="space-y-6">
 
     <!-- Header -->
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -12,7 +13,7 @@
             <!-- Year Selector Form -->
             <form method="GET" class="flex items-center gap-2">
                 <label class="text-[11px] font-semibold uppercase" style="color:var(--text-muted)">Year:</label>
-                <select name="year" onchange="this.form.submit()" class="ft-select text-[12px]">
+                <select name="year" class="ft-select text-[12px]">
                     {% for y in available_years %}
                     <option value="{{ y }}" {% if y == year %}selected{% endif %}>{{ y }}</option>
                     {% endfor %}
@@ -40,7 +41,7 @@
                     <!-- Employee Cell (Clickable Name) -->
                     <td>
                         <div class="flex items-center gap-3 cursor-pointer group"
-                             @click="$dispatch('open-modal', {id: 'emp-modal-{{ emp.id }}'})">
+                             hx-get="{% url 'leave:admin_balances' %}?employee={{ emp.id }}&year={{ year }}" hx-target="#employee-balance-body" @click="$dispatch('open-modal', {id: 'employee-balance'})">
                             <c-avatar src="{% if emp.profile_photo %}{{ emp.profile_photo.url }}{% endif %}" size="md"></c-avatar>
                             <div class="min-w-0">
                                 <p class="text-[13px] font-bold group-hover:text-primary transition-colors truncate" style="color:var(--text)">
@@ -80,7 +81,7 @@
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-2">
                             <button type="button"
-                                    @click="$dispatch('open-modal', {id: 'emp-modal-{{ emp.id }}'})"
+                                    hx-get="{% url 'leave:admin_balances' %}?employee={{ emp.id }}&year={{ year }}" hx-target="#employee-balance-body" @click="$dispatch('open-modal', {id: 'employee-balance'})"
                                     class="ft-btn ft-btn-secondary ft-btn-sm">
                                 <i data-lucide="eye" class="w-3.5 h-3.5"></i>
                                 View Details
@@ -107,70 +108,9 @@
     {% if is_paginated %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
 
 </div>
+</div>
 
-<c-slot name="scripts">
-{# ── Employee Detail Modals (Cotton Component Modals) ─────────────────────── #}
-{% for emp in employees %}
-{% with total_left=emp.total_leave_left_by_year|dictget:year %}
-<c-modal id="emp-modal-{{ emp.id }}" title="{{ emp.full_name }} — Leave Summary" size="md">
-    <div class="space-y-4">
-
-        <!-- Employee Info Bar -->
-        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl border" style="background:var(--surface-hover); border-color:var(--border)">
-            <div class="flex items-center gap-3 min-w-0">
-                <c-avatar src="{% if emp.profile_photo %}{{ emp.profile_photo.url }}{% endif %}" size="md"></c-avatar>
-                <div class="min-w-0">
-                    <h3 class="text-sm font-bold truncate" style="color:var(--text)">{{ emp.full_name }}</h3>
-                    <p class="text-xs text-primary font-semibold">{{ emp.employee_id }}</p>
-                    <p class="text-[11px] truncate" style="color:var(--text-muted)">
-                        {{ emp.designation|default:"Staff" }} • {{ emp.department|default:"Unassigned" }}
-                    </p>
-                </div>
-            </div>
-            <div class="sm:text-right shrink-0 border-t sm:border-t-0 pt-2 sm:pt-0 flex sm:block justify-between items-center" style="border-color:var(--border)">
-                <span class="text-[10px] uppercase font-bold block tracking-wider" style="color:var(--text-muted)">Leave Left</span>
-                <span class="text-lg font-extrabold {% if total_left < 0 %}text-[#f42a41]{% endif %}" style="{% if total_left >= 0 %}color:var(--text){% endif %}">
-                    {{ total_left }} days
-                </span>
-            </div>
-        </div>
-
-        <!-- Leave Allowances Grid -->
-        <div>
-            <h4 class="text-xs font-bold uppercase tracking-wider mb-2.5" style="color:var(--text-muted)">Leave Allowances ({{ year }})</h4>
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {% for balance in employee_balances|dictget:emp.id %}
-                <c-card padding="md" extra_class="!p-3 space-y-2">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs font-bold" style="color:var(--text)">{{ balance.type.name }}</span>
-                        <span class="text-[11px]" style="color:var(--text-muted)">{{ balance.used }}/{{ balance.total }} used</span>
-                    </div>
-                    <div class="flex justify-between items-baseline">
-                        <span class="text-xl font-extrabold {% if balance.remaining < 0 %}text-[#f42a41]{% endif %}" style="{% if balance.remaining >= 0 %}color:var(--text){% endif %}">
-                            {{ balance.remaining }}
-                        </span>
-                        <span class="text-[11px] font-medium" style="color:var(--text-muted)">days left</span>
-                    </div>
-                    <div class="w-full h-1.5 rounded-full overflow-hidden flex" style="background:var(--border)">
-                        <div class="bg-primary h-full rounded-full" style="width: {% widthratio balance.used balance.total 100 %}%"></div>
-                    </div>
-                </c-card>
-                {% empty %}
-                <div class="col-span-2 text-center text-xs py-3" style="color:var(--text-muted)">
-                    No leave types configured.
-                </div>
-                {% endfor %}
-            </div>
-        </div>
-
-     </div>
-
-    <c-slot name="footer">
-        <c-button type="button" @click="$dispatch('close-modal', {id: 'emp-modal-{{ emp.id }}'})" variant="secondary" size="sm" label="Close" ></c-button>
-        <c-button href="{% url 'leave:admin_balance_detail' emp.id %}?year={{ year }}" variant="primary" icon="external-link" label="History & Adjust" size="sm" extra_class="!bg-[#1877F2] hover:!bg-[#166FE5]" ></c-button>
-    </c-slot>
+<c-modal id="employee-balance" title="Leave summary" size="md">
+    <div id="employee-balance-body"><c-skeleton type="list"></c-skeleton></div>
 </c-modal>
-{% endwith %}
-{% endfor %}
-</c-slot>
 </c-app-shell>

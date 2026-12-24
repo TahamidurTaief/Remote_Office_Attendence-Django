@@ -1,101 +1,20 @@
-<div id="employee-table-container">
-    <c-table>
+{# The menu of a row is made from the addresses here and data-emp of the row (id, uuid, next step, status, completion). #}
+<div id="employee-table-container" data-ft-results @contextmenu="menu($event)" x-data="ftEmployees({
+        detailUrl: '{% url 'employees:employee_detail' 0 %}', drawerUrl: '{% url 'employees:employee_quick_card' 0 %}', deleteUrl: '{% url 'employees:master_delete' 0 %}',
+        lifecycle: '{% url 'employees:lifecycle_action' 0 %}?to_status=', wizard: '{% url 'employees:employee_wizard_step' uuid='00000000-0000-0000-0000-000000000000' step=1 %}' })">
+    <c-table table_class="ft-records">
         <c-slot name="header">
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Employee</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Branch & Org</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Manager</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Status</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">Completion</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">User Link</th>
-            <th class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider text-right">Actions</th>
+            <th>Employee</th>
+            <th>Branch & Org</th>
+            <th>Manager</th>
+            <th>Status</th>
+            <th>Completion</th>
+            <th>User Link</th>
+            <th>Actions</th>
         </c-slot>
         
         {% for emp in employees %}
-            {% with pct=emp.get_completion_percentage next_step=emp.get_next_wizard_step %}
-            <tr id="employee-row-{{ emp.pk }}"
-                class="border-b border-gray-100 dark:border-gray-800 hover:bg-gray-50/80 dark:hover:bg-gray-800/60 transition-colors text-[12px] cursor-pointer"
-                data-title="{{ emp.get_full_name|escape }}"
-                data-subtitle="{{ emp.employee_number|escape }}"
-                x-data="{ emp: { id: {{ emp.pk }}, number: '{{ emp.employee_number|escapejs }}', name: '{{ emp.get_full_name|escapejs }}', status: '{{ emp.status }}', completion: {{ pct }}, detailUrl: '{% url 'employees:employee_detail' emp.pk %}', drawerUrl: '{% url 'employees:employee_quick_card' emp.pk %}', editUrl: '{% url 'employees:employee_wizard_step' uuid=emp.uuid step=1 %}', resumeUrl: '{% url 'employees:employee_wizard_step' uuid=emp.uuid step=next_step %}', deleteUrl: '{% url 'employees:master_delete' emp.pk %}', inactiveUrl: '{% url 'employees:lifecycle_action' emp.pk %}?to_status=inactive', activeUrl: '{% url 'employees:lifecycle_action' emp.pk %}?to_status=active', suspendUrl: '{% url 'employees:lifecycle_action' emp.pk %}?to_status=suspended', archiveUrl: '{% url 'employees:lifecycle_action' emp.pk %}?to_status=archived', isSuperuser: {% if request.user.is_superuser %}true{% else %}false{% endif %}, isTrashed: {% if emp.is_trashed %}true{% else %}false{% endif %} } }"
-                @contextmenu.prevent="$dispatch('open-action-menu', { event: $event, isButton: false, emp: emp })">
-                <td class="px-3 py-2 text-[12px]">
-                    <div class="flex items-center space-x-2.5">
-                        <c-avatar src="{% if emp.profile_photo %}{{ emp.profile_photo.url }}{% endif %}" initials="{{ emp.get_full_name|make_list|first|upper }}" size="sm"></c-avatar>
-                        <div>
-                            <a href="{% url 'employees:employee_detail' emp.pk %}" class="text-[12px] font-medium text-slate-800 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white transition-colors">
-                                {{ emp.get_full_name }}
-                            </a>
-                            <div class="text-[11px] text-slate-400 dark:text-slate-500 font-mono">{{ emp.employee_number }}</div>
-                        </div>
-                    </div>
-                </td>
-                <td class="px-3 py-2 text-[12px] text-slate-600 dark:text-slate-300">
-                    <div class="text-[12px] font-medium text-slate-800 dark:text-slate-200">{{ emp.branch.name|default:"—" }}</div>
-                    <div class="text-[11px] text-slate-400 dark:text-slate-500">
-                        {{ emp.department.name|default:"No Dept" }} • {{ emp.designation.name|default:"No Designation" }}
-                    </div>
-                </td>
-                <td class="px-3 py-2 text-[12px] text-slate-600 dark:text-slate-300">
-                    {% if emp.reporting_manager %}
-                        <a href="{% url 'employees:employee_detail' emp.reporting_manager.pk %}" class="text-[12px] text-slate-700 dark:text-slate-300 hover:underline font-medium">
-                            {{ emp.reporting_manager.get_full_name }}
-                        </a>
-                    {% else %}
-                        <span class="text-[12px] text-slate-400 dark:text-slate-500">—</span>
-                    {% endif %}
-                </td>
-                <td class="px-3 py-2 text-[12px]">
-                    <div class="space-y-1">
-                        <c-status-pill status="{{ emp.business_status }}" label="{{ emp.business_status_display }}"></c-status-pill>
-                        {% if emp.status == 'suspended' and emp.has_active_suspension %}
-                            <div class="text-[10px] text-slate-500 font-medium">
-                                {% if emp.active_suspension_end_date %}
-                                    Until {{ emp.active_suspension_end_date|ft_date }}
-                                {% else %}
-                                    No expiry
-                                {% endif %}
-                            </div>
-                        {% endif %}
-                    </div>
-                </td>
-                <td class="px-3 py-2 text-[12px]">
-                    {% with pct=emp.get_completion_percentage %}
-                    <div class="flex items-center gap-2">
-                        <div class="w-16 bg-gray-50 dark:bg-gray-800 h-1.5 rounded-full overflow-hidden border border-gray-100 dark:border-gray-800">
-                            <div class="bg-gray-700 dark:bg-gray-300 h-full" style="width: {{ pct }}%"></div>
-                        </div>
-                        <span class="text-[11px] font-medium text-slate-600 dark:text-slate-400 font-mono">{{ pct }}%</span>
-                    </div>
-                    {% endwith %}
-                </td>
-                <td class="px-3 py-2 text-[12px] text-slate-600 dark:text-slate-300">
-                    {% if emp.user %}
-                        <div class="flex items-center space-x-1 text-slate-700 dark:text-slate-300 text-[12px]">
-                            <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                            <span class="truncate max-w-[150px]">{{ emp.user.email|default:emp.user.phone }}</span>
-                        </div>
-                    {% else %}
-                        <span class="text-[11px] text-slate-400 dark:text-slate-500 italic">No User Account</span>
-                    {% endif %}
-                </td>
-                <td class="px-3 py-2 text-right text-[12px]">
-                    <div class="flex items-center justify-end gap-1">
-                        {% if pct < 100 %}
-                        <c-button href="{% url 'employees:employee_wizard_step' uuid=emp.uuid step=next_step %}" variant="secondary" size="sm" label="Resume"></c-button>
-                        {% endif %}
-                        <c-button href="{% url 'employees:employee_detail' emp.pk %}" variant="secondary" size="sm" icon="eye"></c-button>
-                        <c-button href="{% url 'employees:employee_wizard_step' uuid=emp.uuid step=1 %}" variant="ghost" size="sm" icon="edit"></c-button>
-
-                        <c-button type="button"
-                                  @click.stop="$dispatch('open-action-menu', { event: $event, isButton: true, emp: emp })"
-                                  variant="ghost"
-                                  size="sm"
-                                  icon="more-vertical"></c-button>
-                    </div>
-                </td>
-            </tr>
-            {% endwith %}
-
+            {% include 'employees/partials/master_row.html' %}
         {% empty %}
             <tr>
                 <td colspan="7" class="px-4 py-8 text-center text-slate-500 dark:text-slate-400">

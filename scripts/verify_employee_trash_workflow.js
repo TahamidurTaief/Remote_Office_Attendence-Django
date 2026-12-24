@@ -33,8 +33,8 @@ assert.ok(!confContent.includes('<input type="checkbox"'), 'confirmation_modal.h
 assert.ok(!confContent.includes('style='), 'confirmation_modal.html must not contain inline style attributes');
 
 // 3. Verify Master Table row ID contract
-const tablePath = path.join(__dirname, '..', 'templates', 'employees', 'partials', 'master_table.html');
-assert.ok(fs.existsSync(tablePath), 'master_table.html must exist');
+const tablePath = path.join(__dirname, '..', 'templates', 'employees', 'partials', 'master_row.html');
+assert.ok(fs.existsSync(tablePath), 'master_row.html must exist');
 const tableContent = fs.readFileSync(tablePath, 'utf8');
 assert.ok(tableContent.includes('id="employee-row-{{ emp.pk }}"'), 'table rows must have id="employee-row-{{ emp.pk }}" for targeted OOB deletion');
 

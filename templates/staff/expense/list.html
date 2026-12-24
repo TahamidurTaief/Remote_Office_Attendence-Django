@@ -9,7 +9,7 @@
             <p class="text-xs text-slate-400">Track and submit business expense claims</p>
         </div>
         <a href="{% url 'expense:staff_expense_create' %}"
-           class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1877F2] text-white text-xs font-bold shadow-xs active:scale-95 transition-all">
+           class="ft-tap inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1877F2] text-white text-xs font-bold shadow-xs active:scale-95 transition-all">
             <i data-lucide="plus-circle" class="w-4 h-4"></i>
             <span>Claim</span>
         </a>
@@ -76,7 +76,7 @@
         {% endfor %}
     </div>
 
-    <c-bottom-nav active_tab="profile"></c-bottom-nav>
+
 </div>
 
 {# ── DESKTOP VIEW (hidden md:block): Cotton Components ── #}

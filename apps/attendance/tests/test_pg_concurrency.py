@@ -148,7 +148,11 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
         self.assertEqual(AttendanceLocation.objects.filter(attendance=att, event="check_out").count(), 1)
 
     def test_concurrent_yesterday_checkout_and_today_checkin(self):
-        """Concurrent checkout of yesterday's session and today's new check-in preserve both cleanly."""
+        """Concurrent checkout of yesterday's session and today's new check-in preserve both cleanly.
+
+        Whoever gets the row lock first decides. If the check-in does, yesterday is still open and it has to be
+        refused; the same check-in then succeeds, because the checkout went through.
+        """
         today = timezone.localdate()
         yesterday = today - timedelta(days=1)
         y_att = Attendance.objects.create(
@@ -159,7 +163,8 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
             type="office",
             status="on_time",
         )
-        overnight_out = datetime(today.year, today.month, today.day, 2, 0, tzinfo=BD_TZ)
+        # 02:00, or a minute ago when the test itself runs right after midnight.
+        overnight_out = min(datetime(today.year, today.month, today.day, 2, 0, tzinfo=BD_TZ), timezone.now() - timedelta(minutes=1))
 
         with patch("apps.attendance.transaction_service.notify_admins"):
             results, errors = self._run_concurrent([
@@ -180,7 +185,17 @@ class PostgreSQLCheckoutConcurrencyTests(TransactionTestCase):
                 ),
             ])
 
-        self.assertEqual(errors, [None, None])
+            self.assertIsNone(errors[0])
+            if errors[1] is not None:
+                self.assertIsInstance(errors[1], AttendanceTransactionError)
+                # Which of the two depends on how long ago yesterday's shift ended, so on the time of day.
+                self.assertRegex(str(errors[1]), "unresolved previous check-in|already checked in")
+                self.assertFalse(Attendance.objects.filter(employee=self.employee, date=today).exists())
+                AttendanceTransactionService.check_in(
+                    self.user,
+                    {"latitude": 23.8103, "longitude": 90.4125, "accuracy": 15, "type": "office"},
+                    validate_photo=False,
+                )
         y_att.refresh_from_db()
         self.assertEqual(y_att.check_out_time, overnight_out)
         self.assertEqual(

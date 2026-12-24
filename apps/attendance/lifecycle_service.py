@@ -1,6 +1,8 @@
 import uuid
 import datetime
 import decimal
+from django.core.exceptions import ValidationError
+from fieldtrack.uploads import DOCUMENTS, check_upload
 from django.utils import timezone
 from django.db import transaction
 from django.shortcuts import get_object_or_404
@@ -196,6 +198,11 @@ class AttendanceLifecycleService:
 
         if not attendance_id or not reason:
             raise AttendanceLifecycleError('Missing required fields.', 400)
+        if attachment:
+            try:
+                check_upload(attachment, allowed=DOCUMENTS)
+            except ValidationError as error:
+                raise AttendanceLifecycleError(error.messages[0], 400)
 
         attendance = get_object_or_404(Attendance, pk=attendance_id, employee=employee)
 

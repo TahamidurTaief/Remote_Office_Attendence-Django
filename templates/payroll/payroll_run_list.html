@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 max-w-7xl mx-auto space-y-4">
         <c-page-header title="Payroll Management">
@@ -46,6 +46,8 @@
                 </div>
             </c-filter-bar>
         </c-card>
+
+        <div id="list-results" data-ft-results class="space-y-4">
 
         <!-- Payroll Runs Table -->
         <c-card padding="none">
@@ -116,6 +118,7 @@
             </c-table>
         <c-pagination :page_obj="page_obj"></c-pagination>
         </c-card>
+        </div>
     </div>
 
     <!-- Create Payroll Modal -->

@@ -44,6 +44,9 @@ jobs:
           python-version: "3.13"
           cache: "pip"
 
+      - name: No secrets or database copies in tracked files
+        run: python scripts/check_secrets.py
+
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
@@ -58,4 +61,6 @@ jobs:
             apps.attendance.tests.test_retention_history \
             apps.attendance.tests.test_pdf_export \
             apps.attendance.tests.test_csrf_remediation \
+            apps.crm.tests.test_parallel \
+            apps.accounts.tests_role_matrix \
             --verbosity=2

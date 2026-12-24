@@ -45,10 +45,10 @@ class PasswordAgainTests(TestCase):
     def test_action_returns_to_the_page_with_its_button(self):
         home = 'http://testserver' + reverse('backups:backup_list')
         response = self.client.post(reverse('backups:delete_backup', args=[1]), HTTP_REFERER=home)
-        self.assertEqual(response.context['target_url'], home)
+        self.assertEqual(response.context['target_url'], reverse('backups:backup_list'))
         response = self.client.post(reverse('backups:execute_import'), HTTP_ACCEPT='application/json')
         self.assertEqual((response.status_code, response.json()['status']), (403, 'error'))
 
     def test_confirmation_never_leads_to_another_site(self):
-        for target in ('https://evil.example/', '//evil.example/', 'javascript:alert(1)'):
+        for target in ('https://evil.example/', '//evil.example/', 'javascript:alert(1)', '/\\evil.example', '\t//evil.example', 'http:evil.example'):
             self.assertRedirects(self.confirm(target), '/', fetch_redirect_response=False)

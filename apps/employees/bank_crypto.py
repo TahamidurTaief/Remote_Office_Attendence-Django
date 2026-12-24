@@ -7,16 +7,13 @@ _BANK_SALT = b"fieldtrack-bank-account-v1"
 _BANK_ITERATIONS = 150_000
 
 
-def _derive_bank_kek() -> bytes:
-    secret = settings.SECRET_KEY
-    if isinstance(secret, str):
-        secret = secret.encode("utf-8")
-    dk = hashlib.pbkdf2_hmac("sha256", secret, _BANK_SALT, _BANK_ITERATIONS, dklen=32)
-    return base64.urlsafe_b64encode(dk)
+def fernet_for(secret: str) -> Fernet:
+    dk = hashlib.pbkdf2_hmac("sha256", str(secret).encode("utf-8"), _BANK_SALT, _BANK_ITERATIONS, dklen=32)
+    return Fernet(base64.urlsafe_b64encode(dk))
 
 
 def _bank_fernet() -> Fernet:
-    return Fernet(_derive_bank_kek())
+    return fernet_for(settings.SECRET_KEY)
 
 
 def normalize_account_number(account_number: str) -> str:
@@ -51,6 +48,7 @@ def decrypt_account_number(encrypted_token: str) -> str:
         fernet = _bank_fernet()
         decrypted = fernet.decrypt(encrypted_token.encode("ascii"))
         return decrypted.decode("utf-8")
-    except (InvalidToken, Exception):
-        # Fallback if unencrypted legacy token was passed
-        return encrypted_token
+    except (InvalidToken, ValueError):
+        # Rows from before encryption hold the plain number. An unreadable token means SECRET_KEY changed: ciphertext
+        # must never be shown or paid out as if it were an account number.
+        return "" if encrypted_token.startswith("gAAAA") else encrypted_token

@@ -12,7 +12,7 @@
     <button hx-get="{% url 'dashboard' %}?widget=employee_attendance"
             hx-target="#widget-employee-attendance"
             hx-swap="outerHTML"
-            class="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
+            class="ft-tap p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
       <i data-lucide="rotate-cw" class="w-4 h-4"></i>
     </button>
   </div>
@@ -30,6 +30,7 @@
       }
       this.fetchPendingSync();
     },
+    destroy() { clearInterval(this.timer); },
     updateTimer(startTime) {
       const now = new Date().getTime();
       this.elapsedSeconds = Math.max(0, Math.floor((now - startTime) / 1000));
@@ -225,7 +226,7 @@
     <input type="file" id="checkout-photo-widget" accept="image/*" capture="environment">
     <div id="csrf-token-container">{% csrf_token %}</div>
   </div>
-  <script>
+  <script data-ft-page>
     (function () {
       function getCsrf() {
         if (window.CSRFProvider && typeof window.CSRFProvider.getToken === 'function') {
@@ -317,7 +318,7 @@
                     }).then(() => {
                       if (window.LocationTracker) window.LocationTracker.stopTracking();
                       window.showToast('Offline mode: Checked out locally. Will sync when online.', 'error');
-                      location.reload();
+                      if (btn.isConnected) ftPage.reload();
                     }).catch(err => {
                       if (window.showToast) window.showToast('Offline save failed: ' + err, 'error');
                       resetBtn();
@@ -386,7 +387,7 @@
                   // Reload or HTMX update
                   const el = document.getElementById('widget-employee-attendance');
                   if (el && window.htmx) htmx.trigger(el, 'load');
-                  else location.reload();
+                  else if (btn.isConnected) ftPage.reload();
                 } else {
                   if (window.showToast) window.showToast('Error: ' + res.error, 'error');
                   resetBtn();

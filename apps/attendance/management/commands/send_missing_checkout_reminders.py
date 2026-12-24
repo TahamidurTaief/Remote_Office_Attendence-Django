@@ -4,9 +4,10 @@ from django.utils import timezone
 from apps.attendance.models import Attendance
 from apps.attendance.reminder_service import evaluate_and_send_missing_checkout_reminder
 from apps.employees.models import EmployeeProfile
+from apps.tenants.jobs import RecordedJob
 
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = 'Send deduplicated missing-checkout reminders for open attendance sessions.'
 
     def handle(self, *args, **options):

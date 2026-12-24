@@ -34,6 +34,8 @@ def csv_writer(target, **options):
 
 
 def save_workbook(book, target):
+    if book.write_only:  # its rows are already gone to disk: they have to pass through safe_text before they are added
+        return book.save(target)
     for sheet in book.worksheets:
         for row in sheet.iter_rows():
             for cell in row:

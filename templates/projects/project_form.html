@@ -160,7 +160,9 @@
                         label="Project Members"
                         name="project_members"
                         error="{{ form.project_members.errors.0|default:'' }}">
-                        {{ form.project_members }}
+                        <select name="{{ form.project_members.html_name }}" id="{{ form.project_members.id_for_label }}" multiple data-ft-choices="{{ form.site_engineers.id_for_label }}">{# the same people as the engineers: copied from there when opened #}
+                            {% for choice in form.project_members %}{% if choice.data.selected %}{{ choice }}{% endif %}{% endfor %}
+                        </select>
                     </c-employee-picker>
                 </div>
             </c-form-section>
@@ -303,11 +305,8 @@
                     {% csrf_token %}
                     <div class="grid grid-cols-1 gap-3 sm:grid-cols-6">
                         <c-input name="activity" label="Activity / Task Name" required="true" placeholder="e.g. Install ductwork" extra_class="sm:col-span-3"></c-input>
-                        <c-select name="responsible_person" label="Assigned To" extra_class="sm:col-span-3">
+                        <c-select name="responsible_person" label="Assigned To" choices="id_site_engineers" extra_class="sm:col-span-3">
                             <option value="">-- Unassigned --</option>
-                            {% for emp in employees %}
-                            <option value="{{ emp.pk }}">{{ emp.full_name }}{% if emp.designation %} ({{ emp.designation }}){% endif %}</option>
-                            {% endfor %}
                         </c-select>
                         <c-input name="order" type="number" label="Order" value="{{ tasks.count|add:1 }}" required="true" extra_class="sm:col-span-1"></c-input>
                         <c-input name="points" type="number" label="Points" value="10" placeholder="10" extra_class="sm:col-span-1"></c-input>
@@ -332,78 +331,18 @@
 
         {# Tasks List #}
         {% if tasks %}
-        {# Mobile view #}
-        <div class="block sm:hidden p-3 space-y-2">
+        <c-table table_class="ft-records">
+            <c-slot name="header"><th>Activity</th><th>Assigned To</th><th>Planned</th><th>Status</th><th></th></c-slot>
             {% for task in tasks %}
-            <c-mobile-record-card
-                title="#{{ task.order }} {{ task.activity }}"
-                subtitle="{{ task.responsible_person.full_name|default:'Unassigned' }}"
-                status="{{ task.status }}">
-                <c-slot name="meta">
-                    <span>{{ task.planned_start|date:"d M"|default:"—" }} &rarr; {{ task.planned_finish|date:"d M"|default:"—" }}</span>
-                </c-slot>
-                <c-slot name="actions">
-                    <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="secondary" size="sm" icon="pencil" label="Edit"></c-button>
-                    <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
-                        {% csrf_token %}
-                        <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Delete"></c-button>
-                    </form>
-                </c-slot>
-            </c-mobile-record-card>
+            <tr>
+                <td class="wide"><b>{{ task.activity }}</b><small>#{{ task.order }}{% if task.remarks %} · {{ task.remarks|truncatechars:80 }}{% endif %}</small></td>
+                <td data-label="Assigned to">{{ task.responsible_person.full_name|default:'Unassigned' }}</td>
+                <td data-label="Planned" class="whitespace-nowrap">{% if task.planned_start %}{{ task.planned_start|ft_date }}{% if task.planned_finish %} → {{ task.planned_finish|ft_date }}{% endif %}{% else %}—{% endif %}{% if task.duration_days %}<small>{{ task.duration_days }} days</small>{% endif %}</td>
+                <td data-label="Status"><c-status-pill :status="task.status" size="sm"></c-status-pill></td>
+                <td class="acts"><a class="ft-act" title="Edit" href="{% url 'projects:project_task_edit' task.pk %}"><i data-lucide="pencil"></i></a><button form="ft-do" formaction="{% url 'projects:project_task_delete' task.pk %}" class="ft-act" data-tone="bad" title="Delete" data-confirm="Delete the task “{{ task.activity }}”?"><i data-lucide="trash-2"></i></button></td>
+            </tr>
             {% endfor %}
-        </div>
-
-        {# Desktop view #}
-        <div class="hidden sm:block overflow-x-auto">
-            <c-table>
-                <c-slot name="header">
-                    <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide w-10">#</th>
-                    <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Activity</th>
-                    <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Assigned To</th>
-                    <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Planned</th>
-                    <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Status</th>
-                    <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
-                </c-slot>
-                {% for task in tasks %}
-                <tr class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800">
-                    <td class="py-2.5 px-3 text-[11px] font-bold text-gray-400 font-mono">{{ task.order }}</td>
-                    <td class="py-2.5 px-3">
-                        <div class="text-[12px] font-semibold text-gray-900 dark:text-white truncate max-w-xs">{{ task.activity }}</div>
-                        {% if task.remarks %}<div class="text-[10px] text-gray-400 truncate max-w-xs mt-0.5">{{ task.remarks }}</div>{% endif %}
-                    </td>
-                    <td class="py-2.5 px-3">
-                        {% if task.responsible_person %}
-                        <div class="flex items-center gap-1.5">
-                            <c-avatar name="{{ task.responsible_person.full_name }}" size="xs"></c-avatar>
-                            <span class="text-[11px] text-gray-700 dark:text-gray-300 font-medium truncate max-w-[140px]">{{ task.responsible_person.full_name }}</span>
-                        </div>
-                        {% else %}
-                        <span class="text-[11px] text-gray-400 italic">Unassigned</span>
-                        {% endif %}
-                    </td>
-                    <td class="py-2.5 px-3 text-[11px] text-gray-500 font-mono whitespace-nowrap">
-                        {% if task.planned_start %}
-                            {{ task.planned_start|ft_date }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|ft_date }}{% endif %}
-                        {% else %}
-                            —
-                        {% endif %}
-                    </td>
-                    <td class="py-2.5 px-3">
-                        <c-status-pill :status="task.status" size="sm"></c-status-pill>
-                    </td>
-                    <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                        <div class="flex items-center justify-end gap-1.5">
-                            <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="secondary" size="sm" icon="pencil" label="Edit"></c-button>
-                            <form method="POST" action="{% url 'projects:project_task_delete' task.pk %}" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
-                                {% csrf_token %}
-                                <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Delete"></c-button>
-                            </form>
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-            </c-table>
-        </div>
+        </c-table>
         {% else %}
         <div class="p-8 text-center">
             <c-empty-state icon="list-checks" title="No tasks assigned" description="Click 'Add Task' above to define tasks for this project."></c-empty-state>

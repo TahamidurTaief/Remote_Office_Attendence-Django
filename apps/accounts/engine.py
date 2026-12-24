@@ -60,9 +60,6 @@ class PermissionEngine:
         """
         if not user:
             return
-        if getattr(user, 'pk', None):
-            from apps.accounts.navigation import invalidate_navigation
-            invalidate_navigation(user.pk)
         for attr in (
             '_resolved_permissions_cache',
             '_effective_perms',
@@ -76,24 +73,40 @@ class PermissionEngine:
                     delattr(user, attr)
                 except Exception:
                     pass
-        user_id = getattr(user, 'pk', None) or getattr(user, 'id', None)
+        user_id = user if isinstance(user, int) else getattr(user, 'pk', None)
         if user_id:
-            try:
-                from django.core.cache import cache
-                cache.delete(f"user_permissions_{user_id}")
-                cache.delete(f"rbac_user_perms_{user_id}")
-            except Exception:
-                pass
+            versions = cls.invalidate_user_ids([user_id])
+            if not isinstance(user, int) and user_id in versions:
+                user.rbac_version = versions[user_id]
+
+    @staticmethod
+    def cache_keys(user_id, version):
+        return [f'{prefix}:{user_id}:{version}' for prefix in ('rbac_perms', 'nav:v2:admin', 'nav:v2:staff')]
 
     @classmethod
     def invalidate_user_ids(cls, user_ids):
-        """Drops the shared-cache entries of many users in one round trip."""
+        """Makes every worker forget what these users may do. Returns the new version per user.
+
+        Without Redis each worker has a cache of its own that nobody else can clear. The version sits in the user row,
+        is changed in the transaction that changes the rights, and is part of the cache key: old entries are never read.
+        """
+        import secrets
+        from django.contrib.auth import get_user_model
         from django.core.cache import cache
-        keys = []
-        for user_id in user_ids:
-            keys += [f'rbac_user_perms_{user_id}', f'nav:v1:admin:{user_id}', f'nav:v1:staff:{user_id}']
-        if keys:
-            cache.delete_many(keys)
+        users = get_user_model()._base_manager
+        old = dict(users.filter(pk__in=list(user_ids)).values_list('pk', 'rbac_version'))
+        if old:
+            version = secrets.randbits(62) + 1
+            users.filter(pk__in=list(old)).update(rbac_version=version)
+            # For objects of this process that were loaded before the change.
+            cache.delete_many([key for pk, before in old.items() for key in cls.cache_keys(pk, before)])
+        return {pk: version for pk in old}
+
+    @classmethod
+    def forget_account(cls, user_id, version=0):
+        """For accounts that were just created or deleted: SQLite gives the id of a deleted one to the next."""
+        from django.core.cache import cache
+        cache.delete_many([*cls.cache_keys(user_id, 0), *cls.cache_keys(user_id, version)])
 
     @classmethod
     def get_effective_scope(cls, user, codename):
@@ -114,7 +127,7 @@ class PermissionEngine:
             return user._resolved_permissions_cache
 
         user_id = getattr(user, 'pk', None) or getattr(user, 'id', None)
-        cache_key = f"rbac_user_perms_{user_id}" if user_id else None
+        cache_key = cls.cache_keys(user_id, getattr(user, 'rbac_version', 0))[0] if user_id else None
         if cache_key:
             try:
                 from django.core.cache import cache
@@ -543,3 +556,7 @@ class PermissionEngine:
             dept_field=dept_field
         )
         return get_object_or_404(scoped_qs, pk=pk)
+
+
+def can(user, codename):
+    return bool(user and user.is_authenticated and (user.is_superuser or PermissionEngine.evaluate(user, codename).allowed))

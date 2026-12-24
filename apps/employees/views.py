@@ -1,11 +1,15 @@
 from datetime import datetime, time
+from types import SimpleNamespace
+from django.core.paginator import Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.urls import reverse, reverse_lazy
 from django.views.generic import ListView, CreateView, DetailView, UpdateView, View
 from django.http import Http404, HttpResponse, HttpResponseForbidden
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from apps.accounts.engine import can
 from apps.audit.utils import get_trusted_client_ip as get_client_ip
+from fieldtrack.hx import changed, refused
 from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
 from apps.notifications.models import log_audit
 from django.utils.decorators import method_decorator
@@ -303,23 +307,27 @@ class EmployeeEditView(AdminRequiredMixin, UpdateView):
 
 
 class ToggleStatusView(AdminRequiredMixin, View):
+    """Active or inactive, from the switch in the employee list. Everything else goes through LifecycleActionView."""
     required_permission = 'employees.edit'
     action_type = 'edit'
+
     def post(self, request, pk):
-        profile = get_scoped_employee_profile_or_404(
-            request.user,
-            pk,
-            codename='employees.edit',
-            action='edit',
-            allow_master_fallback=True,
-        )
-        profile.is_active = not profile.is_active
-        profile.save()
-        if profile.master_employee_id:
-            master = profile.master_employee
-            master.status = EmployeeStatus.ACTIVE if profile.is_active else EmployeeStatus.INACTIVE
-            master.save(update_fields=['status'])
-        return render(request, 'employees/partials/status_badge.html', {'employee': profile})
+        employee = get_scoped_employee_or_404(request.user, pk, codename='employees.edit', action='edit', allow_fallback=False)
+        goal = {EmployeeStatus.ACTIVE: EmployeeStatus.INACTIVE, EmployeeStatus.INACTIVE: EmployeeStatus.ACTIVE}.get(employee.status)
+        if goal is None:
+            return refused(f'{employee.get_full_name()} is {employee.get_status_display().lower()}. Open the profile to change that.')
+        if employee.user_id and employee.user_id == request.user.pk:
+            return refused('You cannot make yourself inactive.')
+        try:
+            _apply_transition(employee, SimpleNamespace(to_status=goal, reason='Changed in the employee list', effective_date=timezone.localdate()), request.user)
+        except ValidationError as error:
+            return refused(' '.join(error.messages))
+        said = f'{employee.get_full_name()} is {EmployeeStatus(goal).label.lower()} now.'
+        rows = EmployeeMasterListView()
+        rows.setup(request)
+        emp = rows.get_queryset().filter(pk=employee.pk).first()
+        return changed(request, render(request, 'employees/partials/master_row.html', {'emp': emp, 'may_edit': True}) if emp else HttpResponse(), toast=said)
+
 
 class EmployeeDocumentCreateView(AdminRequiredMixin, CreateView):
     required_permission = 'employees.add'
@@ -595,6 +603,7 @@ class EmployeeMasterListView(AdminRequiredMixin, ListView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
+        context['may_edit'] = can(self.request.user, 'employees.edit')
         context['search'] = self.request.GET.get('search', '')
         context['status_filter'] = self.request.GET.get('status', '')
         context['dept_filter'] = self.request.GET.get('department', '')
@@ -2446,7 +2455,7 @@ class EmployeeTimelineView(AdminRequiredMixin, DetailView):
         # 5. Attendance
         if category in ('all', 'attendance') and profile:
             from apps.attendance.models import Attendance
-            att_qs = Attendance.objects.filter(employee=profile)
+            att_qs = Attendance.objects.filter(employee=profile, check_in_time__isnull=False)
             att_qs = filter_dates(att_qs, 'check_in_time')
             for att in att_qs.order_by('-check_in_time')[:limit]:
                 events.append({
@@ -2455,14 +2464,14 @@ class EmployeeTimelineView(AdminRequiredMixin, DetailView):
                     'icon': 'clock',
                     'title': f"Attendance Session ({att.status.title()})",
                     'description': f"Checked in at {att.check_in_time.strftime('%H:%M') if att.check_in_time else '—'} | Checked out at {att.check_out_time.strftime('%H:%M') if att.check_out_time else '—'}",
-                    'reason': f"Work mode: {att.work_mode.upper()}",
+                    'reason': f'Place: {att.get_type_display()}',
                     'actor': profile.user,
                 })
 
         # 6. Expenses
         if category in ('all', 'expense') and profile:
             from apps.expense.models import Expense
-            exp_qs = Expense.objects.filter(employee=profile)
+            exp_qs = Expense.objects.filter(employee=profile).select_related('category', 'reviewed_by')
             exp_qs = filter_dates(exp_qs, 'requested_at')
             for exp in exp_qs.order_by('-requested_at')[:limit]:
                 events.append({
@@ -2470,7 +2479,7 @@ class EmployeeTimelineView(AdminRequiredMixin, DetailView):
                     'category': 'expense',
                     'icon': 'receipt',
                     'title': f"Expense Claim ({exp.get_status_display()})",
-                    'description': f"Category: {exp.get_category_display()} | Amount: {exp.amount}",
+                    'description': f"Category: {exp.category or 'Uncategorized'} | Amount: {exp.amount}",
                     'reason': exp.description,
                     'actor': exp.reviewed_by or profile.user,
                 })
@@ -2649,12 +2658,15 @@ class OrgChartView(AdminRequiredMixin, TemplateView):
         context = super().get_context_data(**kwargs)
         # Fetch root nodes (employees without reporting manager) within authorized scope
         base_roots = Employee.objects.filter(reporting_manager__isnull=True).exclude(status='archived').select_related(
-            'branch', 'department', 'designation', 'user'
+            'branch', 'department', 'designation', 'user', 'legacy_profile'
         )
         roots = get_scoped_employee_queryset(
             self.request.user, codename='employees.view', action='view', base_qs=base_roots
         )
-        context['roots'] = roots
+        roots = roots.annotate(has_reports=Exists(Employee.objects.filter(reporting_manager=OuterRef('pk'))))
+        # People with a team first: the others are not part of the tree.
+        context['page_obj'] = Paginator(roots.order_by('-has_reports', 'first_name', 'last_name', 'pk'), 24).get_page(self.request.GET.get('page'))
+        context['roots'] = context['page_obj']
         return context
 
 class OrgChartNodeView(AdminRequiredMixin, View):
@@ -2670,7 +2682,7 @@ class OrgChartNodeView(AdminRequiredMixin, View):
             codename='employees.view',
             action='view',
             base_qs=OrgHierarchyService.get_direct_reports(employee),
-        )
+        ).select_related('department', 'designation', 'legacy_profile').annotate(has_reports=Exists(Employee.objects.filter(reporting_manager=OuterRef('pk'))))
         return render(request, 'employees/partials/org_node_children.html', {
             'directs': directs
         })

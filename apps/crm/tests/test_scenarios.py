@@ -219,7 +219,7 @@ class ReportTests(CRMTestCase):
                 page = self.client.get(url)
                 table = [row['cells'] for row in page.context['rows']] + ([page.context['total']] if page.context['total'] else [])
                 self.assertTrue(table)
-                rows = list(csv.reader(io.StringIO(self.client.get(url + '&export=csv').content.decode('utf-8-sig'))))
+                rows = list(csv.reader(io.StringIO(self.client.get(url + '&export=csv').getvalue().decode('utf-8-sig'))))
                 sheet = [list(row) for row in load_workbook(io.BytesIO(self.client.get(url + '&export=xlsx').content)).active.iter_rows(values_only=True)]
                 pdf = ' '.join(part.extract_text() for part in PdfReader(io.BytesIO(self.client.get(url + '&export=pdf').content)).pages)
                 self.assertEqual((len(rows), len(sheet)), (len(table) + 1, len(table) + 1))

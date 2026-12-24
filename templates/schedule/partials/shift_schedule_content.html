@@ -35,8 +35,7 @@
                           hx-trigger="change"
                           hx-target="#shift-schedule-view-container"
                           hx-swap="innerHTML"
-                          hx-push-url="true"
-                          hx-on::after-swap="if(window.lucide) window.lucide.createIcons();">
+                          hx-push-url="true">
                     {% for b in branches %}
                     <option value="{{ b.id }}" {% if selected_branch and selected_branch.id == b.id %}selected{% endif %}>
                         {{ b.name }}

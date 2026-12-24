@@ -1,5 +1,5 @@
-/* Behaviour of the CRM pages. Loaded before Alpine starts, on CRM pages only. */
-document.addEventListener('alpine:init', () => {
+/* Behaviour of the CRM pages, loaded with the first of them. */
+ftPage.alpine(() => {
   const token = () => document.querySelector('meta[name="csrf-token"]')?.content || '';
   const toast = (message, type = 'info') => window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type } }));
   const post = (url, data) => fetch(url, {
@@ -11,11 +11,13 @@ document.addEventListener('alpine:init', () => {
 
   // Lists: which columns show (kept in a cookie, because the server draws them) and which rows are ticked.
   Alpine.data('crmList', (page, columns) => ({
-    columns, chosen: [],
+    columns, chosen: [], onSwap: null,
     init() {
-      document.body.addEventListener('htmx:afterSwap', (event) => { if (event.detail.target.id === 'crm-list') this.chosen = []; });
+      this.onSwap = (event) => { if (event.detail.target.id === 'crm-list') this.chosen = []; };
+      document.body.addEventListener('htmx:afterSwap', this.onSwap);
       this.$root.addEventListener('change', (event) => { if (event.target.name === 'ids') this.tick(); });
     },
+    destroy() { document.body.removeEventListener('htmx:afterSwap', this.onSwap); },
     toggle(column) {
       column.on = !column.on;
       const keys = this.columns.filter((item) => item.on).map((item) => item.key).join('.');
@@ -29,7 +31,7 @@ document.addEventListener('alpine:init', () => {
 
   // Type-to-search field. The hidden input holds the id.
   Alpine.data('crmPicker', (url, id, text) => ({
-    url, id, text, query: text, items: [], open: false, index: -1, busy: false, failed: false,
+    url, id, text, query: text, items: [], open: false, index: -1, busy: false, failed: false, form: null, wanted: '',
     init() {
       // A chosen customer narrows contacts and deals of the same form.
       this.form = this.$root.closest('form');
@@ -122,14 +124,14 @@ document.addEventListener('alpine:init', () => {
         column.querySelector('[data-count]').textContent = total.count;
         column.querySelector('[data-amount]').textContent = total.amount;
       });
-      if (result.offer_project) window.location.href = `${result.url}#project`;
+      if (result.offer_project) ftPage.visit(`${result.url}#project`);
       else toast(result.won ? 'Won. Well done!' : 'Deal moved.', 'success');
     },
   }));
 
   // Quotation lines with live totals. The server calculates again; this is only the preview.
   Alpine.data('crmQuote', (lines, limit) => ({
-    lines: lines.map((line, index) => ({ ...line, _key: index, items: [], open: false })), next: lines.length, limit, discount: 0,
+    lines: lines.map((line, index) => ({ ...line, _key: index, items: [], open: false })), next: lines.length, limit, discount: 0, discountInput: null,
     init() {
       this.discountInput = this.$root.querySelector('[name="discount_percent"]');
       const read = () => { this.discount = this.number(this.discountInput.value); };
@@ -146,8 +148,9 @@ document.addEventListener('alpine:init', () => {
     get top() { return Math.max(this.discount, ...this.lines.map((line) => 100 - (100 - this.number(line.discount_percent)) * (100 - this.discount) / 100)); },
     money(value) { return `\u09f3 ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(this.round(value))}`; },
     add() {
+      const root = this.$root;  // looked up now: the button that was clicked may be gone with its line in a moment
       this.lines.push({ product: '', description: '', details: '', quantity: '1', unit_label: 'pcs', unit_price: '', discount_percent: '', tax_percent: '', errors: '', items: [], open: false, _key: this.next++ });
-      this.$nextTick(() => this.$root.querySelector('[data-line]:last-of-type input[data-name]')?.focus());
+      Alpine.nextTick(() => root.querySelector('[data-line]:last-of-type input[data-name]')?.focus());
     },
     remove(index) { this.lines.splice(index, 1); if (!this.lines.length) this.add(); },
     async suggest(line) {
@@ -169,16 +172,18 @@ document.addEventListener('alpine:init', () => {
 
   // Reports from the field: kept on the phone while typing, sent as soon as there is a connection.
   Alpine.data('crmFieldForm', (key) => ({
-    state: '', error: '',
+    state: '', error: '', key: '', onOnline: null,
     init() {
       this.key = `crm-form:${key}`;
       this.restore();
       this.$root.addEventListener('input', () => this.keep(false));
       this.$root.addEventListener('change', () => this.keep(false));
       this.$root.addEventListener('submit', (event) => { event.preventDefault(); this.send(); });
-      window.addEventListener('online', () => { if (this.stored()?.waiting) this.send(); });
+      this.onOnline = () => { if (this.stored()?.waiting) this.send(); };
+      window.addEventListener('online', this.onOnline);
       if (this.stored()?.waiting && navigator.onLine) this.send();
     },
+    destroy() { window.removeEventListener('online', this.onOnline); },
     stored() { try { return JSON.parse(localStorage.getItem(this.key) || 'null'); } catch (error) { return null; } },
     keep(waiting) {
       const values = [...new FormData(this.$root)].filter(([name, value]) => typeof value === 'string' && name !== 'csrfmiddlewaretoken');
@@ -205,7 +210,7 @@ document.addEventListener('alpine:init', () => {
         const result = await answer(response);
         if (result.ok) {
           localStorage.removeItem(this.key);
-          window.location.href = result.url;
+          ftPage.visit(result.url, { force: true });
           return;
         }
         this.keep(false);
@@ -218,13 +223,15 @@ document.addEventListener('alpine:init', () => {
   }));
 
   Alpine.data('crmSignature', () => ({
-    empty: true, drawing: false,
+    empty: true, drawing: false, pen: null, onRestored: null,
     init() {
       this.pen = this.$refs.pad.getContext('2d');
       this.clear();
       this.show();
-      window.addEventListener('crm-restored', () => this.show());
+      this.onRestored = () => this.show();
+      window.addEventListener('crm-restored', this.onRestored);
     },
+    destroy() { window.removeEventListener('crm-restored', this.onRestored); },
     show() {
       if (!this.$refs.value.value) return;
       const image = new Image();

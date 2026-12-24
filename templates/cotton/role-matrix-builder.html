@@ -11,7 +11,9 @@
    - can_edit: Boolean
 {% endcomment %}
 
-<div x-data="{
+<div @ft:before-leave.window="if (isDirty) { $event.preventDefault(); confirmAction('Leave this page? The permissions you changed are not saved.', () => { isDirty = false; $event.detail.go(); }); }"
+     @beforeunload.window="if (isDirty) $event.preventDefault()"
+     x-data="{
        bundle: JSON.parse('{{ matrix_bundle_json|escapejs }}'),
        roleId: {{ role.id }},
        roleName: '{{ role.name|escapejs }}',

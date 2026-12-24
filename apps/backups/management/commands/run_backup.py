@@ -1,12 +1,13 @@
 from datetime import timedelta
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 from apps.backups.utils import create_backup
 from apps.backups.exporter import create_portable_backup
-from apps.backups.models import GoogleDriveConfig
+from apps.backups.models import BackupRecord, GoogleDriveConfig
+from apps.tenants.jobs import RecordedJob
 
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = "Run scheduled backup"
 
     def add_arguments(self, parser):
@@ -32,6 +33,9 @@ class Command(BaseCommand):
         if backup_type == "auto_daily":
             if not config.auto_daily_enabled:
                 self.stdout.write("Daily backup disabled. Skipping.")
+                return
+            if BackupRecord.objects.filter(backup_type="auto_daily", status="completed", created_at__date=timezone.localdate()).exists():
+                self.stdout.write("The daily backup of today exists already.")
                 return
         elif backup_type == "auto_3day":
             if not config.auto_3day_enabled:
@@ -67,6 +71,4 @@ class Command(BaseCommand):
                 self.stdout.write("✓ Uploaded to Google Drive")
 
         except Exception as e:
-            self.stdout.write(
-                self.style.ERROR(f"Backup failed: {str(e)}")
-            )
+            raise CommandError(f"Backup failed: {e}") from e  # the scheduler must see it

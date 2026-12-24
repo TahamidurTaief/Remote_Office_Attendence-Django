@@ -1,6 +1,11 @@
 import json
 import uuid
 from datetime import date, timedelta
+from fieldtrack.hx import changed, hx, refused
+from fieldtrack.redirects import came_from
+from fieldtrack.spreadsheets import csv_writer
+from django.core.serializers.json import DjangoJSONEncoder
+from django.utils.html import json_script
 from django.http import JsonResponse
 from django.core.exceptions import PermissionDenied
 from django.utils import timezone
@@ -38,7 +43,7 @@ class AdminRequiredMixin(BaseAdminRequiredMixin):
 class RoleRequiredMixin(BaseRoleRequiredMixin):
     pass
 
-from apps.accounts.engine import PermissionEngine
+from apps.accounts.engine import PermissionEngine, can
 from apps.branches.models import Branch
 from apps.employees.models import EmployeeProfile
 from apps.notifications.models import Notification
@@ -123,7 +128,29 @@ class ProjectListView(AdminRequiredMixin, ListView):
         context['status_choices'] = Project.STATUS_CHOICES
         return context
 
-class ProjectDetailView(AdminRequiredMixin, DetailView):
+def said(item):
+    """``item`` without what is not set: the chart (project_gantt.html) fills that in itself. It was a third of the page."""
+    return {key: value for key, value in item.items() if value is not None and value is not False and value not in ('', '—', [])}
+
+
+class Tight(DjangoJSONEncoder):
+    """JSON without a space after each comma and colon: a tenth of a long chart."""
+    def __init__(self, **options):
+        super().__init__(**{**options, 'separators': (',', ':')})
+
+
+class LateParts:
+    """A page that sends parts of itself only when asked: ``?part=dialogs`` answers with that template and the page's own checks."""
+    late_parts = {}
+
+    def get_template_names(self):
+        part = self.late_parts.get(self.request.GET.get('part'))
+        return [part] if part else super().get_template_names()
+
+
+class ProjectDetailView(AdminRequiredMixin, LateParts, DetailView):
+    late_parts = {'dialogs': 'projects/partials/detail_dialogs.html', 'tasks': 'projects/partials/task_rows.html'}
+    first_tasks, more_tasks = 12, 40
     required_permission = 'projects.view'
     action_type = 'view'
     model = Project
@@ -150,37 +177,14 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
 
     def get_context_data(self, **kwargs):
         from django.db.models import Count
-        from apps.projects.services.status import task_effective_status
         context = super().get_context_data(**kwargs)
         all_tasks = list(
             self.object.tasks.select_related('responsible_person').all().order_by('order')
         )
 
-        counts = {
-            'all_count': len(all_tasks),
-            'not_started_count': 0,
-            'in_progress_count': 0,
-            'under_review_count': 0,
-            'delayed_count': 0,
-            'completed_count': 0,
-        }
-        members_by_id = {}
-        for t in all_tasks:
-            eff = task_effective_status(t)
-            if eff == 'Not Started':
-                counts['not_started_count'] += 1
-            elif eff == 'In Progress':
-                counts['in_progress_count'] += 1
-            elif eff == 'Under Review':
-                counts['under_review_count'] += 1
-            elif eff == 'Delayed':
-                counts['delayed_count'] += 1
-            elif eff == 'Completed':
-                counts['completed_count'] += 1
-            if t.responsible_person_id and t.responsible_person_id not in members_by_id:
-                members_by_id[t.responsible_person_id] = t.responsible_person
-
-        context.update(counts)
+        members_by_id = {t.responsible_person_id: t.responsible_person for t in all_tasks if t.responsible_person_id}
+        context.update(task_counts(all_tasks))
+        context['assignees'] = project_people(self.object).only('id', 'full_name')
 
         member_id = self.request.GET.get('member')
         selected_member_id = int(member_id) if member_id and member_id.isdigit() else None
@@ -189,6 +193,13 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
         else:
             context['tasks'] = all_tasks
 
+        start = self.request.GET.get('start', '')
+        start = int(start) if start.isdigit() else 0
+        end = start + (self.more_tasks if start else self.first_tasks)
+        context['shown_tasks'] = context['tasks'][start:end]
+        context['next_start'] = end if end < len(context['tasks']) else None
+        context['delayed_tasks'] = sum(task.status == 'Delayed' for task in context['tasks'])
+        context['statuses'] = ProjectTask.STATUS_CHOICES
         context['project_members'] = sorted(members_by_id.values(), key=lambda e: e.full_name or '')
         context['selected_member_id'] = selected_member_id
 
@@ -206,7 +217,7 @@ class ProjectDetailView(AdminRequiredMixin, DetailView):
             sign_off = None
         context['sign_off'] = sign_off
 
-        dup_info = self.request.session.pop('dup_template_warning', None)
+        dup_info = self.request.session.pop('dup_template_warning', None) if 'part' not in self.request.GET else None
         if dup_info and dup_info.get('project_id') == self.object.pk:
             context['dup_template_warning'] = dup_info
 
@@ -521,7 +532,7 @@ class TemplateEditItemView(AdminRequiredMixin, UpdateView):
         self.object = form.save()
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return redirect('projects:template_edit', pk=self.object.template.pk)
 
 # ProjectTask CRUD
@@ -952,7 +963,7 @@ class ProjectApplyTemplateView(AdminRequiredMixin, View):
                 select_for_update=True
             )
             template_id = request.POST.get('template_id')
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
 
             if not template_id:
                 messages.error(request, 'No template selected.')
@@ -983,19 +994,60 @@ class ProjectApplyTemplateView(AdminRequiredMixin, View):
                 return redirect(referer)
             return redirect('projects:project_detail', pk=project_id)
 
-# Inline HTMX Task Status Update
 class ProjectTaskUpdateStatusView(AdminRequiredMixin, View):
+    """Status or person of one task, changed in its row. Answers with that row; a refusal leaves the task as it was."""
     required_permission = 'projects.edit'
     action_type = 'edit'
+
     def post(self, request, pk):
         with transaction.atomic():
             task = get_scoped_project_task_or_404(request.user, pk=pk, action='edit', select_for_update=True)
-            status = request.POST.get('status')
-            if status in dict(ProjectTask.STATUS_CHOICES):
+            if 'person' in request.POST:
+                person = self.person(task, request.POST['person'])
+                if person is False:
+                    return refused('Choose somebody who works on this project.' if task.project_id else 'Choose an active employee.')
+                task.responsible_person = person
+                task.save()
+                said = f'{task.activity}: {person.full_name if person else "nobody"} does it now.'
+            else:
+                status = request.POST.get('status')
+                if status not in dict(ProjectTask.STATUS_CHOICES):
+                    return refused('Choose a status from the list.')
                 from apps.projects.services.task_status import apply_task_status, parse_optional_progress
-                progress_val = parse_optional_progress(request.POST.get('progress_percent'))
-                apply_task_status(task, status, actor=request.user, progress_percent=progress_val)
-            return render(request, 'projects/partials/task_status_dropdown.html', {'task': task})
+                apply_task_status(task, status, actor=request.user, progress_percent=parse_optional_progress(request.POST.get('progress_percent')))
+                said = f'{task.activity}: {status.lower()}.'
+        everywhere = request.headers.get('HX-Target', '').startswith('any-task-')
+        counts, state = {}, {}
+        if not everywhere and task.project_id:
+            from apps.projects.services.status import task_effective_status
+            counts = {f"task-{name.removesuffix('_count')}": count for name, count in task_counts(task.project.tasks.all()).items()}
+            state = {'ft:task': {'id': str(task.pk), 'status': task_effective_status(task), 'memberId': str(task.responsible_person_id or '')}}
+        template = 'projects/partials/any_task_row.html' if everywhere else 'projects/partials/task_row.html'
+        return changed(request, render(request, template, {'task': task, 'may_edit': True}), toast=said, counts=counts, trigger=state)
+
+    def person(self, task, value):
+        """The profile, None for nobody, or False when this person may not get the task."""
+        if not value:
+            return None
+        people = project_people(task.project) if task.project_id else get_scoped_employee_queryset(
+            self.request.user, permission_code='projects.edit', action='edit').filter(is_active=True)
+        return (people.filter(pk=value).first() if value.isdigit() else None) or False
+
+
+def project_people(project):
+    """Who can be given a task: everybody on the project, and who has a task in it already."""
+    return EmployeeProfile.objects.filter(is_active=True).filter(
+        Q(pk__in=project.project_managers.values('pk')) | Q(pk__in=project.site_engineers.values('pk')) | Q(pk__in=project.project_members.values('pk'))
+        | Q(pk__in=project.tasks.filter(responsible_person__isnull=False).values('responsible_person'))).order_by('full_name')
+
+
+def task_counts(tasks):
+    from apps.projects.services.status import task_effective_status
+    counts = dict.fromkeys(('all_count', 'not_started_count', 'in_progress_count', 'under_review_count', 'delayed_count', 'completed_count'), 0)
+    for task in tasks:
+        counts['all_count'] += 1
+        counts[f"{task_effective_status(task).lower().replace(' ', '_')}_count"] += 1
+    return counts
 
 
 class DailyProgressLogCreateView(AdminRequiredMixin, CreateView):
@@ -1619,7 +1671,7 @@ class ProjectTypeCreateView(AdminRequiredMixin, CreateView):
         response = super().form_valid(form)
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return response
 
 
@@ -1641,7 +1693,7 @@ class ProjectTypeUpdateView(AdminRequiredMixin, UpdateView):
         response = super().form_valid(form)
         if self.request.headers.get('HX-Request') == 'true':
             from django.http import HttpResponse
-            return HttpResponse('<script>window.location.reload();</script>')
+            return hx(refresh=True, close_modal=True)
         return response
 
 
@@ -1660,16 +1712,6 @@ class ProjectTypeDeleteView(AdminRequiredMixin, DeleteView):
         return super().post(request, *args, **kwargs)
 
 
-def _sanitize_csv_cell(value):
-    """Neutralize CSV/Excel formula injection on exported string cells."""
-    if value is None:
-        return ''
-    s = str(value)
-    if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
-        return "'" + s
-    return s
-
-
 class _CsvEchoBuffer:
     def write(self, value):
         return value
@@ -1677,7 +1719,7 @@ class _CsvEchoBuffer:
 
 def _stream_csv(rows_iter, filename):
     from django.http import StreamingHttpResponse
-    writer = csv.writer(_CsvEchoBuffer())
+    writer = csv_writer(_CsvEchoBuffer())
     response = StreamingHttpResponse(
         (writer.writerow(row) for row in rows_iter),
         content_type='text/csv',
@@ -1729,18 +1771,18 @@ class ExportProjectTasksCSVView(AdminRequiredMixin, View):
                 resp_name = task.responsible_person.full_name if task.responsible_person else '-'
                 yield [
                     task.order,
-                    _sanitize_csv_cell(task.activity),
-                    _sanitize_csv_cell(resp_name),
+                    task.activity,
+                    resp_name,
                     task.planned_start or '-',
                     task.planned_finish or '-',
                     task.actual_start or '-',
                     task.actual_finish or '-',
                     task.duration_days if task.duration_days is not None else '-',
                     f"{task.progress_percent}%",
-                    _sanitize_csv_cell(task.status),
-                    _sanitize_csv_cell(task_effective_status(task)),
+                    task.status,
+                    task_effective_status(task),
                     'Yes' if task.is_milestone else 'No',
-                    _sanitize_csv_cell(task.remarks or ''),
+                    task.remarks or '',
                 ]
 
         return _stream_csv(_rows(), filename)
@@ -1763,7 +1805,7 @@ class ExportProjectManpowerCSVView(AdminRequiredMixin, View):
             for log in logs.iterator(chunk_size=200):
                 yield [
                     log.date,
-                    _sanitize_csv_cell(log.trade),
+                    log.trade,
                     log.required_count if log.required_count is not None else '-',
                     log.present_count if log.present_count is not None else '-',
                 ]
@@ -1787,12 +1829,12 @@ class ExportProjectMaterialsCSVView(AdminRequiredMixin, View):
             yield ['Material Name', 'Unit', 'Required Qty', 'Received Qty', 'Balance', 'Remarks']
             for mat in materials.iterator(chunk_size=200):
                 yield [
-                    _sanitize_csv_cell(mat.material_name),
-                    _sanitize_csv_cell(mat.unit),
+                    mat.material_name,
+                    mat.unit,
                     mat.required_qty,
                     mat.received_qty,
                     mat.balance,
-                    _sanitize_csv_cell(mat.remarks or ''),
+                    mat.remarks or '',
                 ]
 
         return _stream_csv(_rows(), f"project_{project.id}_materials.csv")
@@ -1998,13 +2040,14 @@ class PublicSignOffView(View):
         })
 
 
-class GlobalTaskListView(RoleRequiredMixin, ListView):
+class GlobalTaskListView(RoleRequiredMixin, LateParts, ListView):
+    late_parts = {'dialogs': 'projects/partials/any_task_dialogs.html'}
     required_permission = 'projects.view'
     action_type = 'view'
     model = ProjectTask
     template_name = 'projects/global_task_list.html'
     context_object_name = 'tasks'
-    paginate_by = 25
+    paginate_by = 20
 
     def get_queryset(self):
         from django.utils.dateparse import parse_date
@@ -2080,6 +2123,7 @@ class GlobalTaskListView(RoleRequiredMixin, ListView):
         context['employees'] = emp_qs.only('id', 'full_name').order_by('full_name')
         context['projects'] = get_scoped_project_queryset(self.request.user, codename='projects.view', action='view').only('id', 'name').order_by('name')
         context['statuses'] = ProjectTask.STATUS_CHOICES
+        context['may_edit'] = can(self.request.user, 'projects.edit')
 
         # Preserve filter selections
         context['selected_employee'] = self.request.GET.get('employee', '')
@@ -2484,7 +2528,7 @@ def task_approve_api(request, pk):
             if ProjectTask.objects.filter(pk=pk).exists():
                 return JsonResponse({'error': 'Permission denied'}, status=403)
             return JsonResponse({'error': 'Task not found'}, status=404)
-        task = ProjectTask.objects.select_related('project', 'responsible_person__user').select_for_update(of=('self',)).get(pk=pk)
+        task = ProjectTask.objects.select_for_update().get(pk=pk)
 
         has_scoped_edit = get_scoped_project_task_queryset(request.user, action='edit').filter(pk=task.pk).exists()
 
@@ -2769,16 +2813,16 @@ class ProjectGanttView(RoleRequiredMixin, View):
                 m_idx += 1
 
             status_theme = {
-                'Completed': (5, 'bg-[#196B24] text-white'),
-                'In Progress': (7, 'bg-[#0F9ED5] text-white'),
-                'Not Started': (3, 'bg-[#156082] text-white'),
+                'Completed': 'bg-[#196B24] text-white',
+                'In Progress': 'bg-[#0F9ED5] text-white',
+                'Not Started': 'bg-[#156082] text-white',
             }
             for t in tasks:
                 p_start = t.planned_start
                 p_finish = t.planned_finish or p_start
-                theme_num, color_cls = status_theme.get(t.status, (0, 'bg-[#3B82F6] text-white'))
+                color_cls = status_theme.get(t.status, 'bg-[#3B82F6] text-white')
                 if t.is_delayed:
-                    theme_num, color_cls = (1, 'bg-[#DC2626] text-white')
+                    color_cls = 'bg-[#DC2626] text-white'
 
                 active_cols = set()
                 if p_start and p_finish:
@@ -2786,29 +2830,19 @@ class ProjectGanttView(RoleRequiredMixin, View):
                         if p_start <= slot['_end'] and p_finish >= slot['_start']:
                             active_cols.add(slot['col_idx'])
 
-                cells = []
+                # Only the half months with a bar, by number: the page draws the empty ones itself.
+                bars = {}
                 for slot in monthly_slots:
                     col_num = slot['col_idx']
-                    has_bar = col_num in active_cols
-                    cells.append({
-                        'slot_idx': slot['slot_idx'],
-                        'col_idx': col_num,
-                        'has_bar': has_bar,
-                        'theme': theme_num if has_bar else None,
-                        'color_class': color_cls if has_bar else '',
-                        'badge': 'MILESTONE' if (has_bar and t.is_milestone and (col_num - 1 not in active_cols)) else None,
-                        'is_start': has_bar and (col_num - 1 not in active_cols),
-                        'is_end': has_bar and (col_num + 1 not in active_cols),
-                    })
+                    if col_num in active_cols:
+                        starts = col_num - 1 not in active_cols
+                        bars[slot['slot_idx']] = said({'start': starts, 'end': col_num + 1 not in active_cols,
+                                                       'badge': 'MILESTONE' if starts and t.is_milestone else ''})
 
                 monthly_tasks.append({
                     'id': t.id,
-                    'order': t.order,
-                    'activity': t.activity,
-                    'phase': 'Project Schedule',
-                    'is_group_header': False,
-                    'duration_slots': len(active_cols),
-                    'cells': cells,
+                    'color': color_cls,
+                    'bars': bars,
                 })
 
             for slot in monthly_slots:
@@ -2857,7 +2891,7 @@ class ProjectGanttView(RoleRequiredMixin, View):
             pct = t.progress_percent or 0
             completed_days = round((pct / 100.0) * dur) if dur else 0
 
-            cells = []
+            cells = []  # one letter a day: done, planned, beyond the plan, actual start
             for d_info in planner_days:
                 d_obj = chart_start + timedelta(days=d_info['day_num'] - 1)
                 in_plan = bool(p_start and p_finish and p_start <= d_obj <= p_finish)
@@ -2866,15 +2900,15 @@ class ProjectGanttView(RoleRequiredMixin, View):
                 is_beyond = bool(t.actual_finish and p_finish and p_finish < d_obj <= t.actual_finish)
 
                 if in_progress:
-                    cells.append('progress')
+                    cells.append('d')
                 elif in_plan:
-                    cells.append('plan')
+                    cells.append('p')
                 elif is_beyond:
-                    cells.append('beyond')
+                    cells.append('b')
                 elif is_act:
-                    cells.append('actual')
+                    cells.append('a')
                 else:
-                    cells.append('empty')
+                    cells.append('.')
 
             act_dur = None
             if t.actual_start and t.actual_finish:
@@ -2883,23 +2917,16 @@ class ProjectGanttView(RoleRequiredMixin, View):
                 act_dur = max(1, (today - t.actual_start).days + 1)
 
             planner_tasks.append({
-                'id': t.id,
-                'order': t.order,
-                'activity': t.activity,
-                'is_milestone': t.is_milestone,
-                'is_delayed': t.is_delayed,
-                'status': t.status,
-                'plan_start': t.planned_start.strftime('%Y-%m-%d') if t.planned_start else '—',
+                'id': t.id,  # the chart takes what both tables show from allTasks
                 'plan_duration': dur,
-                'plan_end': p_finish.strftime('%Y-%m-%d') if p_finish else '—',
+                'plan_end': p_finish.strftime('%Y-%m-%d') if p_finish and not t.planned_finish else None,
                 'actual_start': t.actual_start.strftime('%Y-%m-%d') if t.actual_start else '—',
                 'actual_duration': act_dur or '—',
-                'progress_percent': t.progress_percent,
-                'cells': cells,
+                'cells': ''.join(cells),
             })
 
         gantt_payload = {
-            'allTasks': gantt_tasks,
+            'allTasks': [said({**task, 'effective_status': task['effective_status'] if task['effective_status'] != task['status'] else None}) for task in gantt_tasks],
             'rulerMonths': ruler_months,
             'monthlySchedule': monthly_tasks,
             'monthlySlots': monthly_slots,
@@ -2909,7 +2936,7 @@ class ProjectGanttView(RoleRequiredMixin, View):
             'monthlyMonthCount': len(monthly_months),
             'monthlySlotCount': len(monthly_slots),
             'plannerDays': planner_days,
-            'plannerTasks': planner_tasks,
+            'plannerTasks': [said(task) for task in planner_tasks],
             'todayPct': today_pct,
             'totalDays': total_days,
         }
@@ -2917,6 +2944,7 @@ class ProjectGanttView(RoleRequiredMixin, View):
             'project': project,
             'tasks_count': len(tasks),
             'gantt_payload': gantt_payload,
+            'gantt_data': json_script(gantt_payload, 'gantt-payload-data', encoder=Tight),
             'gantt_tasks_json': json.dumps(gantt_tasks),
             'chart_start': chart_start,
             'chart_end': chart_end,
@@ -3031,7 +3059,7 @@ class TaskDependencyCreateView(AdminRequiredMixin, View):
                     for err in errors:
                         messages.error(request, f'{err}')
 
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
             if referer:
                 return redirect(referer)
             if project:
@@ -3050,7 +3078,7 @@ class TaskDependencyDeleteView(AdminRequiredMixin, View):
             project_pk = dep.successor.project.pk if dep.successor.project else None
             dep.delete()
             messages.success(request, 'Task dependency removed.')
-            referer = request.META.get('HTTP_REFERER')
+            referer = came_from(request)
             if referer:
                 return redirect(referer)
             if project_pk:

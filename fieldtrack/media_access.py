@@ -513,11 +513,11 @@ def _thumbnail_response(request, clean_path):
 
 
 def protected_media_view(request, path):
-    """``?thumb=1`` on an attendance photo returns a thumbnail, after the same access check."""
+    """``?thumb=1`` on a photo of a person returns a thumbnail, after the same access check."""
     response = _serve_media(request, path)
     if request.GET.get('thumb') and response.status_code == 200:
         clean_path = validate_media_relpath(path)
-        if clean_path.startswith('attendance/photos/'):
+        if clean_path.startswith(('attendance/photos/', 'employees/photos/')):
             thumbnail = _thumbnail_response(request, clean_path)
             if thumbnail is not None:
                 # Not response.close(): that signals the end of the request and drops the DB connection.

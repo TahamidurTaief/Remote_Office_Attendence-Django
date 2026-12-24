@@ -61,6 +61,9 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
     failed_login_count = models.IntegerField(default=0)
     locked_until = models.DateTimeField(null=True, blank=True)
     password_changed_at = models.DateTimeField(default=timezone.now)
+    # Part of the cache key of resolved permissions. Every request loads this row, so a change reaches all workers at once.
+    # Random rather than counted: after a rollback a counter would hand out a number that is already in somebody's cache.
+    rbac_version = models.PositiveBigIntegerField(default=0, editable=False)
 
     objects = CustomUserManager()
 
@@ -71,6 +74,13 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
         permissions = [
             ('manage_roles', 'Can manage user roles and groups'),
         ]
+
+    def save(self, *args, **kwargs):
+        if self.pk and not self._state.adding and kwargs.get('update_fields') is None:
+            # An object loaded before a change of rights must not put the old version back.
+            self.rbac_version = (type(self)._base_manager.filter(pk=self.pk).values_list('rbac_version', flat=True).first()
+                                 or self.rbac_version)
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.email or self.phone or "No Identifier"

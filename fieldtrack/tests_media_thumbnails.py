@@ -4,6 +4,7 @@ from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
+from django.template.loader import render_to_string
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
@@ -52,6 +53,14 @@ class ThumbnailTests(TestCase):
         self.assertEqual(response.status_code, 403)
         digest = etag.strip('"')
         self.assertEqual(self.client.get(f'/media/thumbnails/{digest[:2]}/{digest}.webp').status_code, 404)
+
+    def test_faces_in_lists_are_small(self):
+        name = self.attendance.photo.storage.save('employees/photos/face.jpg', ContentFile(self.jpeg()))
+        self.client.force_login(self.owner)
+        response = self.client.get(f'/media/{name}', {'thumb': 1})
+        self.assertEqual(response['Content-Type'], 'image/webp')
+        html = render_to_string('cotton/avatar.html', {'src': f'/media/{name}'})
+        self.assertIn(f'src="/media/{name}?thumb=1"', html)
 
     def test_a_file_that_is_not_an_image_falls_back_to_the_original(self):
         name = self.attendance.photo.storage.save('attendance/photos/broken.jpg', ContentFile(b'not an image'))

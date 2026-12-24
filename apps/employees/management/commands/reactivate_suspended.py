@@ -3,8 +3,9 @@ from django.core.management.base import BaseCommand
 from django.utils import timezone
 from apps.employees.models import Employee, EmployeeSuspension, EmployeeStatus, EmployeeActivityLog, EmployeeAuditLog, EmploymentHistory
 from apps.notifications.models import log_audit
+from apps.tenants.jobs import RecordedJob
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = 'Safely reactivates suspended employees when suspension expiry passes and auto_reactivate is True.'
 
     def handle(self, *args, **options):

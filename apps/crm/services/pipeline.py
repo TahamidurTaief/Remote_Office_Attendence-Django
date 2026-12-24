@@ -3,7 +3,9 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from ..models import Opportunity, Quotation
+from apps.tenants.query import locked
+
+from ..models import Quotation
 from ..scoping import can
 from .activities import close_open, log
 from .notify import notify
@@ -34,7 +36,7 @@ def missing_for(deal, stage):
 @transaction.atomic
 def move(deal, stage, *, actor, lost_reason=None, lost_note=''):
     """Put ``deal`` into ``stage`` or raise ValidationError saying what is missing."""
-    deal = Opportunity.objects.select_for_update(of=('self',)).select_related('stage', 'unit', 'owner').get(pk=deal.pk)
+    deal = locked(deal)
     if stage.unit_id != deal.unit_id:
         raise ValidationError('That stage belongs to another business unit.')
     if stage.pk == deal.stage_id:
@@ -72,7 +74,7 @@ def move(deal, stage, *, actor, lost_reason=None, lost_note=''):
 def create_project(deal, *, actor, project_type, start_date, location=''):
     """Hand a won deal to Projects. Asking twice returns the same project."""
     from apps.projects.models import Project
-    deal = Opportunity.objects.select_for_update(of=('self',)).select_related('stage', 'unit', 'account', 'contact').get(pk=deal.pk)
+    deal = locked(deal)
     if deal.project_id:
         return deal.project
     if not deal.stage.is_won:

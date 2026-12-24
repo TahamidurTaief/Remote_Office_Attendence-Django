@@ -8,11 +8,12 @@ from django.utils.dateparse import parse_datetime
 from apps.notifications.dispatch import send_email_notification
 from apps.notifications.models import Notification
 from apps.schedule.models import ScheduleEvent
+from apps.tenants.jobs import RecordedJob
 
 logger = logging.getLogger(__name__)
 
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = (
         "Idempotently dispatches in-app notifications and email reminders for due scheduled events. "
         "Evaluates timed events using the project's configured timezone (Asia/Dhaka). "

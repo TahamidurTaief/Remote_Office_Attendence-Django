@@ -81,7 +81,7 @@
 
     {# Global Page Audit Log Button #}
     {% if request.user.is_authenticated %}
-    <a href="{{ current_audit_url }}"
+    <a href="{{ current_audit_url }}" data-audit-link
        class="ft-btn ft-btn-ghost ft-btn-sm w-8 h-8 p-0 flex items-center justify-center"
        title="View Page Activity Logs">
       <i data-lucide="history" class="w-4 h-4"></i>
@@ -104,7 +104,7 @@
       </button>
 
       <div x-show="open"
-           @click.away="open = false"
+           @click.outside="open = false"
            x-transition:enter="transition ease-out duration-150"
            x-transition:enter-start="opacity-0 scale-95"
            x-transition:enter-end="opacity-100 scale-100"
@@ -124,11 +124,11 @@
         <div class="block border-b pb-1.5 mb-1.5 px-3 space-y-1.5" style="border-color:var(--border)">
           <p class="text-[9px] uppercase tracking-wider text-slate-400 font-semibold mb-0.5">Navigation</p>
           <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-            <button type="button" @click="$store.navHistory.goBack()" :disabled="!$store.navHistory.canGoBack()"
+            <button type="button" @click="ftNavigation.back('{% if shell_type == 'staff' %}{% url 'staff:home' %}{% else %}{% url 'dashboard' %}{% endif %}')" :disabled="open && !ftNavigation.canGoBack"
                     class="text-left py-0.5 hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
               ← Back
             </button>
-            <button type="button" @click="$store.navHistory.goForward()" :disabled="!$store.navHistory.canGoForward()"
+            <button type="button" @click="history.forward()"
                     class="text-left py-0.5 hover:text-primary transition-colors disabled:opacity-40 disabled:cursor-not-allowed">
               Forward →
             </button>

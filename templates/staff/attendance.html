@@ -5,15 +5,6 @@
 </c-slot>
 <div class="max-w-md mx-auto pt-1 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] px-4 select-none">
 
-    {# Offline Sync Status Banner #}
-    <div id="sync-banner" style="display:none" class="mb-3 p-3 bg-amber-500 text-white rounded-2xl flex items-center justify-between text-xs font-semibold shadow-sm animate-pulse">
-        <div class="flex items-center gap-1.5">
-            <i data-lucide="wifi-off" class="w-3.5 h-3.5"></i>
-            <span>Offline: <span id="sync-pending-count" class="font-bold">0</span> event(s)</span>
-        </div>
-        <button onclick="syncOfflineQueue()" class="px-2.5 py-1 bg-white text-amber-700 rounded-lg text-[10px] font-bold">Sync</button>
-    </div>
-
     {# ── Subtitle (Matching Reference Screenshot) ── #}
     <p class="text-center text-xs text-slate-500 dark:text-slate-400 font-medium mb-2.5">
         Monthly logs & punch records
@@ -22,7 +13,7 @@
     {# ── Month Selector (Centered Pill matching Reference Screenshot) ── #}
     <div class="flex items-center justify-between bg-white dark:bg-slate-800 border border-slate-200/90 dark:border-slate-700 rounded-xl px-3 py-1.5 max-w-[220px] mx-auto mb-3.5 shadow-2xs">
         <button id="prev-month-btn"
-                class="p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors" 
+                class="ft-tap p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors" 
                 hx-get="{% url 'staff:attendance' %}?month={{ prev_month_val }}" 
                 hx-target="#attendance-list-container" hx-swap="outerHTML" hx-push-url="true"
                 hx-indicator="#attendance-htmx-skeleton"
@@ -31,7 +22,7 @@
         </button>
         <span class="text-sm font-bold text-slate-900 dark:text-white px-2" id="current-month-display">{{ current_month }}</span>
         <button id="next-month-btn"
-                class="p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+                class="ft-tap p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
                 hx-get="{% url 'staff:attendance' %}?month={{ next_month_val }}" 
                 hx-target="#attendance-list-container" hx-swap="outerHTML" hx-push-url="true"
                 hx-indicator="#attendance-htmx-skeleton"
@@ -49,7 +40,7 @@
     </div>
 
     {# ── Bottom Navigation ── #}
-    <c-bottom-nav active_tab="attendance"></c-bottom-nav>
+
 </div>
 
 {# ── Bottom Sheet Modal: Forgot Check-out Request ── #}
@@ -194,7 +185,7 @@
     </div>
 </div>
 
-<script>
+<script data-ft-page>
 function openForgotCheckoutModal(attId) {
     document.getElementById('forgot-checkout-att-id').value = attId;
     window.dispatchEvent(new CustomEvent('open-forgot-modal'));
@@ -224,7 +215,7 @@ function submitAttendanceRequest(url, formData, successMessage) {
         const contentType = r.headers.get('content-type') || '';
         if ((r.redirected && r.url && r.url.includes('/login')) || !contentType.includes('application/json')) {
             window.showToast('Session expired, please log in again', 'warning');
-            setTimeout(() => { window.location.href = '/login/'; }, 1000);
+            ftPage.after(1000, () => ftPage.visit('/login/'));
             return null;
         }
         return r.json();
@@ -233,7 +224,7 @@ function submitAttendanceRequest(url, formData, successMessage) {
         if (!data) return;
         if (data.success) {
             window.showToast(successMessage, 'success');
-            setTimeout(() => window.location.reload(), 1000);
+            ftPage.after(1000, () => ftPage.reload());
         } else {
             window.showToast('Error: ' + (data.error || 'Failed to submit'), 'error');
         }

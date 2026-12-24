@@ -107,6 +107,24 @@
     return true;
   }
 
+  // Drawing takes a phone most of a second per page, so a chart waits until somebody scrolls near it. A second call before that
+  // replaces the first, so the newest figures are drawn.
+  var waiting = new WeakMap();
+  function whenSeen(canvas, draw) {
+    if (typeof global.IntersectionObserver === "undefined") return draw();
+    var known = waiting.has(canvas);
+    waiting.set(canvas, draw);
+    if (known) return null;
+    new global.IntersectionObserver(function (entries, observer) {
+      if (!entries.some(function (entry) { return entry.isIntersecting; })) return;
+      observer.disconnect();
+      var newest = waiting.get(canvas);
+      waiting.delete(canvas);
+      if (canvas.isConnected && !global.Chart.getChart(canvas)) newest();
+    }, { rootMargin: "120px" }).observe(canvas);
+    return null;
+  }
+
   function upsertChart(canvasId, configBuilder) {
     if (typeof global.Chart === "undefined") return null;
     var canvas = document.getElementById(canvasId);
@@ -123,7 +141,9 @@
     }
     cfg.options = cfg.options || {};
     cfg.options.animation = getAnimationConfig(false);
-    return new global.Chart(canvas.getContext("2d"), cfg);
+    return whenSeen(canvas, function () {
+      return new global.Chart(canvas.getContext("2d"), cfg);
+    });
   }
 
   function renderAnalyticsCharts(root) {
@@ -310,7 +330,7 @@
 
     document.addEventListener("htmx:afterSwap", function (evt) {
       var target = evt.detail && evt.detail.target;
-      if (target && (PANEL_TARGETS[target.id] || target.id === "dashboard-content")) {
+      if (target && (PANEL_TARGETS[target.id] || target.id === "dashboard-content" || target.id === "ft-main-content")) {
         initWithRetry(10);
         renderPanelCharts(document);
       }

@@ -1,5 +1,5 @@
 <c-app-shell page_title="My Projects | FieldTrack" shell_type="staff" active_href="{{ request.path }}">
-<div class="space-y-4">
+<div id="my-projects" data-ft-results class="space-y-4">
     <!-- Header/Title card -->
     <div class="p-4 rounded-card border flex items-center justify-between" style="background:var(--surface); border-color:var(--border)">
         <div>
@@ -15,7 +15,7 @@
             <div class="flex flex-col md:flex-row justify-between md:items-center gap-4">
                 <!-- Left Info -->
                 <div class="space-y-1 min-w-0">
-                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="text-sm font-bold block truncate" style="color:var(--primary)">
+                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="text-sm font-bold block truncate py-3 -my-3" style="color:var(--primary)">
                         {{ project.name }}
                     </a>
                     <p class="text-xs truncate" style="color:var(--text-secondary)">Client: {{ project.client_name }}</p>
@@ -54,16 +54,17 @@
                     <div class="text-right">
                         <span class="text-[10px] block uppercase font-semibold" style="color:var(--text-muted)">Assigned Staff</span>
                         <div class="flex flex-wrap gap-1 mt-1 justify-start md:justify-end">
-                            {% for emp in project.assigned_employees %}
+                            {% for emp in project.assigned_employees|slice:':8' %}
                             <span class="inline-block rounded px-1.5 py-0.5 text-[10px] font-medium" style="background:var(--surface-2); color:var(--text-secondary)" title="{{ emp.full_name }} ({{ emp.designation }})">
                                 {{ emp.full_name }}
                             </span>
                             {% empty %}
                             <span class="text-xs italic" style="color:var(--text-muted)">None assigned</span>
                             {% endfor %}
+                            {% if project.assigned_employees|length > 8 %}<span class="text-[10px] font-medium self-center" style="color:var(--text-muted)">+{{ project.assigned_employees|length|add:'-8' }} more</span>{% endif %}
                         </div>
                     </div>
-                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="inline-flex items-center gap-1 text-xs font-bold self-end mt-2 md:mt-0" style="color:var(--primary)">
+                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="ft-tap inline-flex items-center gap-1 text-xs font-bold self-end mt-2 md:mt-0" style="color:var(--primary)">
                         View Details
                         <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                     </a>
@@ -78,6 +79,7 @@
         </c-card>
         {% endfor %}
     </div>
+    {% if page_obj.paginator.num_pages > 1 %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
 </div>
 </c-app-shell>
 

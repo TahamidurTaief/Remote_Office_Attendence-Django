@@ -34,7 +34,7 @@
   </script>
   {% tailwind_css %}
   <link rel="stylesheet" href="{% static 'css/dist/styles.css' %}">
-  <script src="{% static 'vendor/htmx.min.js' %}"></script>
+  <script defer src="{% static 'vendor/htmx.min.js' %}"></script>
   <script defer src="{% static 'vendor/alpine.min.js' %}"></script>
   <script src="{% static 'vendor/lucide.subset.js' %}"></script>
   <script src="{% static 'js/offline/db.js' %}"></script>
@@ -89,7 +89,7 @@
                 <input type="checkbox" name="remember_device" class="rounded border-gray-300 text-primary focus:ring-primary">
                 <span>Remember this device</span>
               </label>
-              <a href="{% url 'accounts:forgot_password' %}" class="font-medium text-primary hover:underline">Forgot password?</a>
+              <a href="{% url 'accounts:forgot_password' %}" class="ft-tap font-medium text-primary hover:underline">Forgot password?</a>
             </div>
 
             <div class="pt-2">

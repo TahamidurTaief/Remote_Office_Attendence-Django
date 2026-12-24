@@ -1,4 +1,4 @@
-<div x-show="chosen.length" x-cloak class="sticky bottom-0 z-20 mt-3 p-3 rounded-card border shadow-lg flex flex-wrap items-center gap-2" style="background:var(--surface);border-color:var(--border)">
+<div x-show="chosen.length" x-cloak class="ft-stick sticky bottom-0 z-20 mt-3 p-3 rounded-card border shadow-lg flex flex-wrap items-center gap-2" style="background:var(--surface);border-color:var(--border)">
   <p class="text-[13px] mr-auto" role="status"><strong x-text="chosen.length"></strong> ticked</p>
   <c-button variant="secondary" icon="user-check" @click="$dispatch('open-modal', {id: 'bulk-assign'})">Assign</c-button>
   <c-button variant="secondary" icon="archive" @click="$dispatch('open-modal', {id: 'bulk-lost'})">Close as lost</c-button>

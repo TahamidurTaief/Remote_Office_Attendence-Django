@@ -126,7 +126,7 @@ class SessionTargetingAndOfflineSyncTests(TestCase):
             # Template renders explicit ACTIVE_SESSION_ID and propagates session_id
             page_resp = self.client.get(reverse("staff:check_in"))
             self.assertEqual(page_resp.status_code, 200)
-            self.assertContains(page_resp, f"const ACTIVE_SESSION_ID = {session.id};")
+            self.assertContains(page_resp, f"var ACTIVE_SESSION_ID = {session.id};")
             self.assertContains(page_resp, "formData.append('session_id', targetSessionId)")
 
             # Status API returns active_session_id

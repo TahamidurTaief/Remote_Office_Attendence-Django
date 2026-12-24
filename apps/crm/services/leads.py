@@ -8,7 +8,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from apps.tenants.app_settings import get_setting
-from apps.tenants.query import for_tenant
+from apps.tenants.query import for_tenant, locked
 
 from ..models import Account, BusinessUnit, Contact, ContactPhone, Lead, Opportunity
 from ..phones import normalize_phone
@@ -48,6 +48,12 @@ def score(lead):
     return min(100, sum(points for _, points in score_parts(lead)))
 
 
+def repeats(tenant):
+    """Leads that a new enquiry could belong to."""
+    since = timezone.now() - timedelta(days=get_setting('crm.duplicate_days', tenant))
+    return for_tenant(Lead, tenant).filter(status__in=Lead.OPEN, is_trashed=False, last_enquiry_at__gte=since)
+
+
 def find_repeat(tenant, unit, phone, email):
     """Open lead of the same person for the same unit inside the merge period."""
     same = Q()
@@ -57,8 +63,7 @@ def find_repeat(tenant, unit, phone, email):
         same |= Q(email__iexact=email)
     if not same:
         return None
-    since = timezone.now() - timedelta(days=get_setting('crm.duplicate_days', tenant))
-    return (for_tenant(Lead, tenant).filter(same, unit=unit, status__in=Lead.OPEN, is_trashed=False, last_enquiry_at__gte=since)
+    return (repeats(tenant).filter(same, unit=unit)
             .select_for_update().order_by('-last_enquiry_at').first())
 
 
@@ -95,7 +100,7 @@ def capture(tenant, unit, *, actor=None, owner=None, merge_repeats=True, assign_
     tags = data.pop('tags', None)
 
     # Locking the unit makes two identical enquiries at the same moment queue up instead of both being "new".
-    BusinessUnit.objects.select_for_update().get(pk=unit.pk)
+    BusinessUnit.objects.select_for_update(no_key=True).get(pk=unit.pk)
     existing = find_repeat(tenant, unit, data['phone'], data['email']) if merge_repeats else None
     if existing:
         return _add_repeat(existing, data, actor), False
@@ -129,6 +134,25 @@ def _add_repeat(lead, data, actor):
     log(lead, 'system', f'Repeat enquiry \u00d7{lead.repeat_count + 1}', actor=actor, body=data.get('requirement', ''))
     notify('crm_leads', [lead.owner] if lead.owner else managers_of(None, lead.tenant), f'{lead} asked again',
            data.get('requirement', '')[:200], lead.get_absolute_url(), skip_user=actor)
+    return lead
+
+
+@transaction.atomic
+def set_status(lead, status, *, actor):
+    """Move an open lead between new, contacted and qualified. Closing and converting need more than a choice."""
+    lead = Lead.objects.select_for_update(of=('self',)).get(pk=lead.pk)
+    if not lead.is_open:
+        raise ValidationError('This lead is closed.')
+    if status not in Lead.OPEN:
+        raise ValidationError('Open the lead to close it or to turn it into a deal.')
+    if status == lead.status:
+        return lead
+    lead.status = status
+    if status != Lead.NEW and lead.responded_at is None:
+        lead.responded_at = timezone.now()  # somebody spoke to them, even if the call was not logged
+    lead.score = score(lead)
+    lead.save()
+    log(lead, 'system', lead.get_status_display(), actor=actor)
     return lead
 
 
@@ -179,7 +203,7 @@ def matches(lead):
 @transaction.atomic
 def convert(lead, *, actor, account=None, contact=None, deal_name='', amount=None, stage=None):
     """Lead -> customer, contact and deal, all or nothing. A second call returns the first deal."""
-    lead = Lead.objects.select_for_update(of=('self',)).select_related('unit', 'owner').get(pk=lead.pk)
+    lead = locked(lead)
     if lead.status == Lead.CONVERTED:
         return lead.opportunity
     if not lead.is_open:

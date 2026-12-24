@@ -1,10 +1,24 @@
 import logging
-from django.db import transaction
+from django.db import connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 from apps.employees.models import Employee, EmployeeProfile, Department, Designation, EmployeeStatus
 
 logger = logging.getLogger(__name__)
+
+
+def _advance_id_sequence(model):
+    """PostgreSQL does not notice ids chosen by us: without this the next ordinary insert picks the same id and fails."""
+    if connection.vendor != 'postgresql':
+        return
+    table, pk = connection.ops.quote_name(model._meta.db_table), connection.ops.quote_name(model._meta.pk.column)
+    with connection.cursor() as cursor:
+        cursor.execute('SELECT pg_get_serial_sequence(%s, %s)', [table, model._meta.pk.column])
+        sequence = cursor.fetchone()[0]
+        if sequence:
+            cursor.execute(
+                f'SELECT setval(%s, GREATEST((SELECT MAX({pk}) FROM {table}), (SELECT last_value FROM {sequence})))',
+                [sequence])
 
 
 def reconcile_single_profile(profile):
@@ -86,6 +100,8 @@ def reconcile_single_profile(profile):
                     create_kwargs['id'] = profile.pk
 
                 emp = Employee.objects.create(**create_kwargs)
+                if 'id' in create_kwargs:
+                    _advance_id_sequence(Employee)
             else:
                 updates = []
                 if profile.user and not emp.user_id and not Employee.objects.filter(user=profile.user).exclude(pk=emp.pk).exists():

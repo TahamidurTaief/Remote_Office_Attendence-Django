@@ -4,7 +4,7 @@
     </c-slot>
 
 
-    <c-command-palette></c-command-palette>
+
 
     <div class="p-4 lg:p-6 w-full space-y-4" x-data="{ showImport: false, exportDropdown: false, format: 'csv' }">
         <c-page-header title="Employees"></c-page-header>
@@ -22,7 +22,7 @@
                 
                 <div class="relative">
                     <c-button type="button" @click="exportDropdown = !exportDropdown" variant="secondary" icon="download" label="Export" icon_right="chevron-down" ></c-button>
-                    <div x-show="exportDropdown" @click.away="exportDropdown = false" x-transition
+                    <div x-show="exportDropdown" @click.outside="exportDropdown = false" x-transition
                          class="absolute right-0 mt-2 w-40 bg-white dark:bg-slate-850 border border-slate-200 dark:border-slate-700/80 rounded-xl shadow-lg z-50 py-1 text-xs" x-cloak>
                         <a href="{% url 'employees:employee_export_csv' %}" class="flex items-center gap-2 px-3 py-2 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors">
                             <i data-lucide="file-text" class="w-3.5 h-3.5 text-slate-400"></i> Export CSV
@@ -127,7 +127,7 @@
 
         <!-- Filter Bar -->
         <c-card padding="sm">
-            <c-filter-bar method="get" action="{% url 'employees:employee_list' %}" hx-get="{% url 'employees:employee_list' %}" hx-target="#employee-table-container" hx-trigger="keyup changed delay:300ms from:input[name='search'], change from:select">
+            <c-filter-bar method="get" action="{% url 'employees:employee_list' %}">
                 <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-5 gap-3 flex-1 items-end">
                     <c-input type="text" name="search" label="Search" value="{{ search }}" placeholder="Number, Name, Email, Phone..." icon="search" ></c-input>
 

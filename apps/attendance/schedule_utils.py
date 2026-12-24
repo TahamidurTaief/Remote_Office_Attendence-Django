@@ -334,6 +334,9 @@ def get_effective_tracking_interval(employee):
             return max(0, int(branch_interval))
     return 0
 
+DAY_NAMES = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
+
+
 def resolve_employee_holiday(
     employee,
     target_date,
@@ -350,7 +353,7 @@ def resolve_employee_holiday(
       3. Employee default / Company fallback (settings.WORKING_DAYS)
     Public/branch date holidays apply separately on top of the resolved weekly schedule.
     """
-    day_name = target_date.strftime('%A').lower()
+    day_name = DAY_NAMES[target_date.weekday()]
 
     # 1. Explicit employee weekly holiday policy
     master_employee = getattr(employee, 'master_employee', None)

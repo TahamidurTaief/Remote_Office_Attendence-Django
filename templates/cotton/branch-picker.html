@@ -25,12 +25,11 @@
     init() {
       this.parseBranches();
       this.updateSelectedBranch();
-
-      // Listen for bank change from c-bank-picker or outer form
-      window.addEventListener('bank-changed', (e) => {
-        this.currentBankId = e.detail ? String(e.detail.bankId || '') : '';
-        this.filterByBank(this.currentBankId);
-      });
+    },
+    // From c-bank-picker or the form around it
+    onBank(event) {
+      this.currentBankId = event.detail ? String(event.detail.bankId || '') : '';
+      this.filterByBank(this.currentBankId);
     },
 
     parseBranches() {
@@ -93,7 +92,7 @@
     },
 
     syncRoutingField(routing) {
-      const routingInput = document.getElementById('id_routing_number') || document.querySelector('[name=\"routing_number\"]');
+      const routingInput = document.getElementById('id_routing_number') || document.querySelector('[name=routing_number]');
       if (routingInput) {
         routingInput.value = routing || '';
       }
@@ -121,6 +120,7 @@
       }
     }
   }"
+  @bank-changed.window="onBank($event)"
   @click.outside="open = false"
   @keydown.escape="open = false"
   class="flex flex-col gap-1 relative {{ extra_class }}"

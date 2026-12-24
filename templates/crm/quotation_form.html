@@ -16,12 +16,12 @@
             <div class="ft-menu left-0" x-show="line.open" x-cloak><template x-for="item in line.items" :key="item.id"><button type="button" class="ft-menu-item" @click="use(line, item)"><span class="flex-1 min-w-0 truncate" x-text="item.text"></span><span class="text-[11px]" style="color:var(--text-muted)" x-text="item.price === '' ? 'On request' : money(item.price)"></span></button></template></div>
             <input class="ft-input mt-1.5" :name="`lines-${index}-details`" x-model="line.details" placeholder="Details for the customer" aria-label="Details" maxlength="2000">
           </div>
-          <div class="lg:col-span-1"><label class="ft-label" :for="`q-${line._key}`">Quantity</label><input class="ft-input" inputmode="decimal" :id="`q-${line._key}`" :name="`lines-${index}-quantity`" x-model="line.quantity"></div>
+          <div class="lg:col-span-1"><label class="ft-label" :for="`q-${line._key}`">Qty</label><input class="ft-input" inputmode="decimal" :id="`q-${line._key}`" :name="`lines-${index}-quantity`" x-model="line.quantity"></div>
           <div class="lg:col-span-1"><label class="ft-label" :for="`u-${line._key}`">Per</label><input class="ft-input" :id="`u-${line._key}`" :name="`lines-${index}-unit_label`" x-model="line.unit_label" maxlength="20"></div>
           <div class="lg:col-span-2"><label class="ft-label" :for="`p-${line._key}`">Unit price</label><input class="ft-input" inputmode="decimal" :id="`p-${line._key}`" :name="`lines-${index}-unit_price`" x-model="line.unit_price"></div>
           <div class="grid grid-cols-2 gap-2 lg:col-span-2"><div><label class="ft-label" :for="`d-${line._key}`">Disc. %</label><input class="ft-input" inputmode="decimal" :id="`d-${line._key}`" :name="`lines-${index}-discount_percent`" x-model="line.discount_percent"></div>
             <div><label class="ft-label" :for="`t-${line._key}`">VAT %</label><input class="ft-input" inputmode="decimal" :id="`t-${line._key}`" :name="`lines-${index}-tax_percent`" x-model="line.tax_percent"></div></div>
-          <div class="col-span-2 lg:col-span-1 flex items-center lg:items-end justify-between lg:justify-end gap-1"><span class="text-[13px] font-medium tabular-nums lg:pb-2" x-text="money(net(line))"></span>
+          <div class="col-span-2 lg:col-span-1 flex items-center lg:items-end justify-between lg:justify-end gap-1"><span class="text-[13px] font-medium tabular-nums whitespace-nowrap lg:pb-2" x-text="money(net(line))"></span>
             <button type="button" class="w-11 h-11 sm:w-8 sm:h-8 inline-flex items-center justify-center rounded-btn hover:bg-[var(--surface-2)]" :aria-label="`Remove line ${index + 1}`" @click="remove(index)">✕</button></div>
           <p class="ft-error-text col-span-2 lg:col-span-12" x-show="line.errors" x-text="line.errors"></p>
         </fieldset>
@@ -40,7 +40,7 @@
     </div>
     <details class="ft-card p-4" {% if form.more_open %}open{% endif %}><summary class="text-[13px] font-semibold cursor-pointer min-h-[44px] sm:min-h-0 flex items-center">Terms and more</summary>
       <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-3">{% for field in form.more_fields %}<c-form-field :field="field"></c-form-field>{% endfor %}</div></details>
-    <div class="sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 p-3 rounded-card border shadow-lg" style="background:var(--surface);border-color:var(--border)">
+    <div class="ft-stick sticky bottom-0 z-20 flex flex-wrap justify-end gap-2 p-3 rounded-card border shadow-lg" style="background:var(--surface);border-color:var(--border)">
       <c-button variant="ghost" href="{{ cancel_url }}">Cancel</c-button><c-button type="submit" variant="secondary">Save draft</c-button><c-button type="submit" name="submit" value="1" icon="check">Save and submit</c-button></div>
   </form>
 </c-crm-page>

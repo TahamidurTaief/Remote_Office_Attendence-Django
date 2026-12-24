@@ -20,7 +20,7 @@
        x-cloak>
 
     <div class="ft-modal ft-modal-{{ size|default:'md' }} w-full {% if size == 'sm' %}sm:max-w-sm{% elif size == 'lg' %}sm:max-w-2xl lg:max-w-3xl{% elif size == 'xl' %}sm:max-w-4xl{% else %}sm:max-w-lg{% endif %} max-h-[100dvh] sm:max-h-[90vh] rounded-t-2xl sm:rounded-xl shadow-2xl flex flex-col bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
-         @click.stop>
+         role="dialog" aria-modal="true"{% if title %} aria-label="{{ title }}"{% endif %} @click.stop>
 
       {# Header #}
       {% if title %}
