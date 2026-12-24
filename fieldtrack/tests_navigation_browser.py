@@ -56,7 +56,8 @@ STAFF_WALK = ('staff:home', 'staff:check_in', 'staff:attendance', 'leave:staff_d
               'staff:field_visit', 'staff:profile', 'accounts:security_settings')
 
 
-class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
+class BrowserTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
+    """One company, one browser and ways to sign in. No tests here: tests_phone_browser.py uses it as well."""
     person = CRMTestCase.__dict__['person']
     line, product, make = CRMTestCase.__dict__['line'], CRMTestCase.product, Records.make
 
@@ -93,7 +94,7 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
     def setUp(self):
         cache.clear()
 
-    def sign_in(self, user, width=1280, dark=False, **options):
+    def session_for(self, user):
         session = SessionStore()
         session.update({SESSION_KEY: str(user.pk), BACKEND_SESSION_KEY: 'django.contrib.auth.backends.ModelBackend', HASH_SESSION_KEY: user.get_session_auth_hash()})
         session.set_expiry(3600)
@@ -101,11 +102,16 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         UserSession.objects.filter(user=user).delete()
         UserSession.objects.create(user=user, session_key=session.session_key, device_id='t', is_active=True, last_activity=timezone.now(), last_reauth_at=timezone.now())
         type(user).objects.filter(pk=user.pk).update(active_session_key=session.session_key)
-        self.context = self.browser.new_context(base_url=self.live_server_url, viewport={'width': width, 'height': 844 if width < 500 else 900}, has_touch=width < 500,
-                                                color_scheme='dark' if dark else 'light', service_workers='block', permissions=['geolocation'],
-                                                geolocation={'latitude': 23.8, 'longitude': 90.4, 'accuracy': 10}, **options)
+        return session.session_key
+
+    def sign_in(self, user, width=1280, dark=False, **options):
+        key = self.session_for(user)
+        self.context = self.browser.new_context(**{
+            'base_url': self.live_server_url, 'viewport': {'width': width, 'height': 844 if width < 500 else 900}, 'has_touch': width < 500,
+            'color_scheme': 'dark' if dark else 'light', 'service_workers': 'block', 'permissions': ['geolocation'],
+            'geolocation': {'latitude': 23.8, 'longitude': 90.4, 'accuracy': 10}, **options})
         self.addCleanup(self.context.close)
-        self.context.add_cookies([{'name': 'sessionid', 'value': session.session_key, 'url': self.live_server_url}])
+        self.context.add_cookies([{'name': 'sessionid', 'value': key, 'url': self.live_server_url}])
         self.context.add_init_script(WATCH)
         page = self.context.new_page()
         page.set_default_timeout(20000)
@@ -149,6 +155,8 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
             rounds.append(page.evaluate('[window.__kept, window.__timers, ftPage.open]'))
         self.assertEqual(rounds[0], rounds[1], 'listeners, intervals or page scopes were left behind')
 
+
+class NavigationTests(BrowserTests):
     def test_admin_walk_wide_and_dark(self):
         page = self.sign_in(self.boss, dark=True)
         self.open(page, ADMIN_WALK[0])

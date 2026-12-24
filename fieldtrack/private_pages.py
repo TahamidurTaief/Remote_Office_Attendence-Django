@@ -1,4 +1,4 @@
-"""Pages of signed-in people belong to them: no proxy may store them and the browser has to ask again before showing them."""
+"""Pages of signed-in people belong to them: no proxy and no browser keeps a copy."""
 from apps.admin_panel.dashboard_cache import forget
 
 
@@ -10,7 +10,9 @@ class PrivatePagesMiddleware:
         response = self.get_response(request)
         user = getattr(request, 'user', None)
         if 'Cache-Control' not in response.headers and user is not None and user.is_authenticated:
-            response.headers['Cache-Control'] = 'private, no-cache'
+            # no-store also keeps a page out of the memory behind the Back button, where the next person on the phone would find it.
+            page = response.get('Content-Type', '').startswith('text/html')
+            response.headers['Cache-Control'] = 'private, no-store' if page else 'private, no-cache'
         if request.method not in ('GET', 'HEAD', 'OPTIONS') and user is not None and user.is_authenticated:
             forget(user)
         return response
