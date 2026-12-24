@@ -231,7 +231,7 @@
                         <div class="flex items-center justify-end gap-1.5">
                             <c-button href="{% url 'admin_panel:attendance_detail' att.id %}" variant="secondary" icon="eye" label="Detail" size="sm" ></c-button>
                             <c-button hx-get="{% url 'admin_panel:attendance_edit' att.id %}" hx-target="#modal-container" variant="secondary" size="sm" icon="edit-3" title="Edit"></c-button>
-                            <c-button hx-post="{% url 'admin_panel:attendance_delete' att.id %}" hx-confirm="Are you sure you want to delete this attendance record?" hx-swap="none" variant="danger" size="sm" icon="trash-2" title="Delete"></c-button>
+                            <c-button hx-post="{% url 'admin_panel:attendance_delete' att.id %}" hx-confirm="Delete the attendance of {{ att.employee.full_name }} on {{ att.date|ft_date }}?" hx-swap="none" variant="danger" size="sm" icon="trash-2" title="Delete"></c-button>
                         </div>
                         {% else %}
                         <span class="text-gray-300 text-[11px]">—</span>

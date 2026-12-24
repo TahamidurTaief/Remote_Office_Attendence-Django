@@ -48,7 +48,7 @@ html:not(.dark) {
 
     --text: #1C1E21;
     --text-secondary: #65676B;
-    --text-muted: #8A8D91;
+    --text-muted: #65696F;
     --text-disabled: #BCC0C4;
 
     --border: #E4E6EB;
@@ -170,7 +170,7 @@ html.dark {
 
     --text: #E4E6EB;
     --text-secondary: #B0B3B8;
-    --text-muted: #8A8D91;
+    --text-muted: #9EA2A8;
     --text-disabled: #65676B;
 
     --border: #3E4042;
@@ -1870,26 +1870,6 @@ html.dark {
     }
 }
 
-@view-transition {
-    navigation: auto;
-}
-
-::view-transition-old(root),
-::view-transition-new(root) {
-    animation-duration: 160ms;
-    animation-timing-function: ease-out;
-}
-
-@media (prefers-reduced-motion: reduce) {
-    @view-transition {
-        navigation: none;
-    }
-
-    ::view-transition-old(root),
-    ::view-transition-new(root) {
-        animation: none !important;
-    }
-}
 /* ── Page changes inside the application (static/js/navigation.js) ─────── */
 #ft-progress {
     position: fixed;
@@ -1963,3 +1943,40 @@ html.dark {
 /* ── A list that is being filtered ──────────────────────────────────────── */
 [data-ft-results] { transition: opacity 0.15s ease 0.12s; }
 [data-ft-results][aria-busy="true"] { opacity: 0.5; }
+
+/* ── Easy to touch, easy to read ────────────────────────────────────────── */
+/* A small control on a phone answers to a finger in a 44px square around it. */
+@media (max-width: 767px) {
+    .ft-input:not(textarea):not([type="checkbox"]):not([type="radio"]), .ft-pick { min-height: 44px; }
+    select, input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not(.sr-only):not(.hidden) { min-height: 44px; }
+    .ft-btn { min-width: 44px; }
+    :is(.ft-tap, .ft-tab, .ft-link, .ft-act, .ft-breadcrumb-link, a.phone, input[type="checkbox"]:not(.sr-only):not(.ft-check), input[type="radio"]:not(.sr-only)):not(.absolute) { position: relative; }
+    :is(.ft-tap, .ft-tab, .ft-link, .ft-act, .ft-breadcrumb-link, a.phone, input[type="checkbox"]:not(.sr-only):not(.ft-check), input[type="radio"]:not(.sr-only))::after { content: ''; position: absolute; top: 50%; left: 50%; width: 100%; min-width: 44px; height: 100%; min-height: 44px; transform: translate(-50%, -50%); }
+}
+/* Room for the assistant's round button beside the buttons of a bar that sticks to the bottom. */
+.ft-stick { padding-right: 76px; }
+@media (max-width: 1279px) { .ft-kpi .ft-kpi-icon { display: none; } }
+.ft-badge-success { color: #1B7032; }
+.ft-badge-warning { color: #8A5A00; }
+.ft-badge-info, .ft-badge-primary { color: #0F5FCC; }
+.dark .ft-badge-success { color: #6FD389; }
+.dark .ft-badge-warning { color: #F7C95C; }
+.dark .ft-badge-danger { color: #FF9AAB; }
+.dark .ft-badge-info, .dark .ft-badge-primary { color: #8CBEFF; }
+html:not(.dark) :is(.text-slate-400, .text-gray-400) { color: #64748B; }
+html:not(.dark) :is(.bg-slate-900, .bg-gray-900, .bg-slate-800) :is(.text-slate-400, .text-gray-400) { color: #94A3B8; }
+.dark :is(.text-gray-900, .text-slate-900, .text-gray-800, .text-slate-800, .text-gray-700, .text-slate-700):not([class*="dark:text-"]) { color: var(--text); }
+/* Cards and figures written without a colour for the dark theme, or too pale for the light one. */
+.dark .bg-white:not([class*="dark:bg-"]):not(.rounded-full) { background-color: var(--surface); }
+.dark :is(.bg-gray-50, .bg-slate-50, .bg-gray-100, .bg-slate-100):not([class*="dark:bg-"]) { background-color: var(--surface-2); }
+.dark :is(.text-gray-600, .text-slate-600, .text-gray-500, .text-slate-500):not([class*="dark:text-"]) { color: var(--text-muted); }
+.dark :is(.text-indigo-600, .text-blue-600):not([class*="dark:text-"]) { color: #8CBEFF; }
+.dark .text-purple-600:not([class*="dark:text-"]) { color: #C9A2FF; }
+html:not(.dark) :is(p, td, span, h4, strong):is(.text-amber-500, .text-\[\#F59E0B\]) { color: #A65A00; }
+html:not(.dark) :is(p, td, span):is(.text-\[\#F97316\]) { color: #C2410C; }
+html:not(.dark) :is(p, td, span):is(.text-\[\#10B981\]) { color: #047857; }
+.ft-breadcrumb-sep { color: var(--text-muted); }
+.dark a.text-primary:not([class*="dark:text-"]) { color: #8CBEFF; }
+/* What shows up under a mouse is always there for a finger and for the keyboard. */
+@media (hover: none) { .group-hover\:opacity-100 { opacity: 1; } }
+.group-hover\:opacity-100:focus-visible { opacity: 1; }

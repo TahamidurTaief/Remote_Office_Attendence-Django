@@ -148,8 +148,9 @@ ftPage.alpine(() => {
     get top() { return Math.max(this.discount, ...this.lines.map((line) => 100 - (100 - this.number(line.discount_percent)) * (100 - this.discount) / 100)); },
     money(value) { return `\u09f3 ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 }).format(this.round(value))}`; },
     add() {
+      const root = this.$root;  // looked up now: the button that was clicked may be gone with its line in a moment
       this.lines.push({ product: '', description: '', details: '', quantity: '1', unit_label: 'pcs', unit_price: '', discount_percent: '', tax_percent: '', errors: '', items: [], open: false, _key: this.next++ });
-      this.$nextTick(() => this.$root.querySelector('[data-line]:last-of-type input[data-name]')?.focus());
+      Alpine.nextTick(() => root.querySelector('[data-line]:last-of-type input[data-name]')?.focus());
     },
     remove(index) { this.lines.splice(index, 1); if (!this.lines.length) this.add(); },
     async suggest(line) {

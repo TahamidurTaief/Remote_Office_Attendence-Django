@@ -123,7 +123,7 @@
       <c-kpi-widget title="Total Leave" value="{{ total_on_leave }}" label="Approved leaves" icon="plane" color="sky"></c-kpi-widget>
       <c-kpi-widget title="Total Late" value="{{ total_late }}" label="Late check-ins" icon="clock" color="amber"></c-kpi-widget>
       <c-kpi-widget title="Total Overtime" value="{{ total_overtime }}" label="Overtime hours" icon="clock-4" color="indigo"></c-kpi-widget>
-      <c-kpi-widget title="Avg Attendance" value="{{ avg_att_pct }}%" label="Attendance rate" icon="trending-up" color="purple"></c-kpi-widget>
+      <c-kpi-widget title="Avg Attendance" value="{% if avg_att_pct is None %}—{% else %}{{ avg_att_pct }}%{% endif %}" label="Attendance rate" icon="trending-up" color="purple"></c-kpi-widget>
     </div>
 
     <!-- Monthly Matrix Table Card -->
@@ -172,7 +172,7 @@
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-purple-600">{{ total_field }}</td>
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-bold">—</td>
                   <td class="px-4 py-2.5 text-center border-r border-slate-200 dark:border-slate-700 text-indigo-600 font-bold">{{ total_overtime }}</td>
-                  <td colspan="2" class="px-4 py-2.5 text-primary text-right font-bold">Average Rate: {{ avg_att_pct }}%</td>
+                  <td colspan="2" class="px-4 py-2.5 text-primary text-right font-bold">Average Rate: {% if avg_att_pct is None %}—{% else %}{{ avg_att_pct }}%{% endif %}</td>
                 </tr>
               </tfoot>
             </table>

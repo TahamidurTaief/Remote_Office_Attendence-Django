@@ -64,7 +64,7 @@
                             {% if project.assigned_employees|length > 8 %}<span class="text-[10px] font-medium self-center" style="color:var(--text-muted)">+{{ project.assigned_employees|length|add:'-8' }} more</span>{% endif %}
                         </div>
                     </div>
-                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="inline-flex items-center gap-1 text-xs font-bold self-end mt-2 md:mt-0" style="color:var(--primary)">
+                    <a href="{% url 'staff:my_project_detail' project.pk %}" class="ft-tap inline-flex items-center gap-1 text-xs font-bold self-end mt-2 md:mt-0" style="color:var(--primary)">
                         View Details
                         <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
                     </a>

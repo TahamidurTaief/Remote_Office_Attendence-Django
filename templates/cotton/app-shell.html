@@ -140,7 +140,7 @@
         <template x-if="isSubpage">
           <button type="button"
                   @click="goBack()"
-                  class="p-1 -ml-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-90 transition-all flex items-center justify-center shrink-0"
+                  class="ft-tap p-1 -ml-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-90 transition-all flex items-center justify-center shrink-0"
                   aria-label="Back"
                   title="Go Back">
             <i data-lucide="arrow-left" class="w-6 h-6 stroke-[2]"></i>
@@ -151,7 +151,7 @@
         <template x-if="{% if shell_type == 'staff' %}!isSubpage{% else %}true{% endif %}">
           <button type="button"
                   @click="$dispatch('toggle-mobile-sidebar')"
-                  class="p-1 -ml-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-90 transition-all flex items-center justify-center shrink-0"
+                  class="ft-tap p-1 -ml-1 text-slate-800 dark:text-white hover:text-slate-600 active:scale-90 transition-all flex items-center justify-center shrink-0"
                   aria-label="Menu"
                   title="Open Menu">
             <i data-lucide="menu" class="w-6 h-6 stroke-[2]"></i>
@@ -193,7 +193,7 @@
     </div>
 
     {# ── Page content: the only part a page change replaces ── #}
-    <main id="ft-main-content" tabindex="-1" class="flex-1 flex flex-col {% if shell_type == 'staff' %}px-4 py-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4{% endif %} overflow-y-auto relative z-10 outline-none">
+    <main id="ft-main-content" tabindex="-1" class="flex-1 flex flex-col {% if shell_type == 'staff' %}px-4 py-3 sm:p-4 pb-[calc(env(safe-area-inset-bottom,0px)+6rem)] md:pb-6 max-w-lg md:max-w-7xl mx-auto w-full{% else %}p-4 pb-24 lg:pb-4{% endif %} overflow-y-auto relative z-10 outline-none">
 {% else %}<title>{{ page_title|default:"FieldTrack" }}</title>
 {% endif %}
       {% if topbar_actions %}

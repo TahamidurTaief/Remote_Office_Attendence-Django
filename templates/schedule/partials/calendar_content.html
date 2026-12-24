@@ -106,9 +106,9 @@
                 </div>
 
                 {# Chips container: full-width banner for holidays, compact chip for other events #}
-                <div class="relative z-10 flex-1 space-y-1 overflow-hidden pointer-events-auto">
+                <div class="relative z-10 flex-1 space-y-1 overflow-hidden pointer-events-none">
                     <template x-for="event in visibleItems.slice(0, 3)" :key="event.id">
-                        <div @click.stop.prevent="openEventDetail(event)">
+                        <div class="pointer-events-auto" @click.stop.prevent="openEventDetail(event)">
                             <template x-if="event.is_holiday">
                                 <c-calendar-holiday-banner
                                     ::title="event.title"
@@ -129,7 +129,7 @@
 
                     <template x-if="countOf(day.date_str) > 3">
                         <div @click.stop.prevent="openDayList(day)"
-                             class="text-[10px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 px-1 py-0.5 cursor-pointer select-none">
+                             class="pointer-events-auto text-[10px] font-bold text-primary-600 dark:text-primary-400 hover:text-primary-700 dark:hover:text-primary-300 px-1 py-0.5 cursor-pointer select-none">
                             +<span x-text="countOf(day.date_str) - 3"></span> more
                         </div>
                     </template>

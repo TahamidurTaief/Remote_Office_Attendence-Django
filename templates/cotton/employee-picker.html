@@ -16,7 +16,7 @@
     <label class="ft-label mb-0" style="margin-bottom:0">{{ label|default:"Assign Employees" }}</label>
     <button type="button"
             @click="choose()"
-            class="text-[12px] font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer transition-all"
+            class="ft-tap text-[12px] font-semibold text-primary hover:underline flex items-center gap-1 cursor-pointer transition-all"
             style="padding: 0 !important; background: transparent !important; border: none !important;">
       <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
       Add Employee
@@ -39,7 +39,7 @@
         <span x-text="emp.label" class="truncate max-w-[180px]"></span>
         <button type="button"
                 @click.stop="removeEmployee(emp.id)"
-                class="w-3.5 h-3.5 flex items-center justify-center rounded-full hover:bg-primary-200 text-primary-600 transition-colors"
+                class="ft-tap w-3.5 h-3.5 flex items-center justify-center rounded-full hover:bg-primary-200 text-primary-600 transition-colors"
                 style="padding:0; border:none; background:transparent">
           <i data-lucide="x" class="w-2.5 h-2.5"></i>
         </button>

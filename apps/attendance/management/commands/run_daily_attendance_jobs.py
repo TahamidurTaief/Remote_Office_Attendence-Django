@@ -4,9 +4,10 @@ from django.core.management.base import BaseCommand, CommandError
 from django.utils import timezone
 
 from apps.attendance.models import DailyAttendanceJobRun
+from apps.tenants.jobs import RecordedJob
 
 
-class Command(BaseCommand):
+class Command(RecordedJob, BaseCommand):
     help = (
         "Run daily attendance closing jobs in sequence: "
         "1) reconcile_coverage, 2) mark_daily_absences. Stops immediately on error."

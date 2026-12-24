@@ -1,5 +1,7 @@
+{# The scope is around the dialog: its footer is placed outside the body. #}
+<div x-data="{ submitting: false }">
 <c-modal id="employee-confirm-modal" title="{{ title|default:'Confirm Action' }}" size="md">
-    <div x-data="{ submitting: false }">
+    <div>
         <form id="employee-confirm-form"
               hx-post="{{ endpoint }}"
               hx-target="#modal-container"
@@ -48,3 +50,4 @@
         </c-slot>
     </div>
 </c-modal>
+</div>

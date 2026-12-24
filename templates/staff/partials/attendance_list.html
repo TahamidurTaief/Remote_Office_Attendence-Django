@@ -131,7 +131,7 @@
                         {% else %}
                         <button type="button"
                                 onclick="openCorrectionModal('{{ record.id }}', '{{ record.check_in_time|date:'c' }}', '{{ record.check_out_time|date:'c' }}')"
-                                class="px-4 py-1.5 rounded-xl border border-[#1877F2] text-[#1877F2] hover:bg-blue-50 font-bold text-xs transition-colors shadow-2xs">
+                                class="ft-tap px-4 py-1.5 rounded-xl border border-[#1877F2] text-[#1877F2] hover:bg-blue-50 font-bold text-xs transition-colors shadow-2xs">
                             Correction
                         </button>
                         {% endif %}
@@ -213,12 +213,12 @@
 <!-- Update header title OOB -->
 <span id="current-month-display" hx-swap-oob="true" class="text-sm font-bold text-slate-900 dark:text-white px-2">{{ current_month }}</span>
 <!-- Update arrows OOB -->
-<button id="prev-month-btn" hx-swap-oob="true" class="p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors" 
+<button id="prev-month-btn" hx-swap-oob="true" class="ft-tap p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors" 
         hx-get="{% url 'staff:attendance' %}?month={{ prev_month_val }}" 
         hx-target="#attendance-list-container" hx-swap="outerHTML" hx-push-url="true">
     <i data-lucide="chevron-left" class="w-4 h-4 stroke-[2.2]"></i>
 </button>
-<button id="next-month-btn" hx-swap-oob="true" class="p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
+<button id="next-month-btn" hx-swap-oob="true" class="ft-tap p-1 text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white transition-colors"
         hx-get="{% url 'staff:attendance' %}?month={{ next_month_val }}" 
         hx-target="#attendance-list-container" hx-swap="outerHTML" hx-push-url="true">
     <i data-lucide="chevron-right" class="w-4 h-4 stroke-[2.2]"></i>

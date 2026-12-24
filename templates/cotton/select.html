@@ -43,7 +43,7 @@
       @change="syncOptions()"
       {{ attrs }}
     >
-      {{ slot }}
+      {% choose slot value %}
     </select>
   {% endif %}
 

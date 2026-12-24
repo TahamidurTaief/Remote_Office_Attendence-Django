@@ -287,7 +287,7 @@
       <div class="space-y-4">
         {% if questions %}
         <c-card title="Ask"><div class="space-y-2 py-1">{% for text in questions %}
-          <button type="button" class="ft-btn ft-btn-secondary ft-btn-md w-full justify-start text-left" @click="$dispatch('open-ai-chatbot', {message: $el.textContent.trim()})">{{ text }}</button>{% endfor %}</div></c-card>
+          <button type="button" class="ft-btn ft-btn-secondary ft-btn-md w-full h-auto min-h-[34px] [&_*]:!whitespace-normal !whitespace-normal text-left justify-start text-left" @click="$dispatch('open-ai-chatbot', {message: $el.textContent.trim()})">{{ text }}</button>{% endfor %}</div></c-card>
         {% endif %}
         <c-card title="Where your question goes"><p class="text-[13px] py-1">{% if provider %}Your question and figures like the ones shown here are sent to {{ provider }}, which writes the answer. {% if masks_contacts %}Phone numbers and emails are removed from the figures first.{% else %}Customer phone numbers and emails are included.{% endif %}{% else %}No AI provider is set up. Answers are put together on this server and nothing leaves it.{% endif %}</p>
           <p class="text-[12px]" style="color:var(--text-muted)">The assistant only sees what your role may see. It can be wrong: check important numbers.</p></c-card>

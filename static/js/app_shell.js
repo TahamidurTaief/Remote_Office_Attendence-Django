@@ -34,6 +34,11 @@ document.addEventListener('alpine:init', () => {
   });
 });
 
+// Not errors: Alpine and the browser report an animation that a newer one replaced as a rejected promise.
+window.addEventListener('unhandledrejection', (event) => {
+  if (event.reason?.isFromCancelledTransition || /^Transition was (aborted|skipped)/.test(event.reason?.message || '')) event.preventDefault();
+});
+
 window.confirmAction = (message, onConfirm) =>
   window.dispatchEvent(new CustomEvent('open-confirm-modal', { detail: { message, onConfirm } }));
 

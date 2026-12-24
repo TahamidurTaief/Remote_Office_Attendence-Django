@@ -141,10 +141,10 @@
                   {{ req.leave_type.name }}
                 </td>
                 <td class="py-3 px-4 font-mono text-slate-600 dark:text-slate-400">
-                  {{ req.start_date }}
+                  {{ req.start_date|ft_date }}
                 </td>
                 <td class="py-3 px-4 font-mono text-slate-600 dark:text-slate-400">
-                  {{ req.end_date }}
+                  {{ req.end_date|ft_date }}
                 </td>
                 <td class="py-3 px-4 text-center font-extrabold text-indigo-600 dark:text-indigo-400">
                   {{ req.number_of_days }}

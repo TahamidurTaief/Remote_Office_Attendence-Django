@@ -16,7 +16,7 @@
     {# Left: Back Button & Title #}
     <div class="flex items-center gap-3">
       <a href="{% url 'staff:home' %}"
-         class="w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-xs hover:bg-slate-50 transition-transform active:scale-90"
+         class="ft-tap w-10 h-10 rounded-full bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-700 dark:text-slate-200 shadow-xs hover:bg-slate-50 transition-transform active:scale-90"
          aria-label="Back to Home">
         <i data-lucide="arrow-left" class="w-5 h-5"></i>
       </a>
@@ -34,7 +34,7 @@
     <div class="flex items-center gap-2">
       <button type="button"
               @click="$dispatch('open-drawer-notifications')"
-              class="w-10 h-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative"
+              class="ft-tap w-10 h-10 rounded-full flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors relative"
               aria-label="Notifications">
         <i data-lucide="bell" class="w-5 h-5"></i>
         {% if unread_notifications and unread_notifications|stringformat:'s' != '0' %}<span data-notif-badge class="absolute top-1.5 right-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-[#EF4444] text-white text-[10px] font-bold flex items-center justify-center border-2 border-white dark:border-slate-900 shadow-xs">{{ unread_notifications }}</span>{% endif %}
@@ -57,11 +57,11 @@
   {# ── 2. Segmented Pill Switch: Office vs Field Visit ────────────────── #}
   <div class="bg-[#EFF6FF] dark:bg-slate-800/80 p-1 rounded-2xl flex items-center gap-1 border border-[#BFDBFE]/60 dark:border-slate-700">
     <a href="{% url 'attendance:check_in' %}"
-       class="flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all">
+       class="ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-medium text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 transition-all">
       <i data-lucide="building-2" class="w-4 h-4"></i>
       <span>Office</span>
     </a>
-    <div class="flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs">
+    <div class="ft-tap flex-1 py-2 rounded-xl flex items-center justify-center gap-2 text-xs font-bold transition-all bg-white dark:bg-slate-900 text-[#1877F2] shadow-xs">
       <i data-lucide="map-pin" class="w-4 h-4"></i>
       <span>Field Visit</span>
     </div>

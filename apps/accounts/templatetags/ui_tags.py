@@ -1,10 +1,12 @@
 """Formatting and link helpers shared by every template."""
 import json
 from html import unescape
+import re
 from datetime import datetime
 
 from django import template
 from django.utils import dateformat, timezone
+from django.utils.safestring import mark_safe
 
 from apps.tenants.app_settings import DATE_FORMATS, TIME_FORMATS, company_profile
 from apps.tenants.formatting import format_money
@@ -243,3 +245,19 @@ def trim_zeros(value):
 def phone(value):
     from apps.crm.phones import display_phone
     return display_phone(value)
+
+
+_OPTION = re.compile(r'<option\b([^>]*?)(\s*/?)>', re.I)
+
+
+@register.simple_tag
+def choose(options, value):
+    """The <option> elements with the one that has this value selected, unless the page selected one itself."""
+    value, html = unescape(str('' if value is None else value)), str(options)  # cotton hands values over escaped
+    if not value or re.search(r'<option\b[^>]*\sselected\b', html, re.I):
+        return options
+
+    def mark(match):
+        found = re.search(r'\svalue="([^"]*)"', match.group(1))
+        return f'<option{match.group(1)} selected>' if found and unescape(found.group(1)) == value else match.group(0)
+    return mark_safe(_OPTION.sub(mark, html))

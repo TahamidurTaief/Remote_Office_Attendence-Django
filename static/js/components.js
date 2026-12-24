@@ -398,11 +398,7 @@ document.addEventListener('alpine:init', () => {
       const select = this.getSelect();
       if (select) {
         select.className = 'ft-pick-native';
-        this.syncOptions();
-        if (this.selectedValue && select.value !== this.selectedValue) {
-          select.value = this.selectedValue;
-          this.syncOptions();
-        }
+        this.syncOptions();  // the server marked the chosen option
         this.observer = new MutationObserver(() => this.syncOptions());
         this.observer.observe(select, { childList: true, subtree: true });
       }
