@@ -291,7 +291,7 @@
     if (event.detail.lengthComputable && event.target.dataset?.sending) progress(true, event.detail.loaded / event.detail.total);
   });
   ['htmx:sendError', 'htmx:timeout'].forEach((name) => document.addEventListener(name, (event) => {
-    const mine = event.detail.elt === main() || event.detail.elt.dataset?.sending;
+    const mine = event.detail.elt === main() || (event.detail.elt.dataset?.sending && !event.detail.elt.dataset.ftRow);
     if (!mine) return;
     pending = null;
     busy(false);
@@ -327,6 +327,46 @@
   document.addEventListener('ft:toast', (event) => toast(event.detail.message, event.detail.type || 'success'));
   document.addEventListener('ft:close-modal', (event) => window.dispatchEvent(new CustomEvent('close-modal', { detail: event.detail })));
   document.addEventListener('ft:refresh-list', () => reload());
+  document.addEventListener('ft:counts', (event) => Object.entries(event.detail).forEach(([name, count]) => {
+    if (name !== 'elt') document.querySelectorAll(`[data-ft-count="${CSS.escape(name)}"]`).forEach((item) => { item.textContent = count; });
+  }));
+
+  // ── A change inside a row (fieldtrack/hx.py: changed, refused) ──
+  // data-ft-inline: a field with hx-post. The new value shows at once. The page's own default is what the server knows,
+  // so a refusal or a lost connection puts it back. data-ft-choices: the <template> or other select with the same choices, one for all.
+  const inline = (event) => event.target.closest?.('[data-ft-inline]');
+  window.ftFill = function (field) {
+    const choices = field?.dataset.ftChoices && document.getElementById(field.dataset.ftChoices);
+    if (!choices) return;
+    delete field.dataset.ftChoices;
+    const known = new Set([...field.options].map((item) => item.value));
+    const items = [...(choices.content || choices).querySelectorAll('option')].filter((item) => !known.has(item.value));
+    field.append(...items.map((item) => new Option(item.text, item.value)));
+  };
+  ['pointerdown', 'focusin'].forEach((name) => document.addEventListener(name, (event) => ftFill(event.target.closest?.('select[data-ft-choices]'))));
+  function settle(field, saved) {
+    if (field.type === 'checkbox') { if (saved) field.defaultChecked = field.checked; else field.checked = field.defaultChecked; }
+    else if (field.options) [...field.options].forEach((item) => { if (saved) item.defaultSelected = item.selected; else item.selected = item.defaultSelected; });
+    else if (saved) field.defaultValue = field.value; else field.value = field.defaultValue;
+  }
+  document.addEventListener('htmx:afterRequest', (event) => {
+    const { elt, xhr, successful } = event.detail;
+    if (!elt.matches?.('[data-ft-inline], [data-ft-row]')) return;
+    if (elt.matches('[data-ft-inline]')) settle(elt, successful);
+    if (!successful && !xhr.getResponseHeader?.('HX-Trigger')) {
+      toast(xhr.status === 403 || xhr.status === 404 ? 'You may not change this.' : navigator.onLine ? 'It was not saved. Try again.' : 'You are offline. Nothing was changed.', 'error');
+    }
+  });
+  // <form data-ft-row="#leave-row-7">: the answer is that row. A row that is no longer there gets the whole page back.
+  // The button says it when the form serves several rows.
+  const rowOf = (form, submitter) => submitter?.dataset.ftRow || form.dataset.ftRow;
+  function rowForm(form, submitter) {
+    if (form.dataset.sending) return;
+    form.dataset.sending = '1';
+    submitter?.setAttribute('aria-busy', 'true');
+    form.addEventListener('htmx:afterRequest', () => { delete form.dataset.sending; submitter?.removeAttribute('aria-busy'); }, { once: true });
+    htmx.ajax('POST', path(submitter?.getAttribute('formaction') || form.getAttribute('action')), { source: form, target: rowOf(form, submitter), swap: 'outerHTML' }).catch(() => {});
+  }
 
   function reload() { pages.clear(); visit(location.href, { how: 'none', y: window.scrollY, force: true, fresh: true }); }
 
@@ -377,7 +417,8 @@
     if ((goal && goal !== '_self') || form.getAttribute('method') === 'dialog') return;
     if (!takes(event.submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href)) return;
     event.preventDefault();
-    submit(form, event.submitter);
+    if (rowOf(form, event.submitter) && document.querySelector(rowOf(form, event.submitter))) rowForm(form, event.submitter);
+    else submit(form, event.submitter);
   });
 
   // ── Back and forward ──

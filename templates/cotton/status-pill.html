@@ -5,41 +5,10 @@
    - label: override display text (defaults to status capitalized)
 {% endcomment %}
 
-{% if status == 'active' or status == 'present' or status == 'approved' %}
-  <span class="ft-badge ft-badge-success" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-accent-500 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'inactive' or status == 'pending' %}
-  <span class="ft-badge ft-badge-warning" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-amber-400 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'cancelled' %}
-  <span class="ft-badge ft-badge-neutral" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-slate-400 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'suspended' or status == 'absent' or status == 'rejected' or status == 'terminated' %}
-  <span class="ft-badge ft-badge-danger" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-red-500 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'on_leave' or status == 'notice_period' or status == 'resigned' %}
-  <span class="ft-badge ft-badge-info" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-blue-500 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'on_probation' or status == 'late' %}
-  <span class="ft-badge ft-badge-warning" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block"></span>
-    {{ label|default:status|title }}
-  </span>
-{% elif status == 'wfh' %}
-  <span class="ft-badge ft-badge-primary" style="gap:4px">
-    <span class="w-1.5 h-1.5 rounded-full bg-primary-400 inline-block"></span>
-    {{ label|default:"WFH" }}
-  </span>
-{% else %}
-  <span class="ft-badge ft-badge-neutral">{{ label|default:status }}</span>
-{% endif %}
+{% if status == 'active' or status == 'present' or status == 'approved' %}<span class="ft-badge ft-badge-success"><span class="ft-badge-dot"></span>{{ label|default:status|title }}</span>
+{% elif status == 'inactive' or status == 'pending' or status == 'on_probation' or status == 'late' %}<span class="ft-badge ft-badge-warning"><span class="ft-badge-dot"></span>{{ label|default:status|title }}</span>
+{% elif status == 'cancelled' %}<span class="ft-badge ft-badge-neutral"><span class="ft-badge-dot"></span>{{ label|default:status|title }}</span>
+{% elif status == 'suspended' or status == 'absent' or status == 'rejected' or status == 'terminated' %}<span class="ft-badge ft-badge-danger"><span class="ft-badge-dot"></span>{{ label|default:status|title }}</span>
+{% elif status == 'on_leave' or status == 'notice_period' or status == 'resigned' %}<span class="ft-badge ft-badge-info"><span class="ft-badge-dot"></span>{{ label|default:status|title }}</span>
+{% elif status == 'wfh' %}<span class="ft-badge ft-badge-primary"><span class="ft-badge-dot"></span>{{ label|default:"WFH" }}</span>
+{% else %}<span class="ft-badge ft-badge-neutral">{{ label|default:status }}</span>{% endif %}

@@ -15,8 +15,8 @@
      @contextmenu.window="handleContextMenu($event)"
      @open-action-menu.window="handleActionMenu($event.detail)"
      @click.window="if (open && !justOpened && !$el.contains($event.target)) open = false"
-     @scroll.window="open = false"
-     @resize.window="open = false"
+     @scroll.window="if (!justOpened) open = false"
+     @resize.window="if (!justOpened) open = false"
      @keydown.escape.window="open = false">
 
     <div x-ref="panel" data-src="{% url 'context_menu_panel' %}"></div>

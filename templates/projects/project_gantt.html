@@ -260,17 +260,26 @@
 
 </c-page-container>
 
-{{ gantt_payload|json_script:"gantt-payload-data" }}
+{{ gantt_data }}
 <script data-ft-page>
 function ganttChart() {
     const payloadEl = document.getElementById('gantt-payload-data');
     const payload = payloadEl ? JSON.parse(payloadEl.textContent) : {};
+    const states = { d: 'progress', p: 'plan', b: 'beyond', a: 'actual', '.': 'empty' };
+    const unset = Object.fromEntries(['responsible', 'planned_start', 'planned_finish', 'baseline_start', 'baseline_finish', 'actual_start', 'actual_finish',
+        'left_pct', 'width_pct', 'baseline_left_pct', 'baseline_width_pct', 'actual_left_pct', 'actual_width_pct'].map((key) => [key, null]));
+    const plain = { is_milestone: false, is_delayed: false };
+    const undated = { ...plain, plan_start: '—', plan_end: '—', actual_start: '—', actual_duration: '—', progress_percent: 0 };
+    const allTasks = (payload.allTasks || []).map((task) => ({ ...unset, ...plain, dependencies: [], effective_status: task.status, ...task }));
+    const named = new Map(allTasks.map((task) => [task.id, {
+        phase: 'Project Schedule', order: task.order, activity: task.activity, status: task.status, is_milestone: task.is_milestone, is_delayed: task.is_delayed,
+        plan_start: task.planned_start || '—', plan_end: task.planned_finish || '—', progress_percent: task.progress_percent }]));
     return {
         activeViewMode: 'monthly',
         highlightPeriod: 1,
-        allTasks: payload.allTasks || [],
+        allTasks,
         rulerMonths: payload.rulerMonths || [],
-        monthlySchedule: payload.monthlySchedule || [],
+        monthlySchedule: (payload.monthlySchedule || []).map((task) => ({ ...named.get(task.id), ...task })),
         monthlySlots: payload.monthlySlots || [],
         monthlyMonths: payload.monthlyMonths || [],
         monthlyPhases: payload.monthlyPhases || [],
@@ -282,7 +291,7 @@ function ganttChart() {
         totalDays: payload.totalDays ?? 0,
         activeFilter: 'all',
         plannerDays: payload.plannerDays || [],
-        plannerTasks: payload.plannerTasks || [],
+        plannerTasks: (payload.plannerTasks || []).map((task) => ({ ...undated, ...named.get(task.id), ...task, cells: [...task.cells].map((day) => states[day]) })),
 
         init() {
             this.$nextTick(() => {

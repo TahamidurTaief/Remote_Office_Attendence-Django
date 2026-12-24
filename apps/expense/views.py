@@ -2,12 +2,13 @@ import json
 import uuid
 from django.core.exceptions import ValidationError
 from fieldtrack.uploads import DOCUMENTS, MB, check_upload
+from fieldtrack.hx import changed, wants_row
 from fieldtrack.redirects import came_from
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, View
 from django.urls import reverse_lazy
 from django.utils import timezone
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.utils.decorators import method_decorator
@@ -182,6 +183,12 @@ class StaffExpenseCreateView(StaffOrManagerMixin, CreateView):
         messages.success(self.request, "Your expense request has been submitted successfully.")
         return response
 
+def expense_counts(rows):
+    pending = ['pending_manager', 'pending_finance', 'pending_accounts']
+    return rows.aggregate(all_count=Count('id'), pending_count=Count('id', filter=Q(status__in=pending)),
+                          approved_count=Count('id', filter=Q(status='approved')), rejected_count=Count('id', filter=Q(status='rejected')))
+
+
 class AdminExpenseListView(AdminRequiredMixin, ListView):
     required_permission = 'expense.view'
     action_type = 'view'
@@ -216,19 +223,8 @@ class AdminExpenseListView(AdminRequiredMixin, ListView):
             '_authorized_base_qs',
             get_scoped_expense_queryset(self.request.user, 'expense.view', 'view'),
         )
-        counts = base_qs.aggregate(
-            all_count=Count('id'),
-            pending_count=Count(
-                'id',
-                filter=Q(status__in=['pending_manager', 'pending_finance', 'pending_accounts']),
-            ),
-            approved_count=Count('id', filter=Q(status='approved')),
-            rejected_count=Count('id', filter=Q(status='rejected')),
-        )
-        context['all_count'] = counts['all_count'] or 0
-        context['pending_count'] = counts['pending_count'] or 0
-        context['approved_count'] = counts['approved_count'] or 0
-        context['rejected_count'] = counts['rejected_count'] or 0
+        counts = expense_counts(base_qs)
+        context.update(counts)
         return context
 
 
@@ -396,6 +392,15 @@ class AdminExpenseUpdateView(AdminRequiredMixin, View):
 
 
 class BaseProcessExpenseView(View):
+    def answer(self, request, expense):
+        """The row in the list, or the page the button was on."""
+        if not wants_row(request):
+            return redirect(came_from(request) or 'expense:admin_expense_list')
+        rows = get_scoped_expense_queryset(request.user, 'expense.view', 'view')
+        exp = rows.select_related('employee', 'project', 'category').filter(pk=expense.pk).first()
+        return changed(request, render(request, 'admin_panel/expense/partials/row.html', {'exp': exp}) if exp else HttpResponse(), close_modal=True,
+                       trigger={'close-drawer': {}}, counts={f"expense-{name.removesuffix('_count')}": count for name, count in expense_counts(rows).items()})
+
     def dispatch(self, request, *args, **kwargs):
         if not request.user.is_authenticated:
             return redirect('/login/')
@@ -492,7 +497,11 @@ class ApproveExpenseView(BaseProcessExpenseView, View):
         if wf_instance and not wf_instance.completed_at:
             from apps.workflow.services import record_action
             old_status = expense.status
-            record_action(wf_instance, request.user, 'approve', f"Approved via view")
+            try:
+                record_action(wf_instance, request.user, 'approve', 'Approved via view')
+            except ValueError as error:
+                messages.error(request, str(error))
+                return self.answer(request, expense)
             
             if old_status == 'pending_manager':
                 verb = 'expense_approved_manager'
@@ -574,10 +583,7 @@ class ApproveExpenseView(BaseProcessExpenseView, View):
             else:
                 messages.error(request, "This request has already been processed.")
             
-        referer = came_from(request)
-        if referer:
-            return redirect(referer)
-        return redirect('expense:admin_expense_list')
+        return self.answer(request, expense)
 
 class RejectExpenseView(BaseProcessExpenseView, View):
     def post(self, request, pk):
@@ -589,10 +595,12 @@ class RejectExpenseView(BaseProcessExpenseView, View):
             from apps.workflow.services import record_action
             old_status = expense.status
             reason = request.POST.get('rejection_reason', '')
-            expense.rejection_reason = reason
-            expense.save()
-            
-            record_action(wf_instance, request.user, 'reject', f"Rejected via view: {reason}")
+            try:
+                record_action(wf_instance, request.user, 'reject', f"Rejected via view: {reason}")
+            except ValueError as error:
+                messages.error(request, str(error))
+                return self.answer(request, expense)
+            Expense.objects.filter(pk=expense.pk).update(rejection_reason=reason)
             
             messages.success(request, f"Expense request for {expense.employee.full_name} has been rejected.")
             log_activity(
@@ -630,10 +638,7 @@ class RejectExpenseView(BaseProcessExpenseView, View):
             else:
                 messages.error(request, "This request has already been processed.")
             
-        referer = came_from(request)
-        if referer:
-            return redirect(referer)
-        return redirect('expense:admin_expense_list')
+        return self.answer(request, expense)
 
 class ReturnExpenseView(BaseProcessExpenseView, View):
     def post(self, request, pk):

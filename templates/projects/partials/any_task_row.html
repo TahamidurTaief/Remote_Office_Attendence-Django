@@ -1,0 +1,7 @@
+<tr id="any-task-{{ task.pk }}">
+    <td class="wide"><b>{{ task.activity }}</b><small>#{{ task.order }}</small></td>
+    <td data-label="Assignee">{% if may_edit %}{% include 'projects/partials/task_field.html' with field='person' people='filter_employee' %}{% else %}{{ task.responsible_person.full_name|default:'Unassigned' }}{% endif %}</td>
+    <td data-label="Planned" class="whitespace-nowrap">{% if task.planned_start %}{{ task.planned_start|ft_date }}{% if task.planned_finish %} → {{ task.planned_finish|ft_date }}{% endif %}{% else %}—{% endif %}{% if task.duration_days %}<small>{{ task.duration_days }} days</small>{% endif %}</td>
+    <td data-label="Status">{% if may_edit %}{% include 'projects/partials/task_field.html' with field='status' %}{% else %}<c-status-pill status="{{ task.status|lower|cut:' ' }}" label="{{ task.status }}"></c-status-pill>{% endif %}</td>
+    <td class="acts"><button type="button" class="ft-act" title="View Details" @click="openDrawer({{ task.pk }}, 'view')"><i data-lucide="eye"></i></button><button type="button" class="ft-act" title="Edit" @click="openDrawer({{ task.pk }}, 'edit')"><i data-lucide="pencil"></i></button><button form="ft-do" formaction="{% url 'projects:project_task_delete' task.pk %}" class="ft-act" data-tone="bad" title="Delete" data-confirm="Delete the task “{{ task.activity }}”?"><i data-lucide="trash-2"></i></button></td>
+</tr>

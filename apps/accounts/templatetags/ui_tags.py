@@ -26,6 +26,22 @@ def page_base(context, param='page'):
 
 
 @register.filter
+def page_window(current, total):
+    """Page numbers to show: all up to seven, else the first, the last and the ones around the current page; 0 is a gap."""
+    if total <= 7:
+        return list(range(1, total + 1))
+    shown = {1, total, current - 1, current, current + 1}
+    shown |= {2, 3, 4} if current <= 3 else set()
+    shown |= {total - 1, total - 2, total - 3} if current >= total - 2 else set()
+    numbers, last = [], 0
+    for number in sorted(number for number in shown if 1 <= number <= total):
+        numbers += [0] if number - last > 1 else []
+        numbers.append(number)
+        last = number
+    return numbers
+
+
+@register.filter
 def active_groups(items):
     """Keys of the open dropdown and nested group, as a JS object literal."""
     group = next((item for item in items if item['active'] and item['children']), None)
@@ -106,15 +122,8 @@ def _bottom_tab(view_name):
     return ''
 
 
-@register.simple_tag(takes_context=True)
-def page_state(context, title='', shell='admin'):
-    """What the shell has to know about the page inside it; read by static/js/navigation.js. Text is escaped by json_script."""
-    from django.utils.html import json_script
-
-    request = context['request']
-    shell = 'staff' if shell == 'staff' else 'admin'
-    request.ft_shell_type = shell
-    title = unescape(str(title or 'FieldTrack'))  # component attributes arrive escaped
+def sidebar_state(request, shell):
+    """Which entry of the sidebar is open, and the counters next to its entries."""
     nav, badges = {'key': '', 'group': '', 'nested': ''}, {}
 
     def walk(items, parents=()):
@@ -126,6 +135,19 @@ def page_state(context, title='', shell='admin'):
             walk(item['children'], (*parents, item['key']))
     if request.user.is_authenticated:
         walk(_navigation(request, shell)['items'])
+    return nav, badges
+
+
+@register.simple_tag(takes_context=True)
+def page_state(context, title='', shell='admin'):
+    """What the shell has to know about the page inside it; read by static/js/navigation.js. Text is escaped by json_script."""
+    from django.utils.html import json_script
+
+    request = context['request']
+    shell = 'staff' if shell == 'staff' else 'admin'
+    request.ft_shell_type = shell
+    title = unescape(str(title or 'FieldTrack'))  # component attributes arrive escaped
+    nav, badges = sidebar_state(request, shell)
     # A page fetched ahead of the click must not use up the messages meant for the next real page.
     waiting = context.get('messages') or []
     if getattr(request, 'ft_prefetch', False):

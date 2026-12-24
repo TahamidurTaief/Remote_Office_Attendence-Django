@@ -9,7 +9,7 @@ def cache_key(user_id):
 
 
 def invalidate(user_id):
-    cache.delete(cache_key(user_id))
+    cache.delete_many([f'{cache_key(user_id)}:{shell}' for shell in PROVIDERS])
 
 
 def _allowed(user, codename):

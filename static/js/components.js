@@ -35,6 +35,24 @@ document.addEventListener('alpine:init', () => {
   }));
 
   // <c-modal>: opened with $dispatch('open-modal', {id}), closed with 'close-modal'.
+  // Dialogs that a page names with data-ft-late="<address>" are fetched the first time one of them is asked for.
+  let late = null;
+  ['modal', 'drawer'].forEach((kind) => window.addEventListener('open-' + kind, (event) => {
+    const { id } = event.detail || {}, place = document.querySelector('[data-ft-late]');
+    if (!id || !place || document.getElementById(`${kind}-${id}`)) return;
+    if (late?.place !== place) {
+      late = { place, done: fetch(place.dataset.ftLate, { headers: { 'X-Requested-With': 'XMLHttpRequest' } }).then((answer) => {
+        if (!answer.ok || answer.redirected) throw new Error(`dialogs: ${answer.status}`);
+        return answer.text();
+      }).then((html) => { place.removeAttribute('data-ft-late'); place.innerHTML = html; htmx.process(place); }) };
+    }
+    const { detail } = event, { done } = late;
+    done.then(() => setTimeout(() => { if (place.isConnected) window.dispatchEvent(new CustomEvent('open-' + kind, { detail })); }), () => {
+      late = null;
+      window.showToast?.(navigator.onLine ? 'It could not be opened. Try again.' : 'You are offline. Try again when you are connected.', 'error');
+    });
+  }));
+
   Alpine.data('ftModal', (id, fixed = false) => ({
     open: false, onOpen: null, onClose: null, opener: null,
     init() {
@@ -171,6 +189,7 @@ document.addEventListener('alpine:init', () => {
       });
     },
     openPalette() {
+      ftPanel(this, 'palette');
       this.open = true;
       this.query = '';
       this.selectedIndex = 0;
@@ -225,6 +244,7 @@ document.addEventListener('alpine:init', () => {
   }));
 
   Alpine.data('ftLockScreen', (minutes, urls) => ({
+    urls,
     isLocked: false,
     password: '',
     errorMessage: '',
@@ -251,6 +271,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     lockWorkspace(reason = 'manual') {
+      ftPanel(this, 'lock');
       this.isLocked = true;
       this.errorMessage = '';
       this.password = '';
@@ -331,6 +352,17 @@ document.addEventListener('alpine:init', () => {
   activeIndex: -1,
   dropUp: false,
 
+  toggle() {
+    ftPanel(this, 'select');
+    ftFill(this.getSelect());
+    this.open = !this.open;
+    if (!this.open) return;
+    this.activeIndex = -1;
+    this.checkPosition();
+    this.$nextTick(() => this.$refs.searchInput.focus());
+    if (window.SoundFX) (window.SoundFX.playDropdownOpen || window.SoundFX.playClick)?.call(window.SoundFX);
+  },
+
   checkPosition() {
     this.$nextTick(() => {
       if (!this.$refs.trigger) return;
@@ -365,7 +397,7 @@ document.addEventListener('alpine:init', () => {
     this.$nextTick(() => {
       const select = this.getSelect();
       if (select) {
-        select.className = 'absolute inset-0 w-full h-full opacity-0 pointer-events-none -z-10';
+        select.className = 'ft-pick-native';
         this.syncOptions();
         if (this.selectedValue && select.value !== this.selectedValue) {
           select.value = this.selectedValue;
@@ -427,6 +459,277 @@ document.addEventListener('alpine:init', () => {
   }
 }));
 
+  Alpine.data('ftDatetime', (value, withTime) => ({
+    toggle() { ftPanel(this, 'datetime'); this.open = !this.open; },
+      open: false,
+      viewMode: 'days',      /* days | months | years */
+      displayYear: 0,
+      displayMonth: 0,
+      selectedYear: null,
+      selectedMonth: null,
+      selectedDay: null,
+      hour: 0,
+      minute: 0,
+      ampm: 'AM',
+      showTime: withTime,
+
+      get today() { return new Date(); },
+
+      get monthName() {
+        return new Date(this.displayYear, this.displayMonth, 1)
+          .toLocaleString('en-US', { month: 'long' });
+      },
+
+      get daysInMonth() {
+        return new Date(this.displayYear, this.displayMonth + 1, 0).getDate();
+      },
+
+      get firstWeekday() {
+        return new Date(this.displayYear, this.displayMonth, 1).getDay();
+      },
+
+      get yearRange() {
+        const base = Math.floor(this.displayYear / 12) * 12;
+        return Array.from({ length: 12 }, (_, i) => base + i);
+      },
+
+      get formattedValue() {
+        if (!this.selectedDay) return '';
+        const y = this.selectedYear;
+        const m = String(this.selectedMonth + 1).padStart(2, '0');
+        const d = String(this.selectedDay).padStart(2, '0');
+        if (!this.showTime) return `${y}-${m}-${d}`;
+        let h = this.hour;
+        if (this.ampm === 'PM' && h < 12) h += 12;
+        if (this.ampm === 'AM' && h === 12) h = 0;
+        return `${y}-${m}-${d}T${String(h).padStart(2,'0')}:${String(this.minute).padStart(2,'0')}`;
+      },
+
+      get displayLabel() {
+        if (!this.selectedDay) return '';
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const base = `${months[this.selectedMonth]} ${this.selectedDay}, ${this.selectedYear}`;
+        if (!this.showTime) return base;
+        return `${base}  ${String(this.hour).padStart(2,'0')}:${String(this.minute).padStart(2,'0')} ${this.ampm}`;
+      },
+
+      isSelected(day) {
+        return day === this.selectedDay &&
+               this.displayMonth === this.selectedMonth &&
+               this.displayYear === this.selectedYear;
+      },
+
+      isToday(day) {
+        const t = this.today;
+        return day === t.getDate() &&
+               this.displayMonth === t.getMonth() &&
+               this.displayYear === t.getFullYear();
+      },
+
+      prevMonth() {
+        if (this.displayMonth === 0) { this.displayMonth = 11; this.displayYear--; }
+        else this.displayMonth--;
+      },
+
+      nextMonth() {
+        if (this.displayMonth === 11) { this.displayMonth = 0; this.displayYear++; }
+        else this.displayMonth++;
+      },
+
+      selectDay(day) {
+        this.selectedDay = day;
+        this.selectedMonth = this.displayMonth;
+        this.selectedYear = this.displayYear;
+        if (!this.showTime) { this.open = false; }
+        this.$nextTick(() => { const el = this.$refs.hidden; if(el) el.dispatchEvent(new Event('change',{bubbles:true})); });
+      },
+
+      selectMonth(m) {
+        this.displayMonth = m;
+        this.viewMode = 'days';
+      },
+
+      selectYear(y) {
+        this.displayYear = y;
+        this.viewMode = 'months';
+      },
+
+      confirm() {
+        this.open = false;
+        this.$nextTick(() => { const el = this.$refs.hidden; if(el) el.dispatchEvent(new Event('change',{bubbles:true})); });
+      },
+
+      init() {
+        const now = new Date();
+        const initVal = value;
+        if (initVal) {
+          const d = new Date(initVal);
+          if (!isNaN(d)) {
+            this.displayYear = d.getFullYear();
+            this.displayMonth = d.getMonth();
+            this.selectedYear = d.getFullYear();
+            this.selectedMonth = d.getMonth();
+            this.selectedDay = d.getDate();
+            if (this.showTime) {
+              let h = d.getHours();
+              this.minute = d.getMinutes();
+              this.ampm = h >= 12 ? 'PM' : 'AM';
+              this.hour = h % 12 || 12;
+            }
+            return;
+          }
+        }
+        this.displayYear = now.getFullYear();
+        this.displayMonth = now.getMonth();
+        if (this.showTime) {
+          let h = now.getHours();
+          this.minute = now.getMinutes();
+          this.ampm = h >= 12 ? 'PM' : 'AM';
+          this.hour = h % 12 || 12;
+        }
+      }
+  }));
+
+  Alpine.data('ftTime', (value) => ({
+    toggle() { ftPanel(this, 'time'); this.open = !this.open; },
+  open: false,
+  hour: 12,
+  minute: 0,
+  ampm: 'AM',
+
+  get formattedValue() {
+    let h = this.hour;
+    if (this.ampm === 'PM' && h < 12) h += 12;
+    if (this.ampm === 'AM' && h === 12) h = 0;
+    return `${String(h).padStart(2,'0')}:${String(this.minute).padStart(2,'0')}`;
+  },
+
+  get displayLabel() {
+    return `${String(this.hour).padStart(2,'0')}:${String(this.minute).padStart(2,'0')} ${this.ampm}`;
+  },
+
+  init() {
+    const initVal = value;
+    if (initVal) {
+      const parts = initVal.split(':');
+      if (parts.length >= 2) {
+        let h = parseInt(parts[0], 10);
+        let m = parseInt(parts[1], 10);
+        if (!isNaN(h) && !isNaN(m)) {
+          this.minute = m;
+          this.ampm = h >= 12 ? 'PM' : 'AM';
+          this.hour = h % 12 || 12;
+        }
+      }
+    }
+  },
+
+  confirm() {
+    this.open = false;
+    this.$nextTick(() => { 
+      const el = this.$refs.hidden; 
+      if(el) {
+        el.dispatchEvent(new Event('change',{bubbles:true})); 
+        el.dispatchEvent(new Event('input',{bubbles:true})); 
+      }
+    });
+  }
+  }));
+
+  Alpine.data('ftPeople', () => ({
+    choose() {
+      ftPanel(this, 'people');
+      ftFill(this.getSelect());
+      this.parseOptions();
+      this.search = '';
+      this.open = true;
+      this.$nextTick(() => this.$refs.searchInput?.focus());
+    },
+       open: false,
+       search: '',
+       selectedIds: [],
+       options: [],
+
+       getSelect() {
+         const wrapper = this.$refs.rawSelect || this.$el;
+         if (wrapper && wrapper.tagName === 'SELECT') return wrapper;
+         return wrapper ? wrapper.querySelector('select') : null;
+       },
+
+       parseOptions() {
+         const sel = this.getSelect();
+         if (!sel) return;
+         sel.style.display = 'none';
+         this.options = Array.from(sel.options || [])
+           .filter(opt => opt.value)
+           .map(opt => ({
+             id: String(opt.value),
+             label: opt.text.trim(),
+             selected: opt.selected
+           }));
+         this.selectedIds = this.options.filter(o => o.selected).map(o => o.id);
+       },
+
+       init() {
+         this.$nextTick(() => this.parseOptions());
+         setTimeout(() => {
+           if (this.options.length === 0) this.parseOptions();
+         }, 150);
+       },
+
+       toggleEmployee(id) {
+         id = String(id);
+         if (this.selectedIds.includes(id)) {
+           this.selectedIds = this.selectedIds.filter(i => i !== id);
+         } else {
+           this.selectedIds.push(id);
+         }
+         this.syncSelect();
+       },
+
+       removeEmployee(id) {
+         id = String(id);
+         this.selectedIds = this.selectedIds.filter(i => i !== id);
+         this.syncSelect();
+       },
+
+       syncSelect() {
+         const sel = this.getSelect();
+         if (!sel) return;
+         Array.from(sel.options || []).forEach(opt => {
+           opt.selected = this.selectedIds.includes(String(opt.value));
+         });
+         sel.dispatchEvent(new Event('change', { bubbles: true }));
+       },
+
+       get filteredOptions() {
+         if (!this.search) return this.options;
+         const q = this.search.toLowerCase();
+         return this.options.filter(o => o.label.toLowerCase().includes(q));
+       },
+
+       get selectedObjects() {
+         return this.options.filter(o => this.selectedIds.includes(o.id));
+       }
+  }));
+
+  Alpine.data('ftEmployees', (urls) => ({
+    menu(event, isButton = false) {
+      const row = event.target.closest('[data-emp]');
+      if (!row) return;
+      event.preventDefault();
+      const [id, uuid, step, status, completion] = row.dataset.emp.split(' ');
+      const at = (url) => url.replace('/0/', `/${id}/`);
+      const wizard = (number) => urls.wizard.replace(/0{8}-[0-]+/, uuid).replace(/1\/$/, `${number}/`);
+      const to = (state) => at(urls.lifecycle) + state;
+      this.$dispatch('open-action-menu', { event, isButton, emp: {
+        id: Number(id), status, completion: Number(completion), name: row.dataset.title, number: row.dataset.subtitle,
+        detailUrl: at(urls.detailUrl), drawerUrl: at(urls.drawerUrl), deleteUrl: at(urls.deleteUrl), editUrl: wizard(1), resumeUrl: wizard(step),
+        inactiveUrl: to('inactive'), activeUrl: to('active'), suspendUrl: to('suspended'), archiveUrl: to('archived'),
+      } });
+    },
+  }));
+
   Alpine.data('ftDatepicker', (value) => ({
     open: false,
     dateValue: value,
@@ -441,6 +744,11 @@ document.addEventListener('alpine:init', () => {
     blankDays: [],
     dayList: [],
     yearsList: Array.from({ length: 110 }, (_, i) => new Date().getFullYear() - 90 + i),
+
+    toggle() {
+        ftPanel(this, 'date');
+        this.open = !this.open;
+    },
 
     init() {
         if (this.dateValue) {

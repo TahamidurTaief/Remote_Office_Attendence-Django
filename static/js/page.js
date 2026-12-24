@@ -107,6 +107,13 @@
     // How much the current page has registered. For tests.
     get open() { return [...scopes].reduce((sum, item) => sum + item.undo.length, 0); },
 
+    /* The "Go to page" field of a list. */
+    jump(field) {
+      const page = Math.min(Math.max(parseInt(field.value, 10) || 1, 1), Number(field.max)), url = field.dataset.baseUrl + page, target = field.dataset.hxTarget;
+      field.value = page;
+      if (target && window.htmx) htmx.ajax('GET', url, { target, select: field.dataset.hxSelect || target, swap: field.dataset.hxSwap || 'outerHTML' });
+      else ftPage.visit(url);
+    },
     visit(url, options) { window.ftNavigation ? ftNavigation.visit(url, options) : window.location.assign(url); },
     reload() { window.ftNavigation ? ftNavigation.reload() : window.location.reload(); },
   };

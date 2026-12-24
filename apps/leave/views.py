@@ -1,7 +1,7 @@
 import json
-from fieldtrack.hx import hx
+from fieldtrack.hx import changed, hx, wants_row
 from fieldtrack.redirects import came_from
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render, redirect, get_object_or_404
 from django.views.generic import ListView, DetailView, CreateView, UpdateView, View, TemplateView
 from django.urls import reverse, reverse_lazy
@@ -229,6 +229,15 @@ class BaseProcessLeaveRequestView(View):
 
         return super().dispatch(request, *args, **kwargs)
 
+    def answer(self, request, leave_request):
+        if not wants_row(request):
+            return redirect(came_from(request) or 'leave:admin_dashboard')
+        from apps.workflow.services import prefetch_workflow_timelines
+        rows = get_scoped_leave_requests(request.user)
+        requests = prefetch_workflow_timelines(rows.select_related('employee', 'employee__branch', 'leave_type').filter(pk=leave_request.pk))
+        return changed(request, render(request, 'admin_panel/leave/partials/request_row.html', {'req': requests[0], 'swapped': True}) if requests else HttpResponse(),
+                       counts={f'leave-{status}': rows.filter(status=status).count() for status in ('pending', 'approved', 'rejected')})
+
 class ApproveLeaveRequestView(BaseProcessLeaveRequestView):
     def post(self, request, pk):
         from django.db import transaction
@@ -253,10 +262,7 @@ class ApproveLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.error(request, "This request has already been processed.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = came_from(request)
-        if referer:
-            return redirect(referer)
-        return redirect('leave:admin_dashboard')
+        return self.answer(request, leave_request)
 
 class RejectLeaveRequestView(BaseProcessLeaveRequestView):
     def post(self, request, pk):
@@ -282,10 +288,7 @@ class RejectLeaveRequestView(BaseProcessLeaveRequestView):
                     messages.error(request, "This request has already been processed.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = came_from(request)
-        if referer:
-            return redirect(referer)
-        return redirect('leave:admin_dashboard')
+        return self.answer(request, leave_request)
 
 class ReturnLeaveRequestView(BaseProcessLeaveRequestView):
     def post(self, request, pk):
@@ -304,10 +307,7 @@ class ReturnLeaveRequestView(BaseProcessLeaveRequestView):
                 messages.error(request, "This request cannot be returned.")
         from apps.accounts.context_processors import invalidate_pending_leave_cache
         invalidate_pending_leave_cache()
-        referer = came_from(request)
-        if referer:
-            return redirect(referer)
-        return redirect('leave:admin_dashboard')
+        return self.answer(request, leave_request)
 
 class AdminEmployeeBalancesView(AdminRequiredMixin, ListView):
     required_permission = 'leave.view'

@@ -21,7 +21,7 @@
 
     <!-- Trigger Input Box -->
     <div class="relative w-full">
-        <button type="button" @click="open = !open"
+        <button type="button" @click="toggle()"
                 {% if error %}aria-invalid="true" aria-describedby="{{ id|default:name }}-error"{% elif help %}aria-describedby="{{ id|default:name }}-help"{% endif %}
                 class="ft-input w-full flex items-center justify-between text-[12px] rounded-[4px] focus:outline-none focus:border-[#1877F2] focus:ring-1 focus:ring-[#1877F2]/10 h-[34px] px-[10px] {% if error %}!border-red-500 border-red-500 focus:!box-shadow-[0_0_0_3px_rgba(239,68,68,0.15)]{% endif %}"
                 style="background: var(--surface); border: 1px solid {% if error %}#ef4444{% else %}var(--border){% endif %}; color: var(--text);">
@@ -29,111 +29,7 @@
             <i data-lucide="calendar" class="w-3.5 h-3.5 text-slate-400"></i>
         </button>
 
-        <!-- Custom Calendar Dropdown Modal -->
-        <div x-show="open" x-cloak
-             x-transition:enter="transition ease-out duration-100"
-             x-transition:enter-start="opacity-0 scale-95"
-             x-transition:enter-end="opacity-100 scale-100"
-             x-transition:leave="transition ease-in duration-75"
-             x-transition:leave-start="opacity-100 scale-100"
-             x-transition:leave-end="opacity-0 scale-95"
-             class="absolute z-[250] mt-1 w-72 p-3 rounded-xl shadow-2xl border bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800">
-
-            <!-- Month/Year Header & Nav -->
-            <div class="flex items-center justify-between gap-1 mb-3 pb-2 border-b border-slate-100 dark:border-slate-800">
-                <!-- Dropdowns / Mode Switchers -->
-                <div class="flex items-center gap-1.5 min-w-0">
-                    <!-- Month Selector Dropdown -->
-                    <select x-model.number="month"
-                            @change="generateCalendar(); viewMode = 'days';"
-                            class="text-xs font-bold bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary">
-                        <template x-for="(mName, idx) in monthNames" :key="idx">
-                            <option :value="idx" x-text="mName" class="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200"></option>
-                        </template>
-                    </select>
-
-                    <!-- Year Selector Dropdown -->
-                    <select x-model.number="year"
-                            @change="generateCalendar(); viewMode = 'days';"
-                            class="text-xs font-bold bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-white border border-slate-200 dark:border-slate-700 rounded-lg px-2 py-1 focus:outline-none focus:ring-1 focus:ring-primary">
-                        <template x-for="y in yearsList" :key="y">
-                            <option :value="y" x-text="y" class="bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200"></option>
-                        </template>
-                    </select>
-                </div>
-
-                <!-- Nav Controls & Mode Toggle Button -->
-                <div class="flex items-center gap-1 shrink-0">
-                    <button type="button"
-                            @click="viewMode = (viewMode === 'days' ? 'months' : (viewMode === 'months' ? 'years' : 'days'))"
-                            class="p-1 text-[11px] font-bold rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-primary"
-                            title="Toggle Year/Month Grid View">
-                        <span x-text="viewMode === 'days' ? 'Grid' : (viewMode === 'months' ? 'Years' : 'Days')"></span>
-                    </button>
-                    <button type="button" @click="prev()" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
-                        <i data-lucide="chevron-left" class="w-4 h-4"></i>
-                    </button>
-                    <button type="button" @click="next()" class="p-1 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500">
-                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
-                    </button>
-                </div>
-            </div>
-
-            <!-- VIEW 1: DAYS GRID -->
-            <div x-show="viewMode === 'days'">
-                <!-- Days of Week Header -->
-                <div class="grid grid-cols-7 gap-1 text-center mb-1">
-                    <template x-for="d in days">
-                        <div class="text-[10px] font-bold text-slate-400 dark:text-slate-500 uppercase py-0.5" x-text="d"></div>
-                    </template>
-                </div>
-
-                <!-- Calendar Days Grid -->
-                <div class="grid grid-cols-7 gap-1 text-center">
-                    <template x-for="blank in blankDays">
-                        <div class="h-7"></div>
-                    </template>
-
-                    <template x-for="day in dayList" :key="day">
-                        <button type="button" @click="selectDate(day)"
-                                class="h-7 text-xs rounded-lg flex items-center justify-center font-medium transition-colors"
-                                :class="isSelected(day) ? 'bg-primary text-white font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'"
-                                x-text="day">
-                        </button>
-                    </template>
-                </div>
-            </div>
-
-            <!-- VIEW 2: MONTHS GRID -->
-            <div x-show="viewMode === 'months'" class="grid grid-cols-3 gap-2 py-2">
-                <template x-for="(mShort, idx) in monthShortNames" :key="idx">
-                    <button type="button"
-                            @click="selectMonth(idx)"
-                            class="py-2 text-xs font-semibold rounded-lg transition-colors text-center"
-                            :class="month === idx ? 'bg-primary text-white font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'"
-                            x-text="mShort">
-                    </button>
-                </template>
-            </div>
-
-            <!-- VIEW 3: YEARS GRID -->
-            <div x-show="viewMode === 'years'" class="grid grid-cols-3 gap-2 py-2">
-                <template x-for="y in yearGrid" :key="y">
-                    <button type="button"
-                            @click="selectYear(y)"
-                            class="py-2 text-xs font-semibold rounded-lg transition-colors text-center"
-                            :class="year === y ? 'bg-primary text-white font-bold' : 'hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200'"
-                            x-text="y">
-                    </button>
-                </template>
-            </div>
-
-            <!-- Quick Action Footer -->
-            <div class="flex items-center justify-between border-t border-slate-100 dark:border-slate-800 mt-2.5 pt-2 text-xs">
-                <button type="button" @click="clearDate()" class="text-slate-400 hover:text-slate-600 dark:hover:text-slate-300 font-medium">Clear</button>
-                <button type="button" @click="selectToday()" class="text-primary font-bold hover:underline">Today</button>
-            </div>
-        </div>
+        <div x-ref="panel"></div>
     </div>
 
     {% if error %}

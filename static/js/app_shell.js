@@ -123,14 +123,16 @@ document.body.addEventListener('htmx:afterSwap', function (evt) {
     }
 });
 
-// <form data-confirm="Delete “Chiller”?"> asks in the shared dialog before it is sent.
+// <form data-confirm="Delete “Chiller”?"> asks in the shared dialog before it is sent. A button can ask as well: the buttons of
+// rows belong to the one form #ft-do and say where it goes with formaction.
 document.addEventListener('submit', function (evt) {
     const form = evt.target;
-    if (!form.dataset || !form.dataset.confirm || form.dataset.confirmed) return;
+    const question = evt.submitter?.dataset.confirm || form.dataset?.confirm;
+    if (!question || form.dataset.confirmed) return;
     evt.preventDefault();
     evt.stopImmediatePropagation();
     const button = evt.submitter;
-    window.confirmAction(form.dataset.confirm, function () {
+    window.confirmAction(question, function () {
         form.dataset.confirmed = '1';
         form.requestSubmit(button || undefined);
         delete form.dataset.confirmed;

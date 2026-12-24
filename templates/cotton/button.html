@@ -16,7 +16,7 @@
 
 {% if href %}
 <a href="{{ href }}"
-   class="ft-btn ft-btn-{{ variant|default:'primary' }} ft-btn-{{ size|default:'md' }} ft-ripple active:scale-[0.97] transition-all duration-150 ease-out {{ extra_class }}"
+   class="ft-btn ft-btn-{{ variant|default:'primary' }} ft-btn-{{ size|default:'md' }} ft-ripple{% if extra_class %} {{ extra_class }}{% endif %}"
    {% if disabled %}aria-disabled="true" tabindex="-1"{% endif %}
    {{ attrs|safe }}>
   {% if icon %}<i data-lucide="{{ icon }}" class="w-3.5 h-3.5"></i>{% endif %}
@@ -26,7 +26,7 @@
 </a>
 {% else %}
 <button type="{{ type|default:'button' }}"
-        class="ft-btn ft-btn-{{ variant|default:'primary' }} ft-btn-{{ size|default:'md' }} ft-ripple active:scale-[0.97] transition-all duration-150 ease-out {{ extra_class }}"
+        class="ft-btn ft-btn-{{ variant|default:'primary' }} ft-btn-{{ size|default:'md' }} ft-ripple{% if extra_class %} {{ extra_class }}{% endif %}"
         {% if disabled %}disabled{% endif %}
         {% if loading %}disabled aria-busy="true"{% endif %}
         {{ attrs|safe }}>

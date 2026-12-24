@@ -267,7 +267,7 @@ def build_navigation(user, shell='admin', view_name='', badges=None, pinned=()):
             'children': children,
             'active': item.key == current or any(child['active'] for child in children),
             'badge': (badges.get(item.badge) or 0) + sum(child['badge'] for child in children),
-            'search': ' '.join([item.label, item.search, *(child['search'] for child in children)]).lower().strip(),
+            'search': item.search,
             'pinned': item.key in pinned,
             'pinnable': item.pinnable and shell == 'admin' and not item.children,
         }

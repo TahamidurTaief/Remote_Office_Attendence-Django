@@ -556,3 +556,7 @@ class PermissionEngine:
             dept_field=dept_field
         )
         return get_object_or_404(scoped_qs, pk=pk)
+
+
+def can(user, codename):
+    return bool(user and user.is_authenticated and (user.is_superuser or PermissionEngine.evaluate(user, codename).allowed))

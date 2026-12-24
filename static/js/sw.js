@@ -17,6 +17,7 @@ const STATIC_ASSETS = [
   '/static/js/app_shell.js',
   '/static/js/page.js',
   '/static/js/navigation.js',
+  '/static/js/panels.js',
   '/static/js/components.js',
   '/static/js/password.js',
   '/static/js/ai_chatbot.js',

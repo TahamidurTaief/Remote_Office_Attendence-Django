@@ -17,11 +17,12 @@ from django.utils import timezone
 
 from apps.accounts.models import Role, UserSession
 from apps.attendance.models import Attendance
-from apps.crm.models import Account, Lead, LeadSource
+from apps.crm.models import Account, Lead, LeadSource, UnitMember
 from apps.crm.tests.base import CRMTestCase
 from apps.crm.tests.test_pages import Records
 from apps.employees.models import EmployeeProfile
-from apps.projects.models import Project, ProjectType
+from apps.leave.models import LeaveRequest, LeaveType
+from apps.projects.models import Project, ProjectTask, ProjectType
 from fieldtrack.testing import LiveServerDatabaseMixin, wait_for_server_threads
 
 try:
@@ -220,6 +221,57 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         page.wait_for_url(re.compile('/crm/leads/$'))
         self.assertEqual(self.problems, [])
 
+    def test_a_change_in_a_row_shows_at_once_and_goes_back_when_it_is_refused(self):
+        page = self.sign_in(self.boss)
+        lead = Lead.objects.create(tenant=self.tenant, unit=self.hvac, name='Inline Lead', phone='+8801999999999', owner=self.seller)
+        UnitMember.objects.get_or_create(tenant=self.tenant, unit=self.hvac, employee=self.colleague)
+        self.open(page, 'crm:lead_list')
+        page.evaluate("document.querySelector('#crm-list table').sentinel = 1")
+        status = page.locator(f'#lead-status-{lead.pk}')
+        status.select_option('contacted')
+        page.get_by_role('status').filter(has_text='contacted').first.wait_for()
+        lead.refresh_from_db()
+        self.assertEqual(lead.status, 'contacted')
+        self.assertEqual(page.evaluate("document.querySelector('#crm-list table').sentinel"), 1)  # only the row was swapped
+        owner = page.locator(f'#lead-owner-{lead.pk}')
+        self.assertEqual(owner.locator('option').count(), 1)  # the people are listed once per page, not once per row
+        owner.focus()
+        self.assertGreater(owner.locator('option').count(), 1)
+        owner.select_option(str(self.colleague.pk))
+        page.wait_for_function(f"document.querySelector('#lead-owner-{lead.pk}').selectedOptions[0].defaultSelected && document.querySelector('#lead-owner-{lead.pk}').value === '{self.colleague.pk}'")
+        # Somebody else closed it meanwhile: the server refuses.
+        Lead.objects.filter(pk=lead.pk).update(status='lost')
+        page.wait_for_timeout(100)  # htmx listens to the new row 20 ms after the swap
+        status.select_option('qualified')
+        page.wait_for_function(f"document.querySelector('#lead-status-{lead.pk}').value === 'contacted'")
+        self.assertTrue(any('422' in item for item in self.problems))
+        self.problems.clear()
+        Lead.objects.filter(pk=lead.pk).update(status='contacted')
+        self.context.set_offline(True)
+        status.select_option('new')
+        page.wait_for_function(f"document.querySelector('#lead-status-{lead.pk}').value === 'contacted'")
+        self.context.set_offline(False)
+        Lead.objects.filter(pk=lead.pk).update(is_trashed=True)
+        self.assertEqual([item for item in self.problems if 'htmx' not in item.lower() and 'sendError' not in item], [])
+
+    def test_the_switch_of_an_employee_asks_first(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'employees:employee_list')
+        switch = page.locator(f'#employee-row-{self.outsider.pk} [role=switch]')
+        switch.click()
+        dialog = page.get_by_role('alertdialog').filter(has_text='inactive')
+        dialog.wait_for()
+        page.keyboard.press('Escape')
+        dialog.wait_for(state='hidden')
+        self.assertEqual(switch.get_attribute('aria-checked'), 'true')
+        switch.click()
+        dialog.wait_for()
+        dialog.locator('button').last.click()
+        page.locator(f'#employee-row-{self.outsider.pk} [role=switch][aria-checked=false]').wait_for()
+        switch.click()  # switching on needs no question
+        page.locator(f'#employee-row-{self.outsider.pk} [role=switch][aria-checked=true]').wait_for()
+        self.assertEqual(self.problems, [])
+
     def test_tabs_load_when_opened_and_are_part_of_the_address(self):
         page = self.sign_in(self.boss)
         self.open(page, 'employees:employee_list')
@@ -347,6 +399,104 @@ class NavigationTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         with page.expect_response(re.compile('/materials/')):
             page.reload()
         self.assertTrue(page.locator('#tab-materials-content').is_visible())
+        self.assertEqual(self.problems, [])
+
+    def long_project(self):
+        people = list(EmployeeProfile.objects.order_by('pk')[:4])
+        today = timezone.localdate()
+        project = Project.objects.create(name='Long tower', project_type=ProjectType.objects.get_or_create(name='HVAC nav')[0], start_date=today, created_by=self.boss)
+        ProjectTask.objects.bulk_create(ProjectTask(project=project, order=n, activity=f'Step {n}', responsible_person=people[n % 4], planned_start=today,
+                                                    planned_finish=today + timezone.timedelta(days=5), status='Completed' if n > 48 else 'Not Started') for n in range(1, 51))
+        return project
+
+    def test_tasks_and_dialogs_of_a_project_come_when_they_are_needed(self):
+        project = self.long_project()
+        page = self.sign_in(self.boss)
+        self.open(page, 'projects:project_list')
+        page.evaluate(VISIT, reverse('projects:project_detail', args=[project.pk]))
+        rows = page.locator('tr[id^=task-row-]:visible')
+        self.assertEqual(page.locator('tr[id^=task-row-]').count(), 12)
+        page.locator('button', has_text='Add Task').first.click()
+        dialog = page.locator('#modal-add-task-modal [role=dialog]')
+        dialog.wait_for()
+        dialog.locator('.ft-pick').first.click()
+        dialog.locator('button:visible', has_text='Sumon').first.wait_for()  # the people were copied from the page
+        page.keyboard.press('Escape')
+        page.locator('#modal-add-task-modal [x-ref=close], #modal-add-task-modal button[aria-label="Close modal"]').first.click()
+        dialog.wait_for(state='hidden')
+        # A filter that hides every row shown so far brings the others.
+        page.locator('button[\\@click*="statusFilter = \'Completed\'"]').click()
+        page.wait_for_function("[...document.querySelectorAll('tr[id^=task-row-]')].filter((row) => row.offsetParent).length === 2")
+        self.assertEqual(sorted(rows.locator('b').all_inner_texts()), ['Step 49', 'Step 50'])
+        status = rows.first.locator('select[name=status]')
+        status.focus()
+        self.assertEqual(status.locator('option').count(), 5)
+        with page.expect_response(re.compile('/update-status/')) as answer:
+            status.select_option('In Progress')
+        self.assertTrue(answer.value.ok)
+        page.wait_for_function("[...document.querySelectorAll('tr[id^=task-row-]')].filter((row) => row.offsetParent).length === 1")
+        rows.first.locator('button[title="View Details"]').click()
+        page.locator('#drawer-task-detail-drawer').get_by_text('Step 50').first.wait_for()
+        page.keyboard.press('Escape')
+        self.assertEqual(self.problems, [])
+
+    def test_the_chart_draws_every_task(self):
+        project = self.long_project()
+        page = self.sign_in(self.boss)
+        self.open(page, 'projects:project_list')
+        page.evaluate(VISIT, reverse('projects:project_gantt', args=[project.pk]))
+        found = page.evaluate("""() => { const chart = Alpine.$data(document.querySelector('[x-data="ganttChart()"]'));
+            return { all: chart.allTasks.length, month: chart.filteredMonthlyTasks[0], plan: { ...chart.plannerTasks[0], cells: chart.plannerTasks[0].cells.slice(0, 7) }, first: chart.allTasks[0] }; }""")
+        today = timezone.localdate().isoformat()
+        self.assertEqual((found['all'], found['month']['activity'], found['month']['phase'], found['plan']['activity'], found['plan']['plan_start']), (50, 'Step 1', 'Project Schedule', 'Step 1', today))
+        self.assertEqual((found['plan']['cells'], found['plan']['actual_start'], found['plan']['progress_percent']), (['plan'] * 6, '—', 0))
+        self.assertEqual((found['first']['left_pct'], found['first']['effective_status'], found['first']['dependencies'], found['first']['is_delayed']), (0, 'Not Started', [], False))
+        self.assertEqual(self.problems, [])
+
+    def test_the_search_box_and_the_lock_screen(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'crm:lead_list')
+        page.keyboard.press('Control+k')
+        page.locator('#ft-cmd-input').wait_for()
+        self.assertEqual(page.evaluate('document.activeElement.id'), 'ft-cmd-input')
+        with page.expect_response(re.compile('/search/.*query=payroll')):
+            page.locator('#ft-cmd-input').press_sequentially('payroll')
+        page.locator('#search-results-list a.search-result-item').first.wait_for()
+        page.keyboard.press('Enter')
+        page.wait_for_function("location.pathname !== '/crm/leads/'")
+        page.keyboard.press('Control+k')
+        page.locator('#ft-cmd-input').wait_for()
+        page.keyboard.press('Escape')
+        page.locator('#ft-cmd-input').wait_for(state='hidden')
+        self.assertEqual(self.problems, [])
+        page.evaluate("Alpine.$data(document.querySelector('[x-data^=ftLockScreen]')).lockWorkspace()")
+        page.get_by_text(self.boss.email or str(self.boss.phone)).last.wait_for()
+        page.locator('#ft-unlock').fill('not the password')
+        page.get_by_role('button', name='Unlock Workspace').click()
+        page.locator('[x-text=errorMessage]').wait_for()
+        self.assertTrue(page.locator('#ft-unlock').is_visible())
+
+    def test_the_menu_of_an_employee_and_the_buttons_of_a_request(self):
+        kind = LeaveType.objects.create(name='Casual nav', default_days_per_year=10)
+        request = LeaveRequest.objects.create(employee=EmployeeProfile.objects.get(user=self.seller.user), leave_type=kind, start_date=timezone.localdate(), end_date=timezone.localdate(),
+                                              reason='Family', status='pending', number_of_days=1)
+        for width in (1280, 390):
+            with self.subTest(width=width):
+                page = self.sign_in(self.boss, width=width)
+                self.open(page, 'employees:master_list')
+                row = page.locator('tr[data-emp]').first
+                row.locator('td.acts button').last.click()
+                page.locator('#ft-global-context-menu').locator('a:visible, button:visible').first.wait_for()
+                self.assertEqual(self.problems, [])
+        page.goto(reverse('leave:admin_dashboard'))
+        with page.expect_response(re.compile('/approve')):
+            page.locator(f'#leave-row-{request.pk} button[title=Approve]').click()
+        page.locator(f'#leave-row-{request.pk}').get_by_text('Approved').wait_for()
+        request.refresh_from_db()
+        self.assertEqual(request.status, 'approved')
+        page.wait_for_timeout(100)
+        page.locator(f'#leave-row-{request.pk} button[title="View Journey"]').click()
+        page.locator(f'#leave-journey-{request.pk}').wait_for()
         self.assertEqual(self.problems, [])
 
     def test_forms_errors_unsaved_text_and_dialogs(self):

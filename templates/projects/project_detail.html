@@ -1,6 +1,8 @@
 <c-app-shell page_title="Project: {{ project.name }} | FieldTrack" active_href="{{ request.path }}">
 <c-page-container>
-<div x-init="$watch('activeTab', (open) => ftNavigation.mark('tab', open))" x-data="{
+<template id="task-people"><option value="">Unassigned</option>{% for emp in assignees %}<option value="{{ emp.pk }}">{{ emp.full_name }}</option>{% endfor %}</template>
+<template id="task-statuses">{% for key, label in statuses %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</template>
+<div @ft:task.window="const item = allTasks.find((task) => task.id === $event.detail.id); if (item) Object.assign(item, $event.detail)" x-init="$watch('activeTab', (open) => ftNavigation.mark('tab', open))" x-data="{
     activeTab: ['logs', 'manpower', 'materials', 'signoff', 'activities'].find((name) => name === '{{ request.GET.tab|escapejs }}') || 'tasks',
     statusFilter: 'all',
     searchQuery: '',
@@ -12,6 +14,7 @@
         { id: '{{ task.pk }}', status: '{{ task.effective_status }}', memberId: '{{ task.responsible_person_id|default:'' }}' },
         {% endfor %}
     ],
+    shown(status, person) { return (this.statusFilter === 'all' || this.statusFilter === status) && (!this.selectedMember || this.selectedMember === person); },
     get visibleTasks() {
         return this.allTasks.filter(t => {
             const statusMatch = (this.statusFilter === 'all' || this.statusFilter === t.status);
@@ -55,8 +58,6 @@
         }
         const deskBox = document.getElementById('review-actions-' + taskId);
         if (deskBox) deskBox.remove();
-        const mobBox = document.getElementById('mobile-review-actions-' + taskId);
-        if (mobBox) mobBox.remove();
     },
     approveTask(taskId) {
         if (this.reviewBusy) return;
@@ -283,7 +284,7 @@
     <div class="flex items-center gap-1.5 border-b border-gray-200 dark:border-slate-800 overflow-x-auto pb-1 scrollbar-hide">
         <c-tab-button
             label="Tasks"
-            count="{{ all_count }}"
+            count="{{ all_count }}" count_key="task-all"
             icon="check-square"
             active_condition="activeTab === 'tasks'"
             @click="activeTab = 'tasks'">
@@ -346,15 +347,15 @@
 
     {# ── TAB 1: Tasks ─────────────────────────────────────────────────── #}
     <div x-show="activeTab === 'tasks'" x-cloak class="space-y-3">
-        {% for task in tasks %}{% if task.status == 'Delayed' %}
+        {% if delayed_tasks %}
         <c-card padding="sm">
             <div class="flex items-center gap-2 text-[12px] text-amber-800 dark:text-amber-300">
                 <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-500 shrink-0"></i>
                 <span class="font-semibold">Delay alert:</span>
-                <span>One or more tasks are marked <strong>Delayed</strong>. Review and update schedules as needed.</span>
+                <span>{{ delayed_tasks }} task{{ delayed_tasks|pluralize }} marked <strong>Delayed</strong>. Review and update schedules as needed.</span>
             </div>
         </c-card>
-        {% endif %}{% endfor %}
+        {% endif %}
 
         <c-card padding="sm">
             <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-2.5">
@@ -362,14 +363,14 @@
                 <div class="flex items-center gap-1.5 flex-wrap">
                     <c-filter-button
                         label="All"
-                        count="{{ all_count }}"
+                        count="{{ all_count }}" count_key="task-all"
                         active_condition="statusFilter === 'all'"
                         @click="statusFilter = 'all'; $nextTick(() => updateSelectAll())">
                     </c-filter-button>
 
                     <c-filter-button
                         label="Not Started"
-                        count="{{ not_started_count }}"
+                        count="{{ not_started_count }}" count_key="task-not_started"
                         variant="neutral"
                         active_condition="statusFilter === 'Not Started'"
                         @click="statusFilter = 'Not Started'; $nextTick(() => updateSelectAll())">
@@ -377,7 +378,7 @@
 
                     <c-filter-button
                         label="In Progress"
-                        count="{{ in_progress_count }}"
+                        count="{{ in_progress_count }}" count_key="task-in_progress"
                         variant="info"
                         active_condition="statusFilter === 'In Progress'"
                         @click="statusFilter = 'In Progress'; $nextTick(() => updateSelectAll())">
@@ -385,7 +386,7 @@
 
                     <c-filter-button
                         label="Under Review"
-                        count="{{ under_review_count }}"
+                        count="{{ under_review_count }}" count_key="task-under_review"
                         variant="warning"
                         active_condition="statusFilter === 'Under Review'"
                         @click="statusFilter = 'Under Review'; $nextTick(() => updateSelectAll())">
@@ -393,7 +394,7 @@
 
                     <c-filter-button
                         label="Delayed"
-                        count="{{ delayed_count }}"
+                        count="{{ delayed_count }}" count_key="task-delayed"
                         variant="danger"
                         active_condition="statusFilter === 'Delayed'"
                         @click="statusFilter = 'Delayed'; $nextTick(() => updateSelectAll())">
@@ -401,7 +402,7 @@
 
                     <c-filter-button
                         label="Completed"
-                        count="{{ completed_count }}"
+                        count="{{ completed_count }}" count_key="task-completed"
                         variant="success"
                         active_condition="statusFilter === 'Completed'"
                         @click="statusFilter = 'Completed'; $nextTick(() => updateSelectAll())">
@@ -480,126 +481,11 @@
             </div>
         </c-card>
 
-        {# Mobile Task Cards View #}
-        <div class="block sm:hidden space-y-2.5">
-            {% for task in tasks %}
-            <div x-show="(statusFilter === 'all' || statusFilter === '{{ task.effective_status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
-                <c-mobile-record-card
-                    title="#{{ task.order }} {{ task.activity }}"
-                    subtitle="{{ task.responsible_person.full_name|default:'Unassigned' }}"
-                    status="{{ task.status }}">
-                    <c-slot name="meta">
-                        <c-checkbox
-                            value="{{ task.pk }}"
-                            x_model="selectedTasks"
-                            @change="updateSelectAll()"
-                            label="Select task"
-                            extra_class="pb-1">
-                        </c-checkbox>
-                        <span class="font-mono">{{ task.planned_start|ft_date|default:"—" }} &rarr; {{ task.planned_finish|ft_date|default:"—" }}</span>
-                        {% if task.duration_days %}<span>{{ task.duration_days }} days</span>{% endif %}
-                    </c-slot>
-                    <c-slot name="actions">
-                        {% if task.status == 'Under Review' or task.pending_progress_percent is not None %}
-                        <span id="mobile-review-actions-{{ task.pk }}" class="inline-flex items-center gap-1">
-                            <c-button type="button" @click="approveTask('{{ task.pk }}')" variant="primary" size="sm" icon="check" label="Approve" extra_class="min-h-[40px]"></c-button>
-                            <c-button type="button" @click="openRejectModal('{{ task.pk }}', '{{ task.activity|escapejs }}')" variant="danger" size="sm" icon="x" label="Reject" extra_class="min-h-[40px]"></c-button>
-                        </span>
-                        {% endif %}
-                        <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
-                        <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
-                        <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
-                            {% csrf_token %}
-                            <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Task"></c-button>
-                        </form>
-                    </c-slot>
-                </c-mobile-record-card>
-            </div>
-            {% empty %}
-            <c-card padding="lg">
-                <c-empty-state icon="list-checks" title="No tasks found" description="Click 'Add Task' above to start tracking work."></c-empty-state>
-            </c-card>
-            {% endfor %}
-        </div>
-
-        {# Desktop Task Table View #}
-        <div class="hidden sm:block">
+        <div hx-target="closest tr" hx-swap="outerHTML">
             <c-card padding="none">
-                <c-table>
-                    <c-slot name="header">
-                        <th class="py-2.5 px-3 text-left w-10">
-                            <c-checkbox
-                                x_model="selectAll"
-                                @change="toggleAll()"
-                                title="Select all visible tasks">
-                            </c-checkbox>
-                        </th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide w-10">#</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Activity</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Assigned To</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Timeline</th>
-                        <th class="py-2.5 px-3 text-left text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Status</th>
-                        <th class="py-2.5 px-3 text-right text-[10px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wide">Actions</th>
-                    </c-slot>
-                    {% for task in tasks %}
-                    <tr id="task-row-{{ task.pk }}" class="hover:bg-gray-50 dark:hover:bg-slate-800/40 transition-colors border-b border-gray-100 dark:border-slate-800"
-                        :class="selectedTasks.includes('{{ task.pk }}') ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''"
-                        x-show="(statusFilter === 'all' || statusFilter === '{{ task.effective_status }}') && (!selectedMember || selectedMember === '{{ task.responsible_person_id|default:'' }}')">
-                        <td class="py-2.5 px-3 w-10">
-                            <c-checkbox
-                                value="{{ task.pk }}"
-                                x_model="selectedTasks"
-                                @change="updateSelectAll()">
-                            </c-checkbox>
-                        </td>
-                        <td class="py-2.5 px-3 text-[11px] font-bold text-gray-400 font-mono">{{ task.order }}</td>
-                        <td class="py-2.5 px-3">
-                            <div class="text-[12px] font-semibold text-gray-900 dark:text-white truncate max-w-xs">{{ task.activity }}</div>
-                        </td>
-                        <td class="py-2.5 px-3">
-                            {% if task.responsible_person %}
-                            <div class="flex items-center gap-1.5">
-                                <c-avatar name="{{ task.responsible_person.full_name }}" size="xs"></c-avatar>
-                                <span class="text-[11px] text-gray-700 dark:text-gray-300 font-medium truncate max-w-[120px]">{{ task.responsible_person.full_name }}</span>
-                            </div>
-                            {% else %}
-                            <span class="text-[11px] text-gray-400 italic">Unassigned</span>
-                            {% endif %}
-                        </td>
-                        <td class="py-2.5 px-3 text-[11px] text-gray-500 font-mono whitespace-nowrap">
-                            {% if task.planned_start %}
-                                {{ task.planned_start|ft_date }}{% if task.planned_finish %} &rarr; {{ task.planned_finish|ft_date }}{% endif %}
-                            {% else %}
-                                —
-                            {% endif %}
-                        </td>
-                        <td class="py-2.5 px-3">
-                            {% include 'projects/partials/task_status_dropdown.html' with task=task %}
-                        </td>
-                        <td class="py-2.5 px-3 text-right whitespace-nowrap">
-                            <div class="flex items-center justify-end gap-1">
-                                {% if task.status == 'Under Review' or task.pending_progress_percent is not None %}
-                                <span id="review-actions-{{ task.pk }}" class="inline-flex items-center gap-1 mr-1">
-                                    <c-button type="button" @click="approveTask('{{ task.pk }}')" variant="primary" size="sm" icon="check" label="Approve" extra_class="min-h-[40px]"></c-button>
-                                    <c-button type="button" @click="openRejectModal('{{ task.pk }}', '{{ task.activity|escapejs }}')" variant="danger" size="sm" icon="x" label="Reject" extra_class="min-h-[40px]"></c-button>
-                                </span>
-                                {% endif %}
-                                <c-button type="button" @click="openTaskDrawer('{{ task.pk }}')" variant="ghost" size="sm" icon="eye" title="View Details"></c-button>
-                                <c-button href="{% url 'projects:project_task_edit' task.pk %}" variant="ghost" size="sm" icon="pencil" title="Edit Task"></c-button>
-                                <form action="{% url 'projects:project_task_delete' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
-                                    {% csrf_token %}
-                                    <c-button type="submit" variant="ghost" size="sm" icon="trash-2" class="text-red-500 hover:text-red-600" title="Delete Task"></c-button>
-                                </form>
-                            </div>
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="7" class="py-8 text-center text-gray-400">
-                            <c-empty-state icon="list-checks" title="No tasks found" description="Add tasks manually or apply a template."></c-empty-state>
-                        </td>
-                    </tr>
-                    {% endfor %}
+                <c-table table_class="ft-records">
+                    <c-slot name="header"><th class="w-10"><c-checkbox x_model="selectAll" @change="toggleAll()" title="Select all visible tasks"></c-checkbox></th><th>Activity</th><th>Assigned To</th><th>Timeline</th><th>Status</th><th></th></c-slot>
+                    {% include 'projects/partials/task_rows.html' %}
                 </c-table>
             </c-card>
         </div>
@@ -771,74 +657,6 @@
         </c-card>
     </div>
 
-    {# ── Modals ───────────────────────────────────────────────────────── #}
-
-    {# Delete Project Modal #}
-    <c-modal id="delete-project-modal" title="Delete Project">
-        <p class="text-[12px] text-gray-600 dark:text-gray-300">
-            Are you sure you want to permanently delete project <strong>{{ project.name }}</strong>? All associated tasks, progress logs, and allocations will be deleted.
-        </p>
-        <c-slot name="footer">
-            <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-            <form action="{% url 'projects:project_delete' project.pk %}" method="POST" class="inline">
-                {% csrf_token %}
-                <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Delete Project"></c-button>
-            </form>
-        </c-slot>
-    </c-modal>
-
-    {# Add Task Modal #}
-    <c-modal id="add-task-modal" title="Add Project Task" size="lg">
-        <form method="POST" action="{% url 'projects:project_task_add' project.pk %}" enctype="multipart/form-data" class="space-y-3">
-            {% csrf_token %}
-            <div class="grid grid-cols-1 sm:grid-cols-6 gap-3">
-                <c-input name="activity" label="Task Activity / Title" required="true" placeholder="e.g. Ducting Installation" extra_class="sm:col-span-6"></c-input>
-                <c-select name="responsible_person" label="Assigned Person" extra_class="sm:col-span-3">
-                    <option value="">-- Unassigned --</option>
-                    {% for emp in project_members %}
-                    <option value="{{ emp.pk }}">{{ emp.full_name }}</option>
-                    {% endfor %}
-                </c-select>
-                <c-input name="order" type="number" label="Order" value="{{ tasks.count|add:1 }}" required="true" extra_class="sm:col-span-1"></c-input>
-                <c-input name="points" type="number" label="Points" value="10" extra_class="sm:col-span-2"></c-input>
-                <c-select name="status" label="Status" value="Not Started" extra_class="sm:col-span-2">
-                    <option value="Not Started" selected>Not Started</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Delayed">Delayed</option>
-                    <option value="Completed">Completed</option>
-                </c-select>
-                <c-input name="planned_start" type="date" label="Planned Start" extra_class="sm:col-span-2"></c-input>
-                <c-input name="planned_finish" type="date" label="Planned Finish" extra_class="sm:col-span-2"></c-input>
-                <c-input name="remarks" label="Remarks (Optional)" placeholder="Additional task instructions" extra_class="sm:col-span-6"></c-input>
-                <c-file-input name="assignment_attachment" label="Attachment (Optional)" accept=".jpg,.jpeg,.png,.pdf" extra_class="sm:col-span-6"></c-file-input>
-            </div>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Save Task"></c-button>
-            </div>
-        </form>
-    </c-modal>
-
-    {# Apply Template Modal #}
-    {% if templates %}
-    <c-modal id="apply-template-modal" title="Apply Task Template">
-        <form action="{% url 'projects:project_apply_template' project.pk %}" method="POST" class="space-y-3">
-            {% csrf_token %}
-            <c-select name="template_id" label="Choose Template" required="true">
-                <option value="">-- Choose Template --</option>
-                {% for t in templates %}
-                <option value="{{ t.id }}">{{ t.name }} ({{ t.items_count }} steps)</option>
-                {% endfor %}
-            </c-select>
-            <p class="text-[11px] text-gray-500">Tasks defined in this template will be appended after your existing schedule, skipping branch weekly holidays.</p>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel" extra_class="min-h-[40px]"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Apply Template" extra_class="min-h-[40px]"></c-button>
-            </div>
-        </form>
-    </c-modal>
-    {% endif %}
-
     {% if dup_template_warning %}
     <c-modal id="duplicate-template-modal" title="Duplicate Tasks Detected">
         <div class="space-y-3" x-init="$nextTick(() => $dispatch('open-modal', {id: 'duplicate-template-modal'}))">
@@ -857,245 +675,7 @@
         </div>
     </c-modal>
     {% endif %}
-
-    {# Reject Task Submission Modal #}
-    <c-modal id="reject-task-modal" title="Reject Task Submission">
-        <div class="space-y-3">
-            <p class="text-[12px] text-gray-600 dark:text-gray-300">
-                Provide a reason for rejecting <strong x-text="rejectTaskName"></strong>. This will be visible to the assigned employee.
-            </p>
-            <c-textarea name="reject_reason" label="Rejection Reason" rows="3" placeholder="Explain what needs to be corrected..." x_model="rejectReason"></c-textarea>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel" extra_class="min-h-[40px]"></c-button>
-                <c-button type="button" @click="submitRejectTask()" variant="danger" size="sm" icon="x" label="Reject Submission" extra_class="min-h-[40px]"></c-button>
-            </div>
-        </div>
-    </c-modal>
-
-    {# Add Daily Progress Log Modal #}
-    <c-modal id="add-log-modal" title="Add Daily Progress Log">
-        <form action="{% url 'projects:progress_log_add' project.pk %}" method="POST" class="space-y-3">
-            {% csrf_token %}
-            <c-input name="date" type="date" label="Date" value="{{ log_form.date.value|date:'Y-m-d'|default:'' }}" required="true"></c-input>
-            <div class="grid grid-cols-2 gap-3">
-                <c-input name="manpower_count" type="number" label="Manpower Count" placeholder="0"></c-input>
-                <c-input name="supervisor_name" label="Supervisor Name" required="true"></c-input>
-            </div>
-            <c-textarea name="planned_work" label="Planned Work" rows="2" placeholder="Tasks planned for the day"></c-textarea>
-            <c-textarea name="completed_work" label="Completed Work" rows="2" placeholder="Tasks accomplished"></c-textarea>
-            <c-input name="delay_reason" label="Delay Reason (Optional)" placeholder="Explain site impediments"></c-input>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Save Daily Log"></c-button>
-            </div>
-        </form>
-    </c-modal>
-
-    {# Add Manpower Requirement Modal #}
-    <c-modal id="add-manpower-modal" title="Add Trade Requirement">
-        <form action="{% url 'projects:manpower_add' project.pk %}" method="POST" class="space-y-3">
-            {% csrf_token %}
-            <c-input name="date" type="date" label="Date" value="{{ manpower_form.date.value|date:'Y-m-d'|default:'' }}" required="true"></c-input>
-            <c-input name="trade" label="Trade / Discipline" placeholder="e.g. Electrician, Welder, Ductman" required="true"></c-input>
-            <div class="grid grid-cols-2 gap-3">
-                <c-input name="required_count" type="number" label="Required Workers" required="true" placeholder="0"></c-input>
-                <c-input name="present_count" type="number" label="Present (Optional)" placeholder="0"></c-input>
-            </div>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Save Requirement"></c-button>
-            </div>
-        </form>
-    </c-modal>
-
-    {# Add Project Material Modal #}
-    <c-modal id="add-material-modal" title="Add Project Material">
-        <form action="{% url 'projects:material_add' project.pk %}" method="POST" class="space-y-3">
-            {% csrf_token %}
-            <c-input name="material_name" label="Material Name" required="true" placeholder="e.g. Copper Pipe, GI Sheet"></c-input>
-            <div class="grid grid-cols-2 gap-3">
-                <c-input name="unit" label="Unit" placeholder="e.g. Meters, Rolls, Pcs" required="true"></c-input>
-                <c-input name="required_qty" type="number" label="Required Qty" placeholder="0.00" step='0.01' required="true"></c-input>
-            </div>
-            <c-input name="received_qty" type="number" label="Received Qty" value="0.00" step='0.01'></c-input>
-            <c-input name="remarks" label="Remarks (Optional)" placeholder="Supplier or specification remarks"></c-input>
-            <div class="flex items-center justify-end gap-2 pt-3 border-t border-gray-100 dark:border-slate-800">
-                <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-                <c-button type="submit" variant="primary" size="sm" icon="check" label="Save Material"></c-button>
-            </div>
-        </form>
-    </c-modal>
-
-    {# Bulk Delete Tasks Confirmation Modal #}
-    <c-modal id="bulk-delete-tasks-modal" title="Delete Selected Tasks" size="md">
-        <div class="space-y-3">
-            <div class="flex items-start gap-3 p-3 rounded-lg bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-red-800 dark:text-red-300">
-                <i data-lucide="alert-triangle" class="w-5 h-5 text-red-500 shrink-0 mt-0.5"></i>
-                <div class="text-[12px]">
-                    <p class="font-bold">Are you sure you want to delete <span x-text="selectedTasks.length"></span> task(s)?</p>
-                    <p class="mt-1 text-gray-600 dark:text-gray-400">This action will permanently delete all selected tasks and their associated records. This cannot be undone.</p>
-                </div>
-            </div>
-        </div>
-        <c-slot name="footer">
-            <c-button type="button" @click="$dispatch('close-modal')" variant="secondary" size="sm" label="Cancel"></c-button>
-            <form action="{% url 'projects:project_task_bulk_delete' project.pk %}" method="POST" class="inline">
-                {% csrf_token %}
-                <template x-for="id in selectedTasks" :key="'bulk-del-' + id">
-                    <input type="hidden" name="task_ids" :value="id">
-                </template>
-                <c-button type="submit" variant="danger" size="sm" icon="trash-2" label="Yes, Delete Tasks"></c-button>
-            </form>
-        </c-slot>
-    </c-modal>
-
-    {# ── Task Details Right Drawer ────────────────────────────────────── #}
-    <c-right-drawer id="task-detail-drawer" title="Task Details" width="lg">
-        {# Loading State #}
-        <div x-show="drawerLoading" class="py-16 text-center text-gray-400 space-y-3">
-            <div class="inline-block animate-spin rounded-full h-7 w-7 border-b-2 border-primary"></div>
-            <p class="text-[12px] font-medium">Loading task details...</p>
-        </div>
-
-        {# Loaded Content #}
-        <div x-show="!drawerLoading && drawerTask" class="space-y-4" x-cloak>
-            {# Task Header & Status #}
-            <div class="p-4 rounded-xl bg-gray-50 dark:bg-slate-800/60 border border-gray-100 dark:border-slate-800 space-y-3">
-                <div class="flex items-start justify-between gap-3">
-                    <div class="space-y-1">
-                        <div class="flex items-center gap-2 text-[11px] font-mono text-gray-400">
-                            <span>TASK #<strong class="text-gray-700 dark:text-gray-200" x-text="drawerTask?.order"></strong></span>
-                            <span>•</span>
-                            <span x-text="drawerTask?.points ? drawerTask.points + ' Points' : '0 Points'"></span>
-                        </div>
-                        <h4 class="text-[13px] font-bold text-gray-900 dark:text-white leading-snug" x-text="drawerTask?.activity"></h4>
-                    </div>
-                    <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-semibold uppercase tracking-wider shrink-0"
-                          :class="{
-                              'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300': drawerTask?.status === 'Completed',
-                              'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300': drawerTask?.status === 'In Progress',
-                              'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300': drawerTask?.status === 'Delayed',
-                              'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300': drawerTask?.status === 'Not Started'
-                          }"
-                          x-text="drawerTask?.status">
-                    </span>
-                </div>
-
-                {# Progress Bar #}
-                <div class="space-y-1 pt-1" x-effect="if ($refs.taskProgressBar) { $refs.taskProgressBar.style.width = (drawerTask ? (drawerTask.progress_percent || 0) : 0) + '%' }">
-                    <div class="flex justify-between text-[11px] text-gray-500 dark:text-gray-400 font-medium">
-                        <span>Progress Completion</span>
-                        <span class="font-bold text-primary font-mono" x-text="(drawerTask?.progress_percent || 0) + '%'"></span>
-                    </div>
-                    <div class="w-full bg-gray-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
-                        <div x-ref="taskProgressBar" class="bg-primary h-2 rounded-full transition-all duration-300"></div>
-                    </div>
-                </div>
-            </div>
-
-            {# Assigned Person & Project Info #}
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
-                <div class="p-3 rounded-xl bg-white dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800 space-y-1">
-                    <span class="text-[10px] uppercase font-semibold text-gray-400 block tracking-wide">Assigned Person</span>
-                    <div class="flex items-center gap-2 pt-0.5">
-                        <div class="w-7 h-7 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-[11px]">
-                            <span x-text="drawerTask?.responsible_person_name ? drawerTask.responsible_person_name.charAt(0).toUpperCase() : '?'"></span>
-                        </div>
-                        <span class="font-semibold text-gray-800 dark:text-gray-200" x-text="drawerTask?.responsible_person_name || 'Unassigned'"></span>
-                    </div>
-                </div>
-                <div class="p-3 rounded-xl bg-white dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800 space-y-1">
-                    <span class="text-[10px] uppercase font-semibold text-gray-400 block tracking-wide">Project & Branch</span>
-                    <p class="font-semibold text-gray-800 dark:text-gray-200 truncate pt-0.5" x-text="drawerTask?.project_name"></p>
-                    <p class="text-[10px] text-gray-400 truncate" x-text="drawerTask?.branch_name"></p>
-                </div>
-            </div>
-
-            {# Schedule Timeline Card #}
-            <div class="p-3.5 rounded-xl bg-white dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800 space-y-2.5 text-[11px]">
-                <span class="text-[10px] uppercase font-semibold text-gray-400 block tracking-wide">Schedule Timeline</span>
-                <div class="grid grid-cols-3 gap-2 font-mono">
-                    <div>
-                        <span class="text-[10px] text-gray-400 block">Planned Start</span>
-                        <span class="font-medium text-gray-800 dark:text-gray-200" x-text="drawerTask?.planned_start || '—'"></span>
-                    </div>
-                    <div>
-                        <span class="text-[10px] text-gray-400 block">Planned Finish</span>
-                        <span class="font-medium text-gray-800 dark:text-gray-200" x-text="drawerTask?.planned_finish || '—'"></span>
-                    </div>
-                    <div>
-                        <span class="text-[10px] text-gray-400 block">Duration</span>
-                        <span class="font-medium text-gray-800 dark:text-gray-200" x-text="drawerTask?.duration_days || '—'"></span>
-                    </div>
-                </div>
-                <div x-show="drawerTask?.completed_at && drawerTask?.completed_at !== '—'" class="pt-2 border-t border-gray-100 dark:border-slate-700 text-[10px] text-emerald-600 dark:text-emerald-400">
-                    <span>Completed on: </span>
-                    <span class="font-mono font-medium" x-text="drawerTask?.completed_at"></span>
-                </div>
-            </div>
-
-            {# Full Description & Remarks #}
-            <div class="p-3.5 rounded-xl bg-white dark:bg-slate-800/40 border border-gray-100 dark:border-slate-800 space-y-1.5 text-[12px]">
-                <div class="flex items-center gap-1.5 text-[10px] uppercase font-semibold text-gray-400 tracking-wide">
-                    <i data-lucide="file-text" class="w-3.5 h-3.5 text-primary"></i>
-                    <span>Task Description & Remarks</span>
-                </div>
-                <div class="text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-line text-[12px]"
-                     x-text="drawerTask?.remarks || 'No remarks provided for this task.'"></div>
-            </div>
-
-            {# Employee Note #}
-            <div x-show="drawerTask?.employee_note" class="p-3.5 rounded-xl bg-amber-50/60 dark:bg-amber-950/20 border border-amber-200/60 dark:border-amber-900/40 space-y-1 text-[12px]">
-                <span class="text-[10px] uppercase font-semibold text-amber-700 dark:text-amber-400 block tracking-wide">Field Worker Note</span>
-                <p class="text-amber-900 dark:text-amber-200 text-[12px]" x-text="drawerTask?.employee_note"></p>
-            </div>
-
-            {# Attachments #}
-            <div x-show="drawerTask?.attachments && drawerTask.attachments.length > 0" class="space-y-2">
-                <span class="text-[10px] uppercase font-semibold text-gray-400 block tracking-wide">Task Attachments</span>
-                <div class="space-y-1.5">
-                    <template x-for="att in drawerTask?.attachments || []" :key="att.url">
-                        <a :href="att.url" target="_blank"
-                           class="flex items-center gap-2 p-2.5 rounded-lg bg-white dark:bg-slate-800 border border-gray-100 dark:border-slate-700 hover:bg-gray-50 dark:hover:bg-slate-750 transition-colors text-[11px] text-gray-700 dark:text-gray-200">
-                            <i data-lucide="paperclip" class="w-3.5 h-3.5 text-primary shrink-0"></i>
-                            <span class="truncate flex-1 font-medium" x-text="att.name"></span>
-                            <span class="text-[10px] uppercase text-gray-400" x-text="att.type"></span>
-                            <i data-lucide="external-link" class="w-3 h-3 text-gray-400 shrink-0"></i>
-                        </a>
-                    </template>
-                </div>
-            </div>
-
-            {# Discussion / Updates #}
-            <div x-show="drawerTask?.replies && drawerTask.replies.length > 0" class="space-y-2">
-                <span class="text-[10px] uppercase font-semibold text-gray-400 block tracking-wide">Discussion & Activity</span>
-                <div class="space-y-2">
-                    <template x-for="reply in drawerTask?.replies || []" :key="reply.created_at + reply.message">
-                        <div class="p-2.5 rounded-lg bg-white dark:bg-slate-850 border border-gray-100 dark:border-slate-800 space-y-1 text-[11px]">
-                            <div class="flex items-center justify-between">
-                                <span class="font-bold text-gray-800 dark:text-gray-200" x-text="reply.author_name"></span>
-                                <span class="text-[10px] text-gray-400 font-mono" x-text="reply.created_at"></span>
-                            </div>
-                            <p class="text-gray-600 dark:text-gray-300" x-text="reply.message"></p>
-                        </div>
-                    </template>
-                </div>
-            </div>
-        </div>
-
-        {# Footer Actions #}
-        <c-slot name="footer">
-            <div class="flex items-center justify-end gap-2 w-full">
-                <c-button type="button" @click="$dispatch('close-drawer')" variant="secondary" size="sm" label="Close"></c-button>
-                <c-button type="button"
-                          @click="if (drawerTask) ftPage.visit('/projects/tasks/' + drawerTask.id + '/edit/')"
-                          variant="primary"
-                          size="sm"
-                          icon="pencil"
-                          label="Edit Task"></c-button>
-            </div>
-        </c-slot>
-    </c-right-drawer>
+    <div data-ft-late="?part=dialogs{% if selected_member_id %}&amp;member={{ selected_member_id }}{% endif %}"></div>
 
 </div>
 </c-page-container>

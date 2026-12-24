@@ -73,6 +73,7 @@
   <script defer src="{% static 'vendor/alpine-collapse.min.js' %}"></script>
   <script defer src="{% static 'js/app_shell.js' %}"></script>
   <script defer src="{% static 'js/navigation.js' %}"></script>
+  <script defer src="{% static 'js/panels.js' %}"></script>
   <script defer src="{% static 'js/components.js' %}"></script>
   <script defer src="{% static 'js/password.js' %}"></script>
   <script defer src="{% static 'js/sidebar.js' %}"></script>
@@ -213,7 +214,7 @@
   {% if shell_type == 'staff' %}<c-bottom-nav></c-bottom-nav>{% endif %}
 
   {# ── Global Toast Notifications ──────────────────────────────────── #}
-  <div x-data="ftToasts"
+  <div x-data="ftToasts" role="status" aria-live="polite"
        @new-toast.window="addToast($event.detail.message, $event.detail.type, $event.detail.redirectUrl)"
        class="fixed right-4 z-[80] flex flex-col gap-2 max-w-sm w-full pointer-events-none"
        style="top: calc(1rem + env(safe-area-inset-top, 0px))">
@@ -231,7 +232,7 @@
            style="box-shadow: var(--shadow-dropdown)">
         <span class="shrink-0" x-html="`<i data-lucide='${({success: 'check-circle', error: 'alert-triangle', warning: 'alert-circle'})[toast.type] || 'info'}' class='w-4 h-4'></i>`"></span>
         <span class="text-[12px] font-semibold truncate flex-1" x-text="toast.message"></span>
-        <button @click.stop="removeToast(toast.id)" class="opacity-50 hover:opacity-100 transition-opacity">
+        <button type="button" aria-label="Close" @click.stop="removeToast(toast.id)" class="opacity-50 hover:opacity-100 transition-opacity">
           <i data-lucide="x" class="w-3.5 h-3.5"></i>
         </button>
       </div>
@@ -268,10 +269,10 @@
   </c-right-drawer>
 
   <c-workspace-lock-screen></c-workspace-lock-screen>
+  <form id="ft-do" method="post" hidden>{% csrf_token %}</form>
   <c-command-palette></c-command-palette>
   <c-ai-chatbot shell_type="{{ shell_type|default:'admin' }}"></c-ai-chatbot>
   <c-context-menu></c-context-menu>
-  <c-location-guard-modal></c-location-guard-modal>
 
   {# ── Global HTMX Loaded Modal Container & Dispatcher ──────────────── #}
   <div id="modal-container"></div>

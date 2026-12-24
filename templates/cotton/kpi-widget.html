@@ -7,6 +7,7 @@
    - trend: Trend value string (e.g. "+12%")
    - trend_type: up | down | neutral (default: up)
    - color: primary | accent | warning | danger | neutral (default: primary)
+   - count_key: name in the ft:counts event that updates the value
    - extra_class: custom styling overrides
 {% endcomment %}
 
@@ -25,7 +26,7 @@
   <div class="flex-1 min-w-0">
     <p class="text-[11px] font-medium truncate" style="color:var(--text-muted)">{% firstof title label %}</p>
     <div class="flex items-baseline gap-2 mt-0.5">
-      <h4 class="text-lg font-semibold tracking-tight leading-none" style="color:var(--text)">{{ value }}</h4>
+      <h4 class="text-lg font-semibold tracking-tight leading-none" style="color:var(--text)"{% if count_key %} data-ft-count="{{ count_key }}"{% endif %}>{{ value }}</h4>
       {% if trend %}
       <span class="text-[10px] font-medium flex items-center gap-0.5 
         {% if trend_type == 'down' %}text-red-500{% elif trend_type == 'neutral' %}text-gray-400{% else %}text-accent-500{% endif %}">

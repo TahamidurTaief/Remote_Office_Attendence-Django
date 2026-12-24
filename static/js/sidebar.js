@@ -14,13 +14,14 @@ document.addEventListener('alpine:init', () => {
     returnFocus: null,
     openGroupBeforeCollapse: '',
     onPage: null,
+    onBadges: null,
 
     init() {
       this.syncMain();
       if (this.collapsed) this.openGroupBeforeCollapse = this.openGroup;
       const nav = this.$el.querySelector('#ft-sidebar-nav');
       this.drawPins();
-      this.$el.querySelectorAll('[data-search]').forEach((row) => Alpine.bind(row, { 'x-show': () => this.matches(row.dataset.search) }));
+      this.$el.querySelectorAll('[data-search]').forEach((row) => Alpine.bind(row, { 'x-show': () => this.matches(row) }));
       nav.querySelectorAll('[data-nav-item]').forEach((item) => { item.tabIndex = -1; });
       this.$nextTick(() => {
         const current = nav.querySelector('[aria-current="page"]') || nav.querySelector('[data-nav-item]');
@@ -32,13 +33,14 @@ document.addEventListener('alpine:init', () => {
       nav.addEventListener('scroll', () => sessionStorage.setItem('ft_sidebar_scroll', nav.scrollTop), { passive: true });
       this.onPage = (event) => this.showPage(event.detail);
       window.addEventListener('ft:page', this.onPage);
+      window.addEventListener('ft:badges', this.onBadges = (event) => this.showBadges(event.detail));
       this.$el.addEventListener('click', (event) => {
         const pin = event.target.closest('[data-pin]');
         if (pin) this.togglePin(pin);
       });
     },
 
-    destroy() { window.removeEventListener('ft:page', this.onPage); },
+    destroy() { window.removeEventListener('ft:page', this.onPage); window.removeEventListener('ft:badges', this.onBadges); },
 
     // Another page is open now (navigation.js): mark its entry, open its group, refresh the counters.
     showPage({ nav, badges }) {
@@ -52,6 +54,14 @@ document.addEventListener('alpine:init', () => {
         item.querySelector('button').classList.toggle('has-active', item.getAttribute(`data-nav-${name}`) === id));
       mark('group', nav.group);
       mark('nested', nav.nested);
+      this.showBadges(badges);
+      if (nav.group) { if (this.collapsed) this.openGroupBeforeCollapse = nav.group; else this.openGroup = nav.group; }
+      if (nav.nested) this.openNested = nav.nested;
+      this.flyout = '';
+      if (this.mobileOpen) { this.returnFocus = null; this.closeDrawer(); }
+    },
+
+    showBadges(badges) {
       this.$root.querySelectorAll('[data-key], [data-nav-group], [data-nav-nested]').forEach((item) => {
         const holder = item.dataset.key ? item.querySelector('a') : item.querySelector('button');
         const count = badges[item.dataset.key || item.dataset.navGroup || item.dataset.navNested];
@@ -64,10 +74,6 @@ document.addEventListener('alpine:init', () => {
         }
         pill.textContent = count;
       });
-      if (nav.group) { if (this.collapsed) this.openGroupBeforeCollapse = nav.group; else this.openGroup = nav.group; }
-      if (nav.nested) this.openNested = nav.nested;
-      this.flyout = '';
-      if (this.mobileOpen) { this.returnFocus = null; this.closeDrawer(); }
     },
 
     // Drawn here because fifty of them would make every page 18 KB larger.
@@ -79,7 +85,7 @@ document.addEventListener('alpine:init', () => {
         button.type = 'button';
         button.tabIndex = -1;
         button.className = `ft-pin-button${pinned ? ' is-pinned' : ''}`;
-        button.dataset.pin = row.dataset.pinnable;
+        button.dataset.pin = row.dataset.key;
         button.dataset.pinned = pinned ? '1' : '0';
         button.title = text;
         button.setAttribute('aria-label', text);
@@ -88,11 +94,16 @@ document.addEventListener('alpine:init', () => {
       });
     },
 
-    matches(text) {
-      return !this.query.trim() || (text || '').toLowerCase().includes(this.query.trim().toLowerCase());
+    // A row matches by its label, its search words, or those of a group it is in or, for a group, of its pages.
+    matches(row) {
+      const query = this.query.trim().toLowerCase();
+      if (!query) return true;
+      const words = (item) => `${item.querySelector('.ft-nav-label').textContent} ${item.dataset.search}`.toLowerCase().includes(query);
+      for (let item = row; item; item = item.parentElement.closest('[data-search]')) if (words(item)) return true;
+      return [...row.querySelectorAll('[data-search]')].some(words);
     },
     get hasResults() {
-      return Array.from(this.$root.querySelectorAll('#ft-sidebar-nav [data-search]')).some((el) => this.matches(el.dataset.search));
+      return Array.from(this.$root.querySelectorAll('#ft-sidebar-nav [data-search]')).some((el) => this.matches(el));
     },
 
     isOpen(id) {

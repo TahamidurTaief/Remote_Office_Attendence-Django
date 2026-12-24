@@ -627,12 +627,14 @@ class ProjectCottonUITests(TestCase):
         request = RequestFactory().get('/')
         request.user = self.admin
         self.task2.status = 'Under Review'
-        html = render_to_string('projects/partials/task_status_dropdown.html', {
+        html = render_to_string('projects/partials/task_row.html', {
             'task': self.task2,
         }, request=request)
-        self.assertIn('data-task-status', html)
-        self.assertIn('hx-target="closest [data-task-status]"', html)
+        self.assertIn(f'id="task-row-{self.task2.pk}"', html)
+        self.assertRegex(html, rf'id="task-status-{self.task2.pk}"[^>]*hx-post="[^"]*/{self.task2.pk}/update-status/"')
         self.assertIn('value="Under Review" selected', html)
+        self._login(self.admin)
+        self.assertRegex(self.client.get(reverse('projects:project_detail', args=[self.project.pk])).content.decode(), 'hx-target="closest tr"')
         self._login(self.admin)
         response = self.client.get(reverse('projects:project_task_edit', kwargs={'pk': self.task1.pk}))
         self.assertContains(response, 'id="project-task-form"')
@@ -667,6 +669,7 @@ class ProjectCottonUITests(TestCase):
         detail = self.client.get(reverse('projects:project_detail', kwargs={'pk': self.project.pk}))
         parser = Controls()
         parser.feed(detail.content.decode())
+        parser.feed(self.client.get(reverse('projects:project_detail', kwargs={'pk': self.project.pk}), {'part': 'dialogs'}).content.decode())
         self.assertTrue(any(attrs.get('@click') == "activeTab = 'tasks'" for _, attrs in parser.controls))
         self.assertTrue(any(attrs.get('@change') == 'updateSelectAll()' for _, attrs in parser.controls))
         self.assertTrue(any(attrs.get('name') == 'required_qty' and attrs.get('step') == '0.01'
@@ -675,6 +678,7 @@ class ProjectCottonUITests(TestCase):
         listing = self.client.get(reverse('projects:global_task_list'))
         parser = Controls()
         parser.feed(listing.content.decode())
+        parser.feed(self.client.get(reverse('projects:global_task_list'), {'part': 'dialogs'}).content.decode())
         expressions.extend(parser.expressions)
         self.assertNotIn("'proj-'", listing.content.decode())
         for name, binding in (

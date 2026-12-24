@@ -1,4 +1,5 @@
 import datetime
+from django.core.paginator import Paginator
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
@@ -646,12 +647,17 @@ def my_projects(request):
         else:
             projects = Project.objects.filter(project_managers=employee).order_by('name')
 
+    projects = Paginator(projects, 12).get_page(request.GET.get('page'))
+    people = {}
+    for project_id, person_id in ProjectTask.objects.filter(project__in=list(projects), responsible_person__isnull=False).order_by().values_list('project_id', 'responsible_person_id').distinct():
+        people.setdefault(project_id, set()).add(person_id)
+    names = list(EmployeeProfile.objects.filter(pk__in=set().union(*people.values())).order_by('full_name'))
     for project in projects:
-        assigned_ids = ProjectTask.objects.filter(project=project, responsible_person__isnull=False).values_list('responsible_person_id', flat=True).distinct()
-        project.assigned_employees = EmployeeProfile.objects.filter(id__in=assigned_ids).order_by('full_name')
+        project.assigned_employees = [person for person in names if person.pk in people.get(project.pk, ())]
 
     return render(request, 'staff/projects/my_projects.html', {
         'projects': projects,
+        'page_obj': projects,
     })
 
 
@@ -1113,8 +1119,10 @@ def my_tasks(request):
     elif status_filter == 'completed':
         tasks = tasks.filter(status='Completed')
 
+    page = Paginator(tasks, 20).get_page(request.GET.get('page'))
     return render(request, 'staff/my_tasks.html', {
         'employee': employee,
-        'assigned_tasks': tasks,
+        'assigned_tasks': page,
+        'page_obj': page,
         'status_filter': status_filter,
     })

@@ -39,7 +39,7 @@
 
                                     <div class="mt-4 flex items-center gap-2">
                                         <c-button href="{% url 'employees:master_detail' root.pk %}" variant="secondary" size="sm" label="Profile"></c-button>
-                                        {% if root.direct_reports.exists %}
+                                        {% if root.has_reports %}
                                             <c-button 
                                                 hx-get="{% url 'employees:org_chart_node' root.id %}"
                                                 hx-target="#reports-of-{{ root.id }}"
@@ -53,12 +53,8 @@
                                 </div>
 
                                 <!-- Vertical line down to children -->
-                                <div class="w-0.5 h-8 bg-gray-300"></div>
-
-                                <!-- Container for loaded reports -->
-                                <div id="reports-of-{{ root.id }}" class="w-full flex flex-col items-center">
-                                    <div class="text-xs text-gray-400 italic">Click 'Show Team' to expand reports</div>
-                                </div>
+                                {% if root.has_reports %}<div class="w-0.5 h-8 bg-gray-300"></div>
+                                <div id="reports-of-{{ root.id }}" class="w-full flex flex-col items-center"></div>{% endif %}
                             </div>
                         {% empty %}
                             <div class="text-center py-12 text-gray-500">
@@ -68,6 +64,7 @@
                     </div>
                 </div>
             </div>
+            {% if page_obj.paginator.num_pages > 1 %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
         </c-card>
     </div>
 </c-app-shell>

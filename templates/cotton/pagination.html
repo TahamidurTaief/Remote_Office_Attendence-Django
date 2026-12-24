@@ -25,25 +25,13 @@
     </div>
     {% endif %}
 
-    {# All Pages Dropdown Selector #}
+    {# A number field: one <option> per page made a list with 3,000 pages 150 KB larger #}
     {% if total > 1 %}
-    <div class="relative flex items-center">
-      <label for="page-select-jump" class="sr-only">Jump to page</label>
-      <select id="page-select-jump"
-              onchange="if(this.value){ if(this.dataset.hxTarget && window.htmx){ htmx.ajax('GET', this.dataset.baseUrl + this.value, {target: this.dataset.hxTarget, select: this.dataset.hxSelect || this.dataset.hxTarget, swap: this.dataset.hxSwap || 'outerHTML'}); } else { ftPage.visit(this.dataset.baseUrl + this.value); } }"
-              data-base-url="{{ url }}"
-              {% if hx_target %}data-hx-target="{{ hx_target }}"{% endif %}
-              {% if hx_select %}data-hx-select="{{ hx_select }}"{% endif %}
-              {% if hx_swap %}data-hx-swap="{{ swap }}"{% endif %}
-              class="appearance-none pl-3 pr-7 py-1 text-xs border rounded-xl bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-200 dark:border-gray-700 focus:outline-none focus:ring-2 focus:ring-[#1877F2] cursor-pointer shadow-2xs font-semibold">
-        {% for _ in "x"|rjust:total %}
-          <option value="{{ forloop.counter }}" {% if forloop.counter == curr %}selected{% endif %}>
-            Page {{ forloop.counter }} of {{ total }}
-          </option>
-        {% endfor %}
-      </select>
-      <i data-lucide="chevron-down" class="w-3.5 h-3.5 absolute right-2 text-gray-400 pointer-events-none"></i>
-    </div>
+    <label class="flex items-center gap-1.5 text-xs" style="color:var(--text-muted)">Go to
+      <input type="number" id="page-select-jump" class="ft-input ft-page-jump" min="1" max="{{ total }}" value="{{ curr }}" inputmode="numeric" aria-label="Go to page"
+             data-base-url="{{ url }}"{% if hx_target %} data-hx-target="{{ hx_target }}"{% endif %}{% if hx_select %} data-hx-select="{{ hx_select }}"{% endif %}{% if hx_swap %} data-hx-swap="{{ swap }}"{% endif %}
+             onchange="ftPage.jump(this)">
+    </label>
     {% endif %}
   </div>
 
@@ -54,60 +42,40 @@
     {% if curr > 1 %}
     <a href="{{ url }}{{ prev_p }}"
        {% if hx_target %}hx-get="{{ url }}{{ prev_p }}" hx-target="{{ hx_target }}" {% if hx_select %}hx-select="{{ hx_select }}"{% endif %} hx-swap="{{ swap }}" hx-push-url="true"{% endif %}
-       class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white transition-colors shadow-2xs"
+       class="ft-page"
        aria-label="Previous page">
       <i data-lucide="chevron-left" class="w-4 h-4 shrink-0"></i>
       <span class="inline">Prev</span>
     </a>
     {% else %}
-    <button class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 text-gray-300 dark:text-gray-600 cursor-not-allowed shadow-2xs" disabled aria-label="Previous page">
+    <button type="button" class="ft-page" disabled aria-label="Previous page">
       <i data-lucide="chevron-left" class="w-4 h-4 shrink-0"></i>
       <span class="inline">Prev</span>
     </button>
     {% endif %}
 
     {# Page Numbers #}
-    {% if total <= 7 %}
-      {# If 7 or fewer total pages, show all #}
-      {% for _ in "x"|rjust:total %}
-        {% if forloop.counter == curr %}
-          <span class="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 py-1 text-xs font-bold rounded-lg !bg-[#1877F2] !text-white shadow-2xs" aria-current="page">{{ forloop.counter }}</span>
-        {% else %}
-          <a href="{{ url }}{{ forloop.counter }}"
-             {% if hx_target %}hx-get="{{ url }}{{ forloop.counter }}" hx-target="{{ hx_target }}" {% if hx_select %}hx-select="{{ hx_select }}"{% endif %} hx-swap="{{ swap }}" hx-push-url="true"{% endif %}
-             class="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 py-1 text-xs font-semibold rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-900 transition-colors shadow-2xs" aria-label="Page {{ forloop.counter }}">{{ forloop.counter }}</a>
-        {% endif %}
-      {% endfor %}
-    {% else %}
-      {# Elided range for > 7 total pages #}
-      {% for _ in "x"|rjust:total %}
-        {% if forloop.counter == 1 or forloop.counter == total or forloop.counter == curr or forloop.counter == curr|add:'-1' or forloop.counter == curr|add:'1' or curr <= 3 and forloop.counter <= 4 or curr >= total|add:'-2' and forloop.counter >= total|add:'-3' %}
-          {% if forloop.counter == curr %}
-            <span class="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 py-1 text-xs font-bold rounded-lg !bg-[#1877F2] !text-white shadow-2xs" aria-current="page">{{ forloop.counter }}</span>
-          {% else %}
-            <a href="{{ url }}{{ forloop.counter }}"
-               {% if hx_target %}hx-get="{{ url }}{{ forloop.counter }}" hx-target="{{ hx_target }}" {% if hx_select %}hx-select="{{ hx_select }}"{% endif %} hx-swap="{{ swap }}" hx-push-url="true"{% endif %}
-               class="inline-flex items-center justify-center min-w-[32px] h-8 px-2.5 py-1 text-xs font-semibold rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-900 transition-colors shadow-2xs" aria-label="Page {{ forloop.counter }}">{{ forloop.counter }}</a>
-          {% endif %}
-        {% elif forloop.counter == 2 and curr > 3 %}
-          <span class="inline-flex items-center justify-center min-w-[24px] h-8 text-xs text-gray-400 select-none">…</span>
-        {% elif forloop.counter == total|add:'-1' and curr < total|add:'-2' %}
-          <span class="inline-flex items-center justify-center min-w-[24px] h-8 text-xs text-gray-400 select-none">…</span>
-        {% endif %}
-      {% endfor %}
-    {% endif %}
+    {% for number in curr|page_window:total %}
+      {% if not number %}
+        <span class="ft-page-gap">…</span>
+      {% elif number == curr %}
+        <span class="ft-page is-current" aria-current="page">{{ number }}</span>
+      {% else %}
+        <a href="{{ url }}{{ number }}"{% if hx_target %} hx-get="{{ url }}{{ number }}" hx-target="{{ hx_target }}"{% if hx_select %} hx-select="{{ hx_select }}"{% endif %} hx-swap="{{ swap }}" hx-push-url="true"{% endif %} class="ft-page" aria-label="Page {{ number }}">{{ number }}</a>
+      {% endif %}
+    {% endfor %}
 
     {# Next Button #}
     {% if curr < total %}
     <a href="{{ url }}{{ next_p }}"
        {% if hx_target %}hx-get="{{ url }}{{ next_p }}" hx-target="{{ hx_target }}" {% if hx_select %}hx-select="{{ hx_select }}"{% endif %} hx-swap="{{ swap }}" hx-push-url="true"{% endif %}
-       class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 hover:text-gray-900 dark:hover:text-white transition-colors shadow-2xs"
+       class="ft-page"
        aria-label="Next page">
       <span class="inline">Next</span>
       <i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i>
     </a>
     {% else %}
-    <button class="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md border border-gray-100 dark:border-gray-800 bg-gray-50 dark:bg-gray-900/50 text-gray-300 dark:text-gray-600 cursor-not-allowed shadow-2xs" disabled aria-label="Next page">
+    <button type="button" class="ft-page" disabled aria-label="Next page">
       <span class="inline">Next</span>
       <i data-lucide="chevron-right" class="w-4 h-4 shrink-0"></i>
     </button>
