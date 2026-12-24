@@ -150,14 +150,16 @@ Fifty moves leave the number of listeners and timers unchanged.
 | SQLite | 1031 | 24 | 0 |
 
 The full suites ran once, on commit `d782f7d`. The project page was fixed after that; its tests, the navigation and the page script
-tests were run again on both databases, together with one new test.
+tests were run again on both databases, together with one new test. The PostgreSQL runs used a second local server of the
+same version (16.13) with the same migrations, from another worktree; the server described below was checked afterwards with the
+navigation and concurrency tests.
 
 New: `tests_partials`, `tests_page_scripts`, `tests_navigation_browser` (Chromium, 1280 and 390 pixels, light and dark: 24 pages
 visited twice, history, scroll, lists, tabs, forms, dialogs, pipeline, quotation, role editor, offline, slow network, no JavaScript).
 
 ### Environment
 
-Everything is in the worktree and ignored by git: `.venv/`, and `.devenv/` with PostgreSQL 16 (port 5545), its data, a migrated and a
+Everything is in the worktree and ignored by git: `.venv/`, and `.devenv/` with PostgreSQL 16 (port 5546), its data, a migrated and a
 seeded SQLite file, the Tailwind program and the logs. In Git Bash, from the worktree:
 
 ```
@@ -168,7 +170,7 @@ $PY .devenv/tools/suite.py pg 3                        # everything on PostgreSQ
 $PY .devenv/tools/suite.py sqlite 2                    # everything on SQLite
 SQLITE_PATH=$S_WIN/ui.sqlite3 $PY scripts/verify_ui.py # gate before a commit
 .devenv/tailwindcss-windows-x64-3.4.13.exe -i static/css/source.css -o static/css/dist/styles.css --minify
-pg_ctl -D $S/pgdata stop                               # only the server; keep the files
+pg_ctl -D $S_WIN/pgdata stop                              # only the server; keep the files
 ```
 
 ### Open
