@@ -14,6 +14,7 @@ from django.urls import reverse
 
 from apps.attendance.lifecycle_service import AttendanceLifecycleService
 from apps.attendance.models import Attendance, AttendancePolicy, ForgotCheckoutRequest
+from apps.attendance.tests.rights import allow_attendance_approval
 from apps.attendance.reporting_service import get_monthly_report_data
 from apps.attendance.schedule_utils import (
     get_current_active_session_info,
@@ -70,6 +71,7 @@ class MissedCheckoutWindowTests(TestCase):
             password="password123",
             role="hr",
         )
+        allow_attendance_approval(cls.hr_user)
 
         cls.mgr_master = Employee.objects.create(
             user=cls.mgr_user,

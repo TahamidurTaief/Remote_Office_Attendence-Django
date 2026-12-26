@@ -785,16 +785,16 @@ def check_approval_permissions(user, target_employee):
     """
     Checks if the user has approval permissions for the target employee's requests.
     Returns: (is_manager, is_hr)
+
+    is_hr: attendance.approve covers this employee. Scope OWN covers nobody, and below COMPANY nobody is covered themselves.
+    is_manager: the user is the reporting manager of the employee, which needs no permission.
     """
     if not user.is_authenticated:
         return False, False
-        
-    is_hr = False
-    from apps.accounts.engine import PermissionEngine
-    res = PermissionEngine.evaluate(user, 'attendance.approve')
-    if res.allowed or user.is_superuser or getattr(user, 'role', '') in ('admin', 'hr', 'system_owner', 'super_admin'):
-        is_hr = True
-        
+
+    from apps.attendance.scoping import can_manage_employee
+    is_hr = can_manage_employee(user, target_employee, 'attendance.approve', 'approve')
+
     is_manager = False
     emp_master = getattr(target_employee, 'master_employee', None)
     if emp_master and emp_master.reporting_manager and emp_master.reporting_manager.user == user:
@@ -948,7 +948,8 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
     def get_queryset(self):
         user = self.request.user
         from apps.attendance.models import ForgotCheckoutRequest
-        qs = ForgotCheckoutRequest.objects.filter(status__in=['pending_manager', 'pending_hr']).select_related('attendance__employee')
+        qs = ForgotCheckoutRequest.objects.filter(status__in=['pending_manager', 'pending_hr']).select_related(
+            'attendance__employee__master_employee__reporting_manager__user')
         
         from apps.accounts.engine import PermissionEngine
         eval_res = PermissionEngine.evaluate(user, 'attendance.view', action_type='view')
@@ -971,7 +972,8 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
         is_team_scoped = not user.is_superuser and eval_res.data_scope in ('own', 'team')
 
         # Corrections
-        corr_qs = AttendanceCorrectionRequest.objects.filter(status='pending').select_related('attendance__employee')
+        corr_qs = AttendanceCorrectionRequest.objects.filter(status='pending').select_related(
+            'attendance__employee__master_employee__reporting_manager__user')
         if is_team_scoped:
             corr_qs = corr_qs.filter(attendance__employee__master_employee__reporting_manager__user=user)
         elif not user.is_superuser and eval_res.data_scope in ('department', 'branch'):
@@ -981,7 +983,8 @@ class AdminAttendanceRequestsView(RoleRequiredMixin, ListView):
         context['corrections'] = corr_qs
         
         # Overtime Requests (Workflow-backed)
-        ot_qs = OvertimeRequest.objects.filter(status__in=['pending', 'manager_approved']).select_related('employee', 'attendance')
+        ot_qs = OvertimeRequest.objects.filter(status__in=['pending', 'manager_approved']).select_related(
+            'employee__master_employee__reporting_manager__user', 'attendance')
         if is_team_scoped:
             ot_qs = ot_qs.filter(employee__master_employee__reporting_manager__user=user)
         elif not user.is_superuser and eval_res.data_scope in ('department', 'branch'):

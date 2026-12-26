@@ -881,30 +881,32 @@ class GlobalSearchService:
     @classmethod
     def get_operational_data_results(cls, user, query: str, tokens: List[str]) -> List[Dict]:
         """
-        Executes branch and permission-scoped operational search for Employees, Projects, Tasks,
-        Payroll Runs, Payslips, Leave Requests, and Expense Claims.
-        Preserves 100% contract fidelity with existing UI and tests.
+        Operational search for Employees, Projects, Tasks, Payroll Runs, Payslips, Leave Requests, and Expense Claims.
+        Each kind needs its own view permission and stays inside the scope of that permission, like the page it links to.
+        The person's own leave and expenses are found without a permission.
         """
-        from apps.employees.models import Employee
-        from apps.projects.models import Project, ProjectTask
+        from apps.accounts.rbac_models import DataScope
+        from apps.attendance.scoping import get_scoped_employee_queryset, permission_scope
+        from apps.employees.scoping import (
+            get_scoped_employee_queryset as get_scoped_master_queryset, get_scoped_master_employee_queryset,
+        )
+        from apps.projects.scoping import get_scoped_project_queryset, get_scoped_project_task_queryset
         from apps.payroll.models import PayrollRun, EmployeePayrollCalculation
         from apps.leave.models import LeaveRequest
         from apps.expense.models import Expense
 
         results = []
-        emp = getattr(user, 'employee_master', None)
-        user_branch = emp.branch if emp else None
-        data_scope = emp.data_scope if emp else 'branch'
 
-        def filter_branch(qs, branch_field='branch'):
-            if not user.is_superuser and data_scope == 'branch' and user_branch:
-                return qs.filter(**{f"{branch_field}": user_branch})
-            return qs
+        def scoped_or_own(queryset, codename):
+            people = get_scoped_employee_queryset(user, codename, 'view', include_inactive=True)
+            return queryset.filter(Q(employee__in=people) | Q(employee__user=user))
 
-        # 1. Employees / HR (Only admin, system_owner, hr, manager)
-        if cls.has_module_view(user, 'employees'):
-            employees = Employee.objects.select_related('branch', 'department', 'designation')
-            employees = filter_branch(employees, 'branch')
+        def sees_others(codename):
+            return permission_scope(user, codename) not in (None, DataScope.OWN)
+
+        # 1. Employees
+        if permission_scope(user, 'employees.view') is not None:
+            employees = get_scoped_master_queryset(user, 'employees.view', 'view').select_related('branch', 'department', 'designation')
             emp_filter = Q()
             for t in tokens:
                 emp_filter |= Q(first_name__icontains=t) | Q(last_name__icontains=t) | Q(employee_number__icontains=t)
@@ -919,9 +921,8 @@ class GlobalSearchService:
                     'keywords': ['employee', e.first_name.lower(), e.last_name.lower(), e.employee_number.lower()],
                 })
 
-        # 2. Projects (All authenticated users can search matching projects in scope)
-        projects = Project.objects.select_related('branch')
-        projects = filter_branch(projects, 'branch')
+        # 2. Projects
+        projects = get_scoped_project_queryset(user, 'projects.view', 'view').select_related('branch')
         proj_filter = Q()
         for t in tokens:
             proj_filter |= Q(name__icontains=t) | Q(client_name__icontains=t)
@@ -937,8 +938,7 @@ class GlobalSearchService:
             })
 
         # 3. Project Tasks
-        tasks = ProjectTask.objects.select_related('project', 'project__branch')
-        tasks = filter_branch(tasks, 'project__branch')
+        tasks = get_scoped_project_task_queryset(user, 'view').filter(project__isnull=False).select_related('project', 'project__branch')
         task_filter = Q()
         for t in tokens:
             task_filter |= Q(activity__icontains=t) | Q(project__name__icontains=t)
@@ -953,8 +953,8 @@ class GlobalSearchService:
                 'keywords': ['task', t.activity.lower(), t.project.name.lower()],
             })
 
-        # 4. Payroll Runs & calculations (Only admin, system_owner, finance, accounts)
-        if cls.has_module_view(user, 'payroll'):
+        # 4. Payroll Runs & calculations
+        if permission_scope(user, 'payroll.view') is not None:
             runs = PayrollRun.objects.filter(
                 Q(status__icontains=query) | Q(status__in=tokens)
             ).order_by('-period_start')[:5]
@@ -968,8 +968,9 @@ class GlobalSearchService:
                     'keywords': ['payroll', 'payroll run', r.status.lower()],
                 })
 
-            calcs = EmployeePayrollCalculation.objects.select_related('employee', 'employee__branch', 'payroll_run')
-            calcs = filter_branch(calcs, 'employee__branch')
+            calcs = EmployeePayrollCalculation.objects.filter(
+                employee__in=get_scoped_master_employee_queryset(user, 'payroll.view', 'view')
+            ).select_related('employee', 'employee__branch', 'payroll_run')
             calc_filter = Q()
             for t in tokens:
                 calc_filter |= (
@@ -989,12 +990,8 @@ class GlobalSearchService:
                 })
 
         # 5. Leave Requests
-        leaves = LeaveRequest.objects.select_related('employee', 'employee__branch', 'leave_type')
-        can_manage_leaves = user.is_superuser or cls.has_module_view(user, 'leave')
-        if not can_manage_leaves:
-            leaves = leaves.filter(employee__user=user)
-        else:
-            leaves = filter_branch(leaves, 'employee__branch')
+        leaves = scoped_or_own(LeaveRequest.objects.select_related('employee', 'employee__branch', 'leave_type'), 'leave.view')
+        leaves_url = reverse('leave:admin_dashboard' if sees_others('leave.view') else 'leave:staff_dashboard')
         leave_filter = Q()
         for t in tokens:
             leave_filter |= Q(employee__full_name__icontains=t) | Q(leave_type__name__icontains=t) | Q(status__icontains=t)
@@ -1002,7 +999,7 @@ class GlobalSearchService:
         for l in leaves:
             results.append({
                 'label': f"Leave: {l.employee.full_name} ({l.leave_type.name} - {l.status})",
-                'href': "/leave/admin/" if can_manage_leaves else "/leave/my-leave/",
+                'href': leaves_url,
                 'icon': 'calendar-heart',
                 'group': 'Leave',
                 'description': f"{l.start_date} to {l.end_date} ({l.status.title()})",
@@ -1010,12 +1007,8 @@ class GlobalSearchService:
             })
 
         # 6. Expenses
-        expenses = Expense.objects.select_related('employee', 'employee__branch')
-        can_manage_expenses = user.is_superuser or cls.has_module_view(user, 'expense')
-        if not can_manage_expenses:
-            expenses = expenses.filter(employee__user=user)
-        else:
-            expenses = filter_branch(expenses, 'employee__branch')
+        expenses = scoped_or_own(Expense.objects.select_related('employee', 'employee__branch'), 'expense.view')
+        expenses_url = reverse('expense:admin_expense_list' if sees_others('expense.view') else 'expense:staff_expense_list')
         exp_filter = Q()
         for t in tokens:
             exp_filter |= Q(employee__full_name__icontains=t) | Q(description__icontains=t) | Q(status__icontains=t)
@@ -1023,7 +1016,7 @@ class GlobalSearchService:
         for ex in expenses:
             results.append({
                 'label': f"Expense: {ex.employee.full_name} (${ex.amount} - {ex.status})",
-                'href': "/expense/admin/" if can_manage_expenses else "/expense/my-expenses/",
+                'href': expenses_url,
                 'icon': 'receipt',
                 'group': 'Expense',
                 'description': f"Amount: {ex.amount} ({ex.status.title()})",

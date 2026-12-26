@@ -13,6 +13,7 @@ from apps.attendance.lifecycle_service import (
     AttendanceLifecycleService,
 )
 from apps.attendance.models import Attendance, AttendanceLocation, AttendancePolicy, ForgotCheckoutRequest
+from apps.attendance.tests.rights import allow_attendance_approval
 from apps.attendance.transaction_service import (
     AttendanceTransactionError,
     AttendanceTransactionService,
@@ -85,6 +86,7 @@ class AttendanceHardeningTests(TestCase):
             password="password123",
             role="hr",
         )
+        allow_attendance_approval(cls.hr_user)
         cls.ptype = ProjectType.objects.create(name="HVAC")
         cls.project_b1 = Project.objects.create(
             name="Branch 1 Project",
