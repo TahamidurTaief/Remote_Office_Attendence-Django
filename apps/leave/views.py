@@ -8,7 +8,8 @@ from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.contrib import messages
 from apps.attendance.sync_utils import parse_and_validate_client_time
-from apps.accounts.mixins import AdminRequiredMixin, StaffRequiredMixin, RoleRequiredMixin
+from apps.accounts.mixins import AdminRequiredMixin, ManageRecordsMixin, RoleRequiredMixin, StaffRequiredMixin
+from apps.accounts.rbac_models import DataScope
 from apps.employees.models import EmployeeProfile
 from .models import LeaveType, LeaveBalance, LeaveRequest
 from .forms import LeaveRequestForm, LeaveTypeForm, AdminLeaveRequestRescheduleForm
@@ -221,9 +222,9 @@ class BaseProcessLeaveRequestView(View):
             content = render_to_string('cotton/permission_denied_hx.html', {'message': 'You do not have permission to approve leave requests.'}, request=request)
             return HttpResponseForbidden(content, content_type='text/html')
 
-        pk = kwargs.get('pk')
-        scoped_requests = get_scoped_leave_requests(request.user, permission_code='leave.approve')
-        if not scoped_requests.filter(pk=pk).exists():
+        from apps.attendance.scoping import can_manage_employee
+        leave_request = LeaveRequest.objects.select_related('employee').filter(pk=kwargs.get('pk')).first()
+        if not leave_request or not can_manage_employee(request.user, leave_request.employee, 'leave.approve', 'approve'):
             from django.http import HttpResponseForbidden
             return HttpResponseForbidden("You do not have permission to process leave requests outside your scope.")
 
@@ -457,6 +458,7 @@ class AdminLeaveTypesView(AdminRequiredMixin, ListView):
         return context
 
 class AdminLeaveTypeCreateView(AdminRequiredMixin, CreateView):
+    required_scope = DataScope.COMPANY  # leave types apply to every branch
     required_permission = 'leave.add'
     action_type = 'add'
     model = LeaveType
@@ -478,6 +480,7 @@ class AdminLeaveTypeCreateView(AdminRequiredMixin, CreateView):
 
 
 class AdminLeaveTypeUpdateView(AdminRequiredMixin, UpdateView):
+    required_scope = DataScope.COMPANY
     required_permission = 'leave.edit'
     action_type = 'edit'
     model = LeaveType
@@ -507,6 +510,7 @@ class AdminLeaveTypeUpdateView(AdminRequiredMixin, UpdateView):
 
 
 class AdminLeaveTypeDeleteView(AdminRequiredMixin, View):
+    required_scope = DataScope.COMPANY
     required_permission = 'leave.delete'
     action_type = 'delete'
 
@@ -664,15 +668,12 @@ class StaffLeaveRequestCreateView(StaffOrManagerMixin, CreateView):
         return response
 
 
-class RescheduleLeaveRequestView(AdminRequiredMixin, UpdateView):
+class RescheduleLeaveRequestView(AdminRequiredMixin, ManageRecordsMixin, UpdateView):
     required_permission = 'leave.edit'
     action_type = 'edit'
     model = LeaveRequest
     form_class = AdminLeaveRequestRescheduleForm
     template_name = 'admin_panel/leave/reschedule_form.html'
-
-    def get_queryset(self):
-        return get_scoped_leave_requests(self.request.user, permission_code='leave.edit')
 
     def form_valid(self, form):
         form.instance.reviewed_by = self.request.user

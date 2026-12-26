@@ -8,9 +8,12 @@
             <p class="text-xs mt-0.5" style="color:var(--text-muted)">Manage, filter, and export employee attendance logs.</p>
         </div>
         <div class="flex items-center gap-2.5 flex-wrap">
+            {% can_manage 'attendance.add' as can_add %}{% if can_add %}
             <c-button hx-get="{% url 'admin_panel:attendance_create' %}" hx-target="#modal-container" variant="primary" icon="plus" label="Add Attendance" size="sm"></c-button>
             <c-button href="{% url 'admin_panel:manual_entry' %}" variant="secondary" icon="plus" label="Manual Entry" size="sm" ></c-button>
+            {% endif %}
 
+            {% can_see 'reports.export' as can_export %}{% if can_export %}
             <!-- Export Dropdown -->
             <div class="relative" id="attendance-export" data-ft-results x-data="{ open: false }">
                 <c-button type="button" @click="open = !open" @click.outside="open = false" icon="download" icon_right="chevron-down" label="Export" size="sm"></c-button>
@@ -48,6 +51,7 @@
                     </a>
                 </div>
             </div>
+            {% endif %}
         </div>
     </div>
 
@@ -230,8 +234,12 @@
                         {% if att.id %}
                         <div class="flex items-center justify-end gap-1.5">
                             <c-button href="{% url 'admin_panel:attendance_detail' att.id %}" variant="secondary" icon="eye" label="Detail" size="sm" ></c-button>
+                            {% can_manage 'attendance.edit' att.employee as can_edit %}{% if can_edit %}
                             <c-button hx-get="{% url 'admin_panel:attendance_edit' att.id %}" hx-target="#modal-container" variant="secondary" size="sm" icon="edit-3" title="Edit"></c-button>
+                            {% endif %}
+                            {% can_manage 'attendance.delete' att.employee as can_delete %}{% if can_delete %}
                             <c-button hx-post="{% url 'admin_panel:attendance_delete' att.id %}" hx-confirm="Delete the attendance of {{ att.employee.full_name }} on {{ att.date|ft_date }}?" hx-swap="none" variant="danger" size="sm" icon="trash-2" title="Delete"></c-button>
+                            {% endif %}
                         </div>
                         {% else %}
                         <span class="text-gray-300 text-[11px]">—</span>

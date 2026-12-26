@@ -240,7 +240,7 @@
                     </td>
                     <!-- Actions -->
                     <td class="px-4 py-3">
-                        {% if row.check_in %}
+                        {% can_see 'attendance.view' as can_open %}{% if row.check_in and can_open %}
                         {% url 'admin_panel:attendance_detail' row.check_in.pk as detail_url %}
                         <c-button :href="detail_url" variant="primary" size="sm" icon="eye" label="Detail" extra_class="!bg-primary" ></c-button>
                         {% else %}

@@ -190,9 +190,9 @@ class Command(BaseCommand):
                             permission=p,
                             defaults={'data_scope': DataScope.TEAM}
                         )
-                # Expense: submit claims
+                # Expense: submit claims and follow them
                 elif mod_code.startswith('expense'):
-                    if act_code in ['add', 'edit', 'update'] and 'admin' not in mod_code:
+                    if act_code in ['view', 'add', 'edit', 'update'] and 'admin' not in mod_code:
                         RolePermission.objects.get_or_create(
                             role=s_role,
                             permission=p,
@@ -200,11 +200,11 @@ class Command(BaseCommand):
                         )
                 # Schedules & Calendar: view schedule
                 elif mod_code.startswith('schedule'):
-                    if act_code in ['edit', 'update']:
+                    if act_code == 'view':
                         RolePermission.objects.get_or_create(
                             role=s_role,
                             permission=p,
-                            defaults={'data_scope': DataScope.BRANCH}
+                            defaults={'data_scope': DataScope.OWN}
                         )
                 # Dashboard: overview
                 elif mod_code.startswith('dashboard'):
@@ -223,6 +223,12 @@ class Command(BaseCommand):
                 actions = preset['modules'].get(p.module.code.split('_')[0] if p.module.code not in preset['modules'] else p.module.code)
                 if actions and p.action.code in actions:
                     RolePermission.objects.get_or_create(role=role, permission=p, defaults={'data_scope': preset['scope']})
+
+        # After the wider grants above, which get_or_create leaves alone.
+        for role in Role.objects.filter(code__in=RBACRegistryService.SELF_SERVICE_ROLES):
+            for p in defaults_for(role):
+                if p.codename in RBACRegistryService.SELF_SERVICE_PERMISSIONS:
+                    RolePermission.objects.get_or_create(role=role, permission=p, defaults={'data_scope': DataScope.OWN})
 
         Role.objects.filter(defaults_applied_at__isnull=True, code__in=[
             'system_owner', 'super_admin', 'admin', 'manager', 'project_manager', 'staff', 'employee', *ROLE_PRESETS,

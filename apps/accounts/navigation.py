@@ -7,6 +7,8 @@ Sidebar, pinned menus and active-page detection are all derived from
   ``AUTHENTICATED`` for pages every signed-in user may open.
 * ``match`` lists URL-name prefixes (``'employees:department_'``) that belong to
   the item, so detail pages highlight their parent. The longest prefix wins.
+* ``manage`` marks pages that change records of other people: the permission
+  with scope OWN is self-service and does not open them.
 * ``rbac`` names the menu code in ``HIERARCHY_DEFINITION`` when it differs from
   ``key``.
 """
@@ -35,6 +37,7 @@ class NavItem:
     query: str = ''
     rbac: str = ''
     pinnable: bool = True
+    manage: bool = False
 
     @property
     def rbac_key(self):
@@ -85,7 +88,7 @@ ADMIN_NAV = (
        _i('live_attendance', 'Live Attendance', 'radio', 'admin_panel:live_attendance', 'attendance.view'),
        _i('attendance_logs', 'Attendance Logs', 'file-text', 'admin_panel:attendance_list', 'attendance.view',
           'admin_panel:attendance_', 'admin_panel:expired_data'),
-       _i('manual_attendance', 'Manual Entry', 'edit-3', 'admin_panel:manual_entry', 'attendance.add'),
+       _i('manual_attendance', 'Manual Entry', 'edit-3', 'admin_panel:manual_entry', 'attendance.add', manage=True),
        _i('attendance_requests', 'Correction Requests', 'clipboard-check', 'attendance:admin_requests', 'attendance.view',
           'attendance:admin_', search='forgot checkout correction'),
        _g('attendance_reports', 'Attendance Reports', 'bar-chart-2',
@@ -217,7 +220,9 @@ def user_can_open(user, item) -> bool:
         from apps.accounts.permissions import user_can_access_my_projects
         return user_can_access_my_projects(user)
     from apps.accounts.engine import PermissionEngine
-    return PermissionEngine.evaluate(user, item.permission).allowed
+    from apps.accounts.rbac_models import DataScope
+    result = PermissionEngine.evaluate(user, item.permission)
+    return result.allowed and not (item.manage and result.data_scope == DataScope.OWN)
 
 
 def item_url(item) -> str:

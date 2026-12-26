@@ -184,12 +184,13 @@
                 <span>Client device time differed from server time beyond the review threshold.</span>
             </div>
             <div class="flex flex-wrap gap-2">
-                {% for tc_s in time_check_sessions %}
+                {% can_manage 'attendance.edit' employee as can_edit %}
+                {% for tc_s in time_check_sessions %}{% if can_edit %}
                 <form method="post" action="{% url 'admin_panel:attendance_approve_time_check' tc_s.pk %}">
                     {% csrf_token %}
                     <c-button type="submit" variant="primary" size="sm" label="Approve Time Check{% if time_check_sessions|length > 1 %} #{{ forloop.counter }}{% endif %}" ></c-button>
                 </form>
-                {% endfor %}
+                {% endif %}{% endfor %}
             </div>
         </div>
     </c-card>

@@ -51,7 +51,18 @@ _is_running_tests = 'test' in sys.argv or 'pytest' in sys.modules
 IS_PRODUCTION = not DEBUG and not _is_running_tests
 
 _DEV_SECRET_KEY = 'django-insecure-development-only-key-fieldtrack-attendance-2026'
-SECRET_KEY = os.getenv('SECRET_KEY') or _DEV_SECRET_KEY
+
+
+def _read_secret_key_file():
+    """The key kept on the persistent volume (/app/data in the container).
+
+    Processes that do not inherit the variables of the web server, such as scheduled tasks, need the same key.
+    """
+    path = Path(os.getenv('SECRET_KEY_FILE') or BASE_DIR / 'data' / 'secret_key')
+    return path.read_text(encoding='utf-8').strip() if path.is_file() else ''
+
+
+SECRET_KEY = os.getenv('SECRET_KEY') or _read_secret_key_file() or _DEV_SECRET_KEY
 if IS_PRODUCTION and SECRET_KEY.startswith(('django-insecure', 'change_me', 'production-secret-key')):
     from django.core.exceptions import ImproperlyConfigured
     raise ImproperlyConfigured(

@@ -412,10 +412,13 @@ def _validate_sync_uuid(raw_sync_uuid):
 def _is_admin_or_hr(user):
     """Unified check for admin/HR policy override capability."""
     from apps.accounts.engine import PermissionEngine
+    from apps.accounts.models import DataScope
+    from apps.attendance.scoping import permission_scope
     return (
         user.is_superuser
         or PermissionEngine.evaluate(user, 'attendance.override').allowed
-        or PermissionEngine.evaluate(user, 'attendance.edit').allowed
+        # Every employee holds attendance.edit for their own records; that must not switch the policy off.
+        or permission_scope(user, 'attendance.edit') not in (None, DataScope.OWN)
         or getattr(user, 'role', '') in ('admin', 'hr', 'system_owner', 'super_admin')
     )
 

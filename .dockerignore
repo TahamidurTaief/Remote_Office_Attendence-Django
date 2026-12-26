@@ -32,6 +32,7 @@ skills-lock.json
 
 # Runtime Data & Static
 staticfiles/
+data/
 tmp/
 backups/
 

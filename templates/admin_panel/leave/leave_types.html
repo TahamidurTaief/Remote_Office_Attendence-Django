@@ -8,7 +8,9 @@
             <h1 class="text-[14px] font-semibold" style="color:var(--text)">Leave Types</h1>
             <p class="text-[12px] mt-0.5" style="color:var(--text-muted)">Configure leave types and their default days allowed per year.</p>
         </div>
+        {% can_company_wide 'leave.add' as can_add %}{% if can_add %}
         <c-button variant="primary" icon="plus" label="Add Leave Type" @click="$dispatch('open-drawer', {id: 'add-leave-type-drawer'})" ></c-button>
+        {% endif %}
     </div>
 
     <c-card padding="none">
@@ -33,11 +35,15 @@
                         <c-badge variant="primary" label="{{ lt.default_days_per_year }} Days" ></c-badge>
                     </td>
                     <td class="text-right flex items-center justify-end gap-1">
+                        {% can_company_wide 'leave.edit' as can_edit %}{% if can_edit %}
                         <c-button hx-get="{% url 'leave:admin_leave_type_edit' lt.pk %}" hx-target="#edit-drawer-container" hx-swap="innerHTML" variant="ghost" size="sm" icon="edit-3" label="Edit" ></c-button>
+                        {% endif %}
+                        {% can_company_wide 'leave.delete' as can_delete %}{% if can_delete %}
                         <form action="{% url 'leave:admin_leave_type_delete' lt.pk %}" method="POST" data-confirm="Switch off the leave type “{{ lt.name }}”?" class="inline">
                             {% csrf_token %}
                             <c-button type="submit" variant="ghost" size="sm" icon="trash-2" extra_class="text-red-500 hover:text-red-700" title="Deactivate" ></c-button>
                         </form>
+                        {% endif %}
                     </td>
                 </tr>
                 {% empty %}
@@ -54,6 +60,7 @@
 
 </div>
 
+{% can_company_wide 'leave.add' as can_add %}{% if can_add %}
 <c-right-drawer id="add-leave-type-drawer" title="Add Leave Type" width="md">
     <form method="POST" action="{% url 'leave:admin_leave_type_add' %}" class="space-y-4">
         {% csrf_token %}
@@ -84,6 +91,7 @@
         </div>
     </form>
 </c-right-drawer>
+{% endif %}
 
 <div id="edit-drawer-container"></div>
 

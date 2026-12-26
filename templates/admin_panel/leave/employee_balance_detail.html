@@ -88,7 +88,7 @@
                             <div class="flex justify-between items-center text-xs mt-3 pt-2 border-t" style="border-color:var(--border); color:var(--text-muted)">
                                 <span>Used: <strong style="color:var(--text)">{{ balance.used_days }}</strong> days</span>
                                 <span>Limit: <strong style="color:var(--text)">{{ balance.total_days }}</strong> days</span>
-                                {% if balance.id %}
+                                {% can_manage 'leave.edit' employee as can_edit %}{% if balance.id and can_edit %}
                                 <c-button hx-get="{% url 'admin_panel:leave_balance_edit' balance.id %}"
                                           hx-target="#modal-container"
                                           variant="ghost"

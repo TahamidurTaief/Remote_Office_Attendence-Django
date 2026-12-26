@@ -102,7 +102,8 @@ class SidebarPerRoleTests(TestCase):
         for role, user in self.users.items():
             visible = self.keys(role)
             for item in iter_pages(ADMIN_NAV):
-                allowed = item.permission == AUTHENTICATED or PermissionEngine.evaluate(user, item.permission).allowed
+                result = PermissionEngine.evaluate(user, item.permission)
+                allowed = item.permission == AUTHENTICATED or (result.allowed and not (item.manage and result.data_scope == 'own'))
                 self.assertEqual(item.key in visible, allowed, f'{role}: {item.key}')
 
     def test_every_visible_link_opens(self):

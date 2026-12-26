@@ -12,6 +12,9 @@ DEBUG=False
 
 # Django Secret Key (Generate a secure, random string)
 SECRET_KEY=production-secret-key-change-me
+# Without SECRET_KEY, every process (web server, scheduled tasks) reads the key from this file.
+# Keep it on a persistent volume and back it up: bank accounts and API keys are encrypted with it.
+# SECRET_KEY_FILE=/app/data/secret_key
 
 # Redirection settings
 SECURE_SSL_REDIRECT=True

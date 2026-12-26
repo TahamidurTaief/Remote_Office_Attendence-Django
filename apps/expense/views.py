@@ -14,7 +14,7 @@ from django.contrib.auth.decorators import login_required
 from django.utils.decorators import method_decorator
 
 from django.db.models import Count, Q
-from apps.accounts.mixins import AdminRequiredMixin, StaffRequiredMixin, RoleRequiredMixin
+from apps.accounts.mixins import AdminRequiredMixin, ManageRecordsMixin, RoleRequiredMixin, StaffRequiredMixin
 from apps.employees.models import EmployeeProfile
 from apps.attendance.sync_utils import parse_and_validate_client_time
 from .models import Expense
@@ -281,8 +281,11 @@ def expense_detail_api(request, pk):
             'is_pdf': ext == '.pdf',
         }
 
+    from apps.attendance.scoping import can_manage_employee
+    foreign = emp.user_id != request.user.pk  # nobody decides on their own claim
     return JsonResponse({
         'id': expense.id,
+        'can_edit': can_manage_employee(request.user, emp, 'expense.edit', 'edit'),
         'employee': {
             'id': emp.id,
             'name': emp.full_name,
@@ -309,15 +312,15 @@ def expense_detail_api(request, pk):
         'reviewed_at': expense.reviewed_at.strftime('%d %b %Y, %I:%M %p') if expense.reviewed_at else None,
         'rejection_reason': expense.rejection_reason or '',
         'attachment': attachment_data,
-        'can_approve': expense.status in ('pending_manager', 'pending_finance', 'pending_accounts'),
-        'can_return': expense.status in ('pending_manager', 'pending_finance'),
-        'can_reject': expense.status in ('pending_manager', 'pending_finance', 'pending_accounts'),
+        'can_approve': foreign and expense.status in ('pending_manager', 'pending_finance', 'pending_accounts'),
+        'can_return': foreign and expense.status in ('pending_manager', 'pending_finance'),
+        'can_reject': foreign and expense.status in ('pending_manager', 'pending_finance', 'pending_accounts'),
         'return_events': return_events_data,
         'history': history_data,
     })
 
 
-class AdminExpenseUpdateView(AdminRequiredMixin, View):
+class AdminExpenseUpdateView(AdminRequiredMixin, ManageRecordsMixin, View):
     required_permission = 'expense.edit'
     action_type = 'edit'
 
@@ -326,7 +329,7 @@ class AdminExpenseUpdateView(AdminRequiredMixin, View):
         from .models import ExpenseHistory, ExpenseCategory
         from apps.projects.models import Project
 
-        expense = get_object_or_404(Expense, pk=pk)
+        expense = self.get_managed_object_or_403(Expense.objects.all(), pk)
 
         content_type = request.content_type or ''
         if 'application/json' in content_type:
@@ -342,6 +345,9 @@ class AdminExpenseUpdateView(AdminRequiredMixin, View):
         project_id = data.get('project')
         description = data.get('description')
         status = data.get('status')
+        if status and status != expense.status and expense.employee.user_id == request.user.pk:
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied('You cannot approve or process your own expense claim.')
 
         with transaction.atomic():
             ExpenseHistory.objects.create(
