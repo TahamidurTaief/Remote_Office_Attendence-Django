@@ -24,8 +24,11 @@
         {% endif %}
     </td>
     <td class="text-right">
+        {% attendance_request_rights req.attendance.employee as rights %}
         {% if req.status in 'pending_manager,pending_hr' %}
+        {% if rights %}
         <div class="flex items-center justify-end gap-1.5">
+            {% if rights == 'hr' or req.status == 'pending_manager' %}
             <button hx-post="{% url 'attendance:process_forgot_checkout' req.pk %}"
                     hx-vals='{"action": "approve"}'
                     hx-target="#forgot-checkout-row-{{ req.pk }}"
@@ -33,6 +36,7 @@
                     class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition-colors">
                 Approve
             </button>
+            {% endif %}
             <button hx-post="{% url 'attendance:process_forgot_checkout' req.pk %}"
                     hx-vals='{"action": "reject"}'
                     hx-target="#forgot-checkout-row-{{ req.pk }}"
@@ -41,6 +45,7 @@
                 Reject
             </button>
         </div>
+        {% endif %}
         {% else %}
         <span class="text-xs font-medium" style="color:var(--text-muted)">Processed</span>
         {% endif %}

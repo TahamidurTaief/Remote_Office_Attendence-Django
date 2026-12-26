@@ -16,6 +16,7 @@ from django.utils import timezone
 from apps.admin_panel.views import ExportReportCSVView, ExportReportExcelView, ExportReportPDFView
 from apps.attendance.lifecycle_service import AttendanceLifecycleService, AttendanceLifecycleError
 from apps.attendance.models import Attendance, AttendanceAuditLog, AttendancePolicy, ForgotCheckoutRequest
+from apps.attendance.tests.rights import allow_attendance_approval
 from apps.attendance.reporting_service import (
     BD_TZ,
     calculate_employee_day,
@@ -67,6 +68,7 @@ class EvidenceBasedCheckoutRegressionTests(TestCase):
             password="password123",
             role="hr",
         )
+        allow_attendance_approval(cls.hr_user)
         cls.mgr_user = User.objects.create_user(
             email="mgr_ev@example.com",
             password="password123",

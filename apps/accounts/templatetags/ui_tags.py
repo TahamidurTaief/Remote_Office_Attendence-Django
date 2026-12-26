@@ -284,6 +284,20 @@ def can_manage(context, codename, employee=None):
 
 
 @register.simple_tag(takes_context=True)
+def attendance_request_rights(context, employee):
+    """
+    What this user may do with a correction, forgotten check-out or overtime request of ``employee``:
+    '' (nothing), 'manager' (reporting manager) or 'hr' (attendance.approve covers the employee).
+    """
+    from apps.attendance.views import check_approval_permissions
+    user = getattr(context.get('request'), 'user', None)
+    if not user or not user.is_authenticated or (employee.user_id == user.pk and not user.is_superuser):
+        return ''
+    is_manager, is_hr = check_approval_permissions(user, employee)
+    return 'hr' if is_hr else 'manager' if is_manager else ''
+
+
+@register.simple_tag(takes_context=True)
 def can_company_wide(context, codename):
     """For settings that apply to every branch, such as leave types."""
     from apps.attendance.scoping import is_company_wide, permission_scope

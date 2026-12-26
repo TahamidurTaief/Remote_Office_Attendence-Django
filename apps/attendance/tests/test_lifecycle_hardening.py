@@ -18,6 +18,7 @@ from apps.attendance.models import (
     AttendancePolicy,
     ForgotCheckoutRequest,
 )
+from apps.attendance.tests.rights import allow_attendance_approval
 from apps.branches.models import Branch, OfficeSchedule
 from apps.employees.models import Employee, EmployeeProfile, EmployeeStatus
 
@@ -56,6 +57,7 @@ class LifecycleHardeningTests(TestCase):
         cls.hr_user = User.objects.create_user(
             email="hr_emp@example.com", password="pass", role="hr"
         )
+        allow_attendance_approval(cls.hr_user)
         cls.hr_master = Employee.objects.create(
             user=cls.hr_user,
             employee_number="EMP-HR-01",

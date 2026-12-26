@@ -4305,9 +4305,12 @@ class GlobalSearchView(RoleRequiredMixin, View):
     action_type = 'view'
 
     def get(self, request):
-        from apps.employees.models import Employee, Asset
+        from apps.employees.models import Asset, AssetAssignment
+        from apps.employees.scoping import get_scoped_employee_queryset as get_scoped_master_queryset
         from django.db.models import Q
 
+        # Each kind of result needs its own view permission and stays inside the scope of that permission.
+        user = request.user
         query = (request.GET.get('query') or request.GET.get('q') or '').strip()
         employee_results = []
         asset_results = []
@@ -4318,7 +4321,8 @@ class GlobalSearchView(RoleRequiredMixin, View):
         if query:
             from django.db.models.functions import Concat
             from django.db.models import Value
-            employee_results = Employee.objects.select_related(
+            employees = get_scoped_master_queryset(user, 'employees.view', 'view')
+            employee_results = employees.select_related(
                 'branch', 'department', 'designation', 'reporting_manager', 'user'
             ).annotate(
                 full_name_concat=Concat('first_name', Value(' '), 'last_name')
@@ -4335,28 +4339,36 @@ class GlobalSearchView(RoleRequiredMixin, View):
                 Q(status__icontains=query)
             )[:10]
 
-            asset_results = Asset.objects.prefetch_related('assignments__employee').filter(
+            assets = Asset.objects.none()
+            if permission_scope(user, 'employees.view') is not None:
+                held_by_others = AssetAssignment.objects.filter(returned_date__isnull=True).exclude(employee__in=employees)
+                assets = Asset.objects.exclude(pk__in=held_by_others.values('asset_id'))
+            asset_results = assets.prefetch_related('assignments__employee').filter(
                 Q(asset_tag__icontains=query) |
                 Q(name__icontains=query) |
                 Q(serial_number__icontains=query)
             )[:5]
 
             from apps.attendance.models import Attendance
-            attendance_results = Attendance.objects.select_related('employee', 'employee__branch').filter(
+            attendance_results = Attendance.objects.filter(
+                employee__in=get_scoped_employee_queryset(user, 'attendance.view', 'view', include_inactive=True)
+            ).select_related('employee', 'employee__branch').filter(
                 Q(employee__full_name__icontains=query) |
                 Q(note__icontains=query) |
                 Q(site_address__icontains=query)
             ).order_by('-date', '-check_in_time')[:5]
 
-            from apps.expense.models import Expense
-            expense_results = Expense.objects.select_related('employee', 'project', 'category').filter(
+            from apps.expense.views import get_scoped_expense_queryset
+            expense_results = get_scoped_expense_queryset(user, 'expense.view', 'view').select_related('employee', 'project', 'category').filter(
                 Q(description__icontains=query) |
                 Q(employee__full_name__icontains=query) |
                 Q(category__name__icontains=query)
             ).order_by('-requested_at')[:5]
 
             from apps.leave.models import LeaveRequest
-            leave_results = LeaveRequest.objects.select_related('employee', 'leave_type').filter(
+            leave_results = LeaveRequest.objects.filter(
+                employee__in=get_scoped_employee_queryset(user, 'leave.view', 'view', include_inactive=True)
+            ).select_related('employee', 'leave_type').filter(
                 Q(employee__full_name__icontains=query) |
                 Q(reason__icontains=query) |
                 Q(leave_type__name__icontains=query)

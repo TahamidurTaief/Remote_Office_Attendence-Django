@@ -32,7 +32,9 @@
         {% endif %}
     </td>
     <td class="text-right">
+        {% attendance_request_rights req.employee as rights %}
         {% if req.status in 'pending,manager_approved' %}
+        {% if rights %}
         <div class="flex items-center justify-end gap-1.5">
             <button hx-post="{% url 'attendance:process_overtime' req.pk %}"
                     hx-vals='{"action": "approve"}'
@@ -49,6 +51,7 @@
                 Reject
             </button>
         </div>
+        {% endif %}
         {% else %}
         <span class="text-xs font-medium" style="color:var(--text-muted)">Processed</span>
         {% endif %}
