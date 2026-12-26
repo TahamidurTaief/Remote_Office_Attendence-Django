@@ -106,6 +106,14 @@ EXCLUDED_MODELS: dict[str, dict[str, str]] = {
         "category": "external_service_credentials",
         "reason": "Contains browser push subscription endpoints and p256dh/auth keys.",
     },
+    "notifications.OutboxMessage": {
+        "category": "transient_runtime",
+        "reason": "Messages on their way; restoring them would send them again.",
+    },
+    "notifications.WorkerHeartbeat": {
+        "category": "transient_runtime",
+        "reason": "Sign of life of the background worker of one server.",
+    },
     "crm.InboundKey": {
         "category": "external_service_credentials",
         "reason": "Signing keys of websites belong to one server; create new ones after a restore.",

@@ -1,5 +1,6 @@
 import datetime
 from django.core.paginator import Paginator
+from django.db.models import Count, Q
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.utils import timezone
@@ -64,12 +65,11 @@ def home(request):
         from apps.employees.models import EmployeeLeaveRule
 
         paid_positive_total = Decimal('0.00')
+        balances = {balance.leave_type_id: balance for balance in LeaveBalance.objects.filter(employee=employee, year=today.year).order_by('-pk')}
         for lt in get_cached_leave_types():
             if not lt.is_active or lt.deduction_percent >= Decimal('100.00'):
                 continue
-            balance = LeaveBalance.objects.filter(
-                employee=employee, leave_type=lt, year=today.year
-            ).first()
+            balance = balances.get(lt.pk)
             if balance:
                 rem = Decimal(str(balance.remaining_days))
             else:
@@ -91,10 +91,10 @@ def home(request):
 
         from apps.projects.models import ProjectTask
         emp_tasks = ProjectTask.objects.filter(responsible_person=employee)
-        total_tasks_count = emp_tasks.count()
-        completed_tasks_count = emp_tasks.filter(status='Completed').count()
+        tasks = emp_tasks.aggregate(total=Count('pk'), completed=Count('pk', filter=Q(status='Completed')))
+        total_tasks_count, completed_tasks_count = tasks['total'], tasks['completed']
         pending_tasks_qs = emp_tasks.exclude(status='Completed')
-        pending_tasks_count = pending_tasks_qs.count()
+        pending_tasks_count = total_tasks_count - completed_tasks_count
         progress_percent = int((completed_tasks_count / total_tasks_count) * 100) if total_tasks_count else 0
 
         pending_tasks = list(

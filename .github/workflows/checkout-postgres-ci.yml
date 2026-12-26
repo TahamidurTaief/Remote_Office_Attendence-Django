@@ -63,4 +63,5 @@ jobs:
             apps.attendance.tests.test_csrf_remediation \
             apps.crm.tests.test_parallel \
             apps.accounts.tests_role_matrix \
+            apps.notifications.tests_outbox \
             --verbosity=2

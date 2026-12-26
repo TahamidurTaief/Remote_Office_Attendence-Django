@@ -9,6 +9,7 @@ from django.contrib.auth.decorators import login_required
 from django.middleware.csrf import get_token
 from django.utils import timezone
 from django.views.decorators.http import require_POST
+from . import live
 from .models import Notification, WebPushSubscription
 
 
@@ -51,6 +52,8 @@ def notification_list(request):
             ('task_assigned', 'Task Assigned'),
             ('task_completed', 'Task Completed'),
             ('task_delayed', 'Task Delayed'),
+            ('task_updated', 'Task Updated'),
+            ('project_activity', 'Project Activity'),
             *crm_tabs,
         ]
     else:
@@ -69,6 +72,8 @@ def notification_list(request):
             ('task_assigned', 'Task Assigned'),
             ('task_completed', 'Task Completed'),
             ('task_delayed', 'Task Delayed'),
+            ('task_updated', 'Task Updated'),
+            ('project_activity', 'Project Activity'),
             ('role_changed', 'Role/Group Changed'),
             ('permission_changed', 'Permission Changed'),
             *crm_tabs,
@@ -144,22 +149,20 @@ def notification_count(request):
 @login_required
 @require_POST
 def mark_read(request, pk):
-    from apps.accounts.context_processors import invalidate_unread_notif_cache
     Notification.objects.filter(
         pk=pk, recipient=request.user
     ).update(is_read=True)
-    invalidate_unread_notif_cache(request.user.id)
+    live.changed([request.user.id])
     return JsonResponse({'success': True})
 
 
 @login_required
 @require_POST
 def mark_all_read(request):
-    from apps.accounts.context_processors import invalidate_unread_notif_cache
     Notification.objects.filter(
         recipient=request.user, is_read=False
     ).update(is_read=True)
-    invalidate_unread_notif_cache(request.user.id)
+    live.changed([request.user.id])
     return redirect('notifications:list')
 
 
@@ -169,8 +172,19 @@ def _safe_internal_redirect(path):
     return '/notifications/'
 
 
+def _feed(data):
+    response = JsonResponse(data)
+    response['Cache-Control'] = 'no-store'
+    return response
+
+
 @login_required
 def notification_feed(request):
+    """What is new after ``after``. A page that sends the ``version`` of its last answer costs no query while nothing changed."""
+    version = live.version(request.user)  # before the rows, so that a change in between is seen next time
+    if version is not None and request.GET.get('version') == version and request.GET.get('after', '').isdigit():
+        return _feed({'unchanged': True, 'version': version})
+
     allowed_types = [*Notification.PERSONAL_TYPES, 'missing']
     notifs = Notification.objects.filter(
         recipient=request.user,
@@ -180,13 +194,12 @@ def notification_feed(request):
     after_raw = request.GET.get('after')
     if after_raw is None:
         latest_id = notifs.order_by('-id').values_list('id', flat=True).first() or 0
-        response = JsonResponse({
+        return _feed({
             'notifications': [],
             'next_cursor': latest_id,
             'unread_count': _get_unread_count(request.user),
+            'version': version,
         })
-        response['Cache-Control'] = 'no-store'
-        return response
 
     if not after_raw.isdigit():
         response = JsonResponse({'error': 'Invalid cursor'}, status=400)
@@ -205,8 +218,11 @@ def notification_feed(request):
         response['Cache-Control'] = 'no-store'
         return response
 
-    batch = list(notifs.filter(id__gt=cursor).order_by('id')[:20])
+    # Nobody is told about what they did themselves.
+    batch = list(notifs.filter(id__gt=cursor).exclude(actor=request.user).order_by('id')[:20])
     next_cursor = batch[-1].id if batch else cursor
+    if len(batch) == 20:
+        version = None  # there may be more: ask again
 
     results = []
     for n in batch:
@@ -227,13 +243,12 @@ def notification_feed(request):
             item_payload['snooze_url'] = '/attendance/reminders/snooze/'
         results.append(item_payload)
 
-    response = JsonResponse({
+    return _feed({
         'notifications': results,
         'next_cursor': next_cursor,
         'unread_count': _get_unread_count(request.user),
+        'version': version,
     })
-    response['Cache-Control'] = 'no-store'
-    return response
 
 
 def _get_canonical_request_tenant(request):

@@ -7,6 +7,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 from apps.accounts.rbac_models import RolePermission, UserRoleAssignment, UserPermissionOverride, Role
 from apps.accounts.engine import PermissionEngine
+from apps.accounts.viewer import people_changed
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +31,12 @@ def invalidate_user_role_assignment_cache(sender, instance, **kwargs):
 def invalidate_user_permission_override_cache(sender, instance, **kwargs):
     if instance and instance.user:
         PermissionEngine.invalidate_user_cache(instance.user)
+
+
+@receiver([post_save, post_delete], sender='employees.Employee')
+@receiver([post_save, post_delete], sender='employees.EmployeeProfile')
+def refresh_figures_after_staff_change(sender, **kwargs):
+    people_changed()
 
 
 def _invalidate_role_members(role_id):

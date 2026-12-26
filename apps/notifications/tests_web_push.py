@@ -1,6 +1,5 @@
 import os
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
 
 from django.conf import settings
 from django.test import SimpleTestCase
@@ -10,7 +9,7 @@ from apps.notifications.web_push import (
     DEFAULT_PUSH_ICON,
     DEFAULT_PUSH_URL,
     build_push_payload,
-    deliver_notification_web_push,
+    notification_payload,
     sanitize_push_url,
 )
 
@@ -57,7 +56,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
         )
         self.assertEqual(payload['url'], DEFAULT_PUSH_URL)
 
-    def test_deliver_notification_web_push_builds_payload_with_tag_and_url(self):
+    def test_notification_payload_builds_payload_with_tag_and_url(self):
         notification = SimpleNamespace(
             id=42,
             recipient_id=7,
@@ -67,18 +66,7 @@ class WebPushPayloadAndSanitizationTests(SimpleTestCase):
             message='Complete site inspection',
             target_url='/staff/tasks/',
         )
-        fake_sub = object()
-        fake_qs = MagicMock()
-        fake_qs.exists.return_value = True
-        fake_qs.__iter__.return_value = iter([fake_sub])
-
-        with patch('apps.notifications.web_push.WebPushSubscription.objects.filter', return_value=fake_qs):
-            with patch('apps.notifications.web_push.send_web_push', return_value=True) as mock_send:
-                sent = deliver_notification_web_push(notification)
-
-        self.assertEqual(sent, 1)
-        mock_send.assert_called_once()
-        _, payload = mock_send.call_args[0]
+        payload = notification_payload(notification)
         self.assertEqual(payload['title'], 'New Task')
         self.assertEqual(payload['body'], 'Complete site inspection')
         self.assertEqual(payload['tag'], 'ft-notif-42')

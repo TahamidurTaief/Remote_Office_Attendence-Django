@@ -1,37 +1,22 @@
 import logging
-from django.core.mail import send_mail
-from django.conf import settings
+
+from . import outbox
 from .models import ActivityLog, Notification
 
 logger = logging.getLogger(__name__)
 
-def send_email_notification(user, subject, message):
+
+def send_email_notification(user, subject, message, unique_key=None):
     """
-    Sends an email to the user (can be a user instance, raw email string, or any object with email attr).
-    Handles exceptions gracefully, logging failures without crashing the caller.
+    Hands an email to the background worker and returns at once. ``user`` is a user, an address, or anything with ``email``.
+    True means that it will be sent, not that it was. The same ``unique_key`` is sent once.
     """
-    if not user:
-        logger.warning("Attempted to send email with no user/recipient specified.")
-        return False
-        
     email = user if isinstance(user, str) else getattr(user, 'email', None)
     if not email:
-        logger.warning("Attempted to send email to recipient without an email address.")
+        logger.warning("An email has no recipient address and was not sent.")
         return False
-        
-    try:
-        send_mail(
-            subject=subject,
-            message=message,
-            from_email=getattr(settings, 'DEFAULT_FROM_EMAIL', 'noreply@fieldtrack.com'),
-            recipient_list=[email],
-            fail_silently=False,
-        )
-        logger.info(f"Email sent successfully to {email}")
-        return True
-    except Exception as e:
-        logger.error(f"Failed to send email to {email}: {e}")
-        return False
+    outbox.enqueue('email', {'to': email, 'subject': str(subject), 'message': str(message)}, unique_key)
+    return True
 
 
 def log_activity(actor, verb, target, metadata=None, notify_users=None, email_also=False):
@@ -39,7 +24,7 @@ def log_activity(actor, verb, target, metadata=None, notify_users=None, email_al
     Generic logging layer dispatch helper.
     Always creates an ActivityLog row.
     If notify_users is provided, creates a Notification row per user.
-    If email_also is True, also calls send_email_notification for notify_users.
+    If email_also is True, notify_users get an email as well. Nothing here waits for a mail server.
     """
     if metadata is None:
         metadata = {}
@@ -56,23 +41,17 @@ def log_activity(actor, verb, target, metadata=None, notify_users=None, email_al
         message = metadata.get('message') or f"{verb} on {target}"
         notif_type = metadata.get('notif_type') or verb[:20]
 
-        for user in notify_users:
-            if user:
-                emp = getattr(user, 'employee_profile', None)
-                Notification.objects.create(
-                    recipient=user,
-                    employee=emp,
-                    title=title,
-                    message=message,
-                    notif_type=notif_type
-                )
+        Notification.objects.bulk_create([
+            Notification(recipient=user, actor=actor, employee=getattr(user, 'employee_profile', None), title=title[:200], message=message,
+                         notif_type=notif_type, link=metadata.get('link', '')[:255])
+            for user in notify_users if user])
 
     if email_also and notify_users:
         email_subject = metadata.get('email_subject') or metadata.get('title') or verb.replace('_', ' ').title()
         email_message = metadata.get('email_message') or metadata.get('message') or f"{verb} on {target}"
         for user in notify_users:
             if user:
-                send_email_notification(user, email_subject, email_message)
+                send_email_notification(user, email_subject, email_message, unique_key=f'activity:{log.pk}:{user.pk}')
 
     return log
 

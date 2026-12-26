@@ -431,6 +431,8 @@ class SecurityPolicy(models.Model):
 class UserPreference(models.Model):
     """What each person chose under their own menu."""
     NOTIFICATION_GROUPS = (
+        ('task_updated', 'Changes to my tasks'),
+        ('project_activity', 'Activity on my projects'),
         ('crm_leads', 'New and reassigned leads'),
         ('crm_followups', 'Follow-up reminders'),
         ('crm_digest', 'Morning summary'),

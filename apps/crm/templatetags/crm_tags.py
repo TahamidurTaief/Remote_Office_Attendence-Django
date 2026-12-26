@@ -1,6 +1,7 @@
 from django import template
 from django.core.cache import cache
 
+from apps.accounts.viewer import viewer_key
 from apps.crm.services.today import summary
 from apps.tenants.context import get_user_tenant
 
@@ -13,7 +14,7 @@ def crm_today(context):
     user = getattr(context.get('request'), 'user', None)
     if user is None or not user.is_authenticated:
         return None
-    key = f'crm:today:{user.pk}'
+    key = f'crm:today:v2:{viewer_key(user)}'
     data = cache.get(key, False)
     if data is False:
         tenant = get_user_tenant(user)

@@ -115,11 +115,11 @@ class BrowserTests(LiveServerDatabaseMixin, StaticLiveServerTestCase):
         self.context.add_init_script(WATCH)
         page = self.context.new_page()
         page.set_default_timeout(20000)
-        self.problems = []
-        page.on('pageerror', lambda error: self.problems.append(f'script: {error}'))
-        page.on('console', lambda note: self.problems.append(f'console: {note.text}') if note.type == 'error' and 'Content Security Policy' not in note.text
+        problems = self.problems = []  # what an earlier page, signed out by this one, still reports is not counted
+        page.on('pageerror', lambda error: problems.append(f'script: {error}'))
+        page.on('console', lambda note: problems.append(f'console: {note.text}') if note.type == 'error' and 'Content Security Policy' not in note.text
                 and 'ERR_INTERNET_DISCONNECTED' not in note.text else None)
-        page.on('response', lambda answer: self.problems.append(f'{answer.status} {answer.url}') if answer.status >= 400 else None)
+        page.on('response', lambda answer: problems.append(f'{answer.status} {answer.url}') if answer.status >= 400 else None)
         return page
 
     def open(self, page, name):

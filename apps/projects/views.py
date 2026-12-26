@@ -48,6 +48,7 @@ from apps.branches.models import Branch
 from apps.employees.models import EmployeeProfile
 from apps.notifications.models import Notification
 from apps.notifications.dispatch import send_email_notification
+from apps.projects.services import notices
 from .models import (
     Project, ProjectType, TaskTemplate, TaskTemplateItem, ProjectTask,
     DailyProgressLog, ManpowerDeployment, ProjectMaterial, ProjectSignOff,
@@ -407,7 +408,12 @@ class ProjectUpdateView(AdminRequiredMixin, UpdateView):
     def form_valid(self, form):
         with transaction.atomic():
             messages.success(self.request, 'Project updated successfully.')
-            return super().form_valid(form)
+            response = super().form_valid(form)
+            changed_fields = [form.fields[name].label or name.replace('_', ' ') for name in ('name', 'status', 'start_date', 'completion_date', 'location')
+                              if name in form.changed_data]
+            if changed_fields:
+                notices.project_changed(self.object, f"Changed: {', '.join(map(str, changed_fields)).lower()}", self.request.user)
+            return response
 
 
 
@@ -1006,8 +1012,11 @@ class ProjectTaskUpdateStatusView(AdminRequiredMixin, View):
                 person = self.person(task, request.POST['person'])
                 if person is False:
                     return refused('Choose somebody who works on this project.' if task.project_id else 'Choose an active employee.')
+                moved = person is not None and person.pk != task.responsible_person_id
                 task.responsible_person = person
                 task.save()
+                if moved:
+                    notices.task_assigned(task, request.user)
                 said = f'{task.activity}: {person.full_name if person else "nobody"} does it now.'
             else:
                 status = request.POST.get('status')
@@ -1126,6 +1135,7 @@ class DailyProgressLogCreateView(AdminRequiredMixin, CreateView):
 
             if client_time:
                 DailyProgressLog.objects.filter(pk=form.instance.pk).update(created_at=client_time)
+            notices.project_changed(project, f'Progress log for {form.instance.date:%d/%m/%Y}', self.request.user)
 
             if 'application/json' in content_type or self.request.headers.get('x-requested-with') == 'XMLHttpRequest':
                 return JsonResponse({'success': True, 'id': form.instance.id})
@@ -1553,6 +1563,7 @@ class ProjectConfirmSignOffView(AdminRequiredMixin, View):
             sign_off.signed_by = request.user
             sign_off.on_behalf = on_behalf
             sign_off.save()
+            notices.project_changed(project, f"Signed off as {role.replace('_', ' ')}", request.user)
 
             AuditService.log_event(
                 actor=request.user,
@@ -1932,7 +1943,7 @@ class ProjectRequestSignOffView(AdminRequiredMixin, View):
         )
 
         transaction.on_commit(lambda: send_email_notification(email, subject, message))
-        messages.success(request, f"Sign-off request email sent to {stakeholder_type} ({email}).")
+        messages.success(request, f"The sign-off request to {stakeholder_type} ({email}) is on its way.")
         return redirect('projects:project_detail', pk=project_id)
 
 
@@ -2020,6 +2031,7 @@ class PublicSignOffView(View):
                 sign_off.client_representative_signed_at = now
                 sign_off.client_representative_ip = client_ip
             sign_off.save()
+            notices.project_changed(project, f'Signed off by the {role_label.lower()}', message=f'{name} signed off as {role_label.lower()}.')
 
             AuditService.log_event(
                 actor=None,
@@ -2493,6 +2505,7 @@ def task_add_reply_api(request, pk):
             user=request.user,
             message=message
         )
+        notices.task_commented(task, request.user, message)
 
         replies_data = []
         for r in task.replies.select_related('user', 'user__employee_profile').order_by('created_at'):
@@ -2543,6 +2556,7 @@ def task_approve_api(request, pk):
 
         from apps.projects.services.task_status import apply_task_status, parse_optional_progress
         reason = (request.POST.get('reason') or '').strip()
+        task.already_told = True  # the answer below says it in one message
 
         if action == 'approve':
             if task.pending_progress_percent is not None:

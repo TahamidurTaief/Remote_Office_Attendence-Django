@@ -20,9 +20,10 @@ from decimal import Decimal
 from typing import Dict, Any, Optional, Tuple
 
 from django.conf import settings
-from django.core.cache import cache
 from django.db.models import Count, Sum, Q
 from django.utils import timezone
+
+from fieldtrack import ratelimit
 
 logger = logging.getLogger(__name__)
 
@@ -589,23 +590,15 @@ class FieldTrackAIService:
 
     @classmethod
     def check_rate_limit(cls, user_id: int) -> Tuple[bool, int]:
-        """Checks rate limiting per user using Django cache."""
-        cache_key = f"ft_ai_ratelimit_{user_id}"
-        current = cache.get(cache_key, 0)
-        if current >= cls.RATE_LIMIT_PER_MINUTE:
-            return False, 0
-        cache.set(cache_key, current + 1, timeout=60)
-        return True, (cls.RATE_LIMIT_PER_MINUTE - current - 1)
+        """Counts one question; returns whether it may be answered and how many are left this minute."""
+        used = ratelimit.hit(f'ai:{user_id}', 60)
+        return used <= cls.RATE_LIMIT_PER_MINUTE, max(0, cls.RATE_LIMIT_PER_MINUTE - used)
 
     @classmethod
     def check_duplicate(cls, user_id: int, message: str) -> bool:
         """Prevents duplicate submits within 5 seconds."""
         msg_hash = hashlib.sha256(message.strip().lower().encode()).hexdigest()[:16]
-        cache_key = f"ft_ai_dup_{user_id}_{msg_hash}"
-        if cache.get(cache_key):
-            return True
-        cache.set(cache_key, True, timeout=5)
-        return False
+        return not ratelimit.first(f'ai-same:{user_id}:{msg_hash}', 5)
 
     @classmethod
     def check_prompt_injection(cls, query: str) -> bool:

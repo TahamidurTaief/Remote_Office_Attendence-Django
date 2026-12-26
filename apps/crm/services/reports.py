@@ -9,6 +9,8 @@ from django.db.models import Avg, Case, Count, DurationField, ExpressionWrapper,
 from django.db.models.functions import TruncMonth
 from django.utils import timezone
 
+from apps.accounts.viewer import viewer_key
+
 from ..models import AMCContract, Lead, Opportunity, Quotation
 from ..scoping import visible
 
@@ -216,8 +218,8 @@ NEEDS = {'turnaround': 'crm_crm_quotations.view', 'renewals': 'crm_crm_service.v
 
 def build(key, scope):
     """Cached per person: two people with different access never share a result."""
-    parts = (scope.tenant.pk, scope.user.pk, key, scope.first, scope.last, getattr(scope.unit, 'pk', ''), getattr(scope.owner, 'pk', ''))
-    cache_key = 'crm-report:v1:' + ':'.join(map(str, parts))
+    parts = (scope.tenant.pk, viewer_key(scope.user), key, scope.first, scope.last, getattr(scope.unit, 'pk', ''), getattr(scope.owner, 'pk', ''))
+    cache_key = 'crm-report:v2:' + ':'.join(map(str, parts))
     report = cache.get(cache_key)
     if report is None:
         report = REPORTS[key](scope)

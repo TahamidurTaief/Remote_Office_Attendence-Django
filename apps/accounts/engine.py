@@ -8,6 +8,24 @@ from apps.accounts.models import (
 
 logger = logging.getLogger(__name__)
 
+# Permissions of this process by id. The cache only holds ids and scopes: reading hundreds of stored model objects took
+# longer than the queries of most pages. Shared by threads and never changed in place.
+_permissions = {}
+
+
+def _pack(resolved):
+    _permissions.update({entry['permission'].pk: entry['permission'] for entry in resolved.values()})
+    return {code: (entry['permission'].pk, entry['scope'], entry['granted']) for code, entry in resolved.items()}
+
+
+def _unpack(packed):
+    known = {pk: _permissions.get(pk) for pk, _, _ in packed.values()}
+    if any(known[pk] is None or known[pk].codename != code for code, (pk, _, _) in packed.items()):
+        known = Permission.objects.select_related('module', 'action').in_bulk(list(known))
+        _permissions.update(known)
+    return {code: {'permission': known[pk], 'scope': scope, 'granted': granted}
+            for code, (pk, scope, granted) in packed.items() if pk in known}
+
 SCOPE_HIERARCHY = {
     DataScope.GLOBAL: 6,
     DataScope.COMPANY: 5,
@@ -81,7 +99,7 @@ class PermissionEngine:
 
     @staticmethod
     def cache_keys(user_id, version):
-        return [f'{prefix}:{user_id}:{version}' for prefix in ('rbac_perms', 'nav:v2:admin', 'nav:v2:staff')]
+        return [f'{prefix}:{user_id}:{version}' for prefix in ('rbac_perms:v2', 'nav:v2:admin', 'nav:v2:staff')]
 
     @classmethod
     def invalidate_user_ids(cls, user_ids):
@@ -133,8 +151,8 @@ class PermissionEngine:
                 from django.core.cache import cache
                 cached_perms = cache.get(cache_key)
                 if cached_perms is not None:
-                    user._resolved_permissions_cache = cached_perms
-                    return cached_perms
+                    user._resolved_permissions_cache = _unpack(cached_perms)
+                    return user._resolved_permissions_cache
             except Exception:
                 pass
 
@@ -153,7 +171,7 @@ class PermissionEngine:
             if cache_key:
                 try:
                     from django.core.cache import cache
-                    cache.set(cache_key, resolved, timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
+                    cache.set(cache_key, _pack(resolved), timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
                 except Exception:
                     pass
             return resolved
@@ -212,7 +230,7 @@ class PermissionEngine:
         if cache_key:
             try:
                 from django.core.cache import cache
-                cache.set(cache_key, resolved, timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
+                cache.set(cache_key, _pack(resolved), timeout=getattr(settings, 'RBAC_CACHE_TIMEOUT', 30))
             except Exception:
                 pass
         return resolved

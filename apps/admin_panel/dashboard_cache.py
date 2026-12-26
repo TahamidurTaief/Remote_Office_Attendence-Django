@@ -7,6 +7,8 @@ from django.core.cache import cache
 from django.db.models import QuerySet
 from django.utils import timezone
 
+from apps.accounts.viewer import viewer_key
+
 
 def _plain(value):
     """Evaluates querysets and drops defaultdict factories, which cannot be stored."""
@@ -27,13 +29,13 @@ def forget(user):
 def cached_dashboard_data(user, variant, build, extra=''):
     """``build()`` returns a dict; its querysets are evaluated so a cached page runs no queries for them.
 
-    The key holds the user, so nobody sees figures outside their own data scope.
+    The key holds the user and the state of their rights, so nobody sees figures outside their own data scope.
     """
     seconds = settings.DASHBOARD_CACHE_SECONDS
     if not seconds:
         return build()
     changed = cache.get(f'dashboard:changed:{user.pk}', 0)
-    key = f'dashboard:v1:{user.pk}:{variant}:{timezone.localdate():%Y%m%d}:{extra}:{changed}'
+    key = f'dashboard:v2:{viewer_key(user)}:{variant}:{timezone.localdate():%Y%m%d}:{extra}:{changed}'
     data = cache.get(key)
     if data is None:
         data = {name: _plain(value) for name, value in build().items()}

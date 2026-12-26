@@ -95,9 +95,44 @@ if [ $# -gt 0 ]; then
     exec "$@"
 fi
 
-# 8. Execute Gunicorn WSGI Server (Fast, Multithreaded, Production-Hardened)
+# 8. Gunicorn, and beside it the worker that sends emails and push messages (manage.py run_worker).
+# This shell stays the first process: it starts the worker again when it dies, passes a stop on to both, and lets them finish.
+# RUN_WORKER=0 leaves the worker out, for example when it has a container of its own.
+wait_until_gone() {  # a signal ends "wait" early, so ask again until the process is really gone
+    status=0
+    wait "$1" 2>/dev/null || status=$?
+    while kill -0 "$1" 2>/dev/null; do
+        status=0
+        wait "$1" 2>/dev/null || status=$?
+    done
+}
+
+keep_worker_running() {
+    stopping=""
+    trap 'stopping=1; kill -TERM "$worker" 2>/dev/null' TERM INT
+    while [ -z "$stopping" ]; do
+        python manage.py run_worker --threads "${WORKER_THREADS:-2}" &
+        worker=$!
+        wait "$worker" && code=0 || code=$?
+        [ -n "$stopping" ] && break
+        echo "==> Background worker ended with status $code. Starting it again in 5 seconds."
+        sleep 5 &
+        wait $! || true
+    done
+    wait_until_gone "$worker"
+}
+
+web="" keeper=""
+trap 'kill -TERM $web $keeper 2>/dev/null' TERM INT
+
+if [ "${RUN_WORKER:-1}" != "0" ]; then
+    echo "==> Starting the background worker..."
+    keep_worker_running &
+    keeper=$!
+fi
+
 echo "==> Launching Gunicorn server on port ${PORT:-8000}..."
-exec gunicorn fieldtrack.wsgi:application \
+gunicorn fieldtrack.wsgi:application \
     --bind 0.0.0.0:${PORT:-8000} \
     --workers ${GUNICORN_WORKERS:-4} \
     --threads ${GUNICORN_THREADS:-2} \
@@ -105,4 +140,14 @@ exec gunicorn fieldtrack.wsgi:application \
     --timeout ${GUNICORN_TIMEOUT:-120} \
     --keep-alive 5 \
     --access-logfile - \
-    --error-logfile -
+    --error-logfile - &
+web=$!
+
+# When Gunicorn ends the container ends as well, and Coolify starts a new one.
+wait_until_gone "$web"
+ended=$status
+if [ -n "$keeper" ]; then
+    kill -TERM "$keeper" 2>/dev/null || true
+    wait_until_gone "$keeper"
+fi
+exit "$ended"

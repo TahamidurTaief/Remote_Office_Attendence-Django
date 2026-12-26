@@ -15,6 +15,7 @@ from django.utils import timezone
 
 from apps.backups.models import BackupRecord, GoogleDriveConfig
 from apps.employees.models import Employee, EmployeeDocument, EmployeeProfile, EmployeeSuspension, EmploymentHistory
+from apps.notifications import outbox
 from apps.notifications.models import Notification
 from apps.schedule.models import ScheduleEvent
 from apps.tenants.models import JobRun, Tenant
@@ -50,10 +51,12 @@ class JobTests(TestCase):
         EmployeeDocument.objects.create(employee=self.profile, document_type='nid', expiry_date=soon)
         EmployeeDocument.objects.create(employee_master=self.employee, document_type='passport', expiry_date=soon)  # no sign-in, no profile
         self.run_job('check_expiring_documents')
+        outbox.drain()
         told, sent = Notification.objects.count(), len(mail.outbox)
         self.assertEqual((told, sent), (4, 2))
         Notification.objects.update(is_read=True)
         self.run_job('check_expiring_documents')
+        outbox.drain()
         self.assertEqual((Notification.objects.count(), len(mail.outbox)), (told, sent))
 
     def test_a_suspension_ends_once(self):

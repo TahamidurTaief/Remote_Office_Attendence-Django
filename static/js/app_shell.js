@@ -42,8 +42,9 @@ window.addEventListener('unhandledrejection', (event) => {
 window.confirmAction = (message, onConfirm) =>
   window.dispatchEvent(new CustomEvent('open-confirm-modal', { detail: { message, onConfirm } }));
 
-window.showToast = (message, type = 'info', redirectUrl = null) =>
-  window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type, redirectUrl } }));
+// news: a notification of the server. When there are many, those are counted in one toast.
+window.showToast = (message, type = 'info', redirectUrl = null, news = false) =>
+  window.dispatchEvent(new CustomEvent('new-toast', { detail: { message, type, redirectUrl, news } }));
 
 // Clear staff page cache before logout navigation; normal links navigate immediately
 document.addEventListener('click', e => {

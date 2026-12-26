@@ -1,6 +1,7 @@
 # Scheduled jobs
 
-FieldTrack has no background worker. A scheduler (cron, or Coolify **Scheduled Tasks**) starts these commands.
+A scheduler (cron, or Coolify **Scheduled Tasks**) starts these commands. Emails and push messages do not need one: see
+[Background worker](#background-worker).
 All of them can safely run twice: a second run finds nothing left to do. Times are Asia/Dhaka.
 
 | Command | When | What it does |
@@ -45,6 +46,19 @@ CRON_TZ=Asia/Dhaka
 
 In Coolify add one scheduled task per line, with the part after `cd /app &&` as its command. Coolify uses the time zone
 of the server; subtract six hours from the times above when that is UTC.
+
+## Background worker
+
+`python manage.py run_worker` sends the emails and push messages that pages leave in the outbox table, so that nobody waits for a
+mail server. `docker-entrypoint.sh` starts it beside Gunicorn and starts it again when it dies: Coolify needs no extra setting.
+
+- The database decides what is sent. Redis only wakes the worker at once; without Redis it looks every two seconds.
+- A message that did not leave is tried again up to 8 times within about 15 hours. When it is unknown whether it arrived, it is
+  not sent again and counts as "Interrupted".
+- Login codes, password resets and quotations to customers are still sent at once, because the page needs the result.
+- `RUN_WORKER=0` leaves the worker out of a container, `WORKER_THREADS` (2) is how many messages it sends at the same time.
+- On a server without Docker (cPanel): run it under a supervisor, or schedule `python manage.py run_worker --once` every minute.
+- Settings → Data & Audit → Scheduled Jobs shows its last sign of life and what is waiting.
 
 ## Checking them
 

@@ -17,6 +17,7 @@ from apps.admin_panel.analytics_service import get_work_analytics
 from apps.branches.models import Branch, Holiday, OfficeSchedule
 from apps.employees.forms import WizardStep4Form
 from apps.employees.models import Employee, EmployeeProfile
+from apps.notifications import outbox
 from apps.projects.forms import ProjectForm
 from apps.projects.models import (
     Project,
@@ -249,6 +250,7 @@ class ProjectEndToEndFlowTests(TestCase):
         )
         t1.refresh_from_db()
         self.assertEqual(t1.responsible_person_id, self.staff_profile.pk)
+        outbox.drain()
         self.assertTrue(any(self.staff_user.email in m.to for m in mail.outbox))
 
         # 5. Staff submits task via staff_task_complete -> status Under Review, PM notified
@@ -262,6 +264,7 @@ class ProjectEndToEndFlowTests(TestCase):
         self.assertEqual(submit_resp.status_code, 200)
         t1.refresh_from_db()
         self.assertEqual(t1.status, "Under Review")
+        outbox.drain()
         self.assertTrue(any(pm_user.email in m.to for m in mail.outbox))
 
         # 6. PM rejects (restores status & stores reason), then staff re-submits & PM approves

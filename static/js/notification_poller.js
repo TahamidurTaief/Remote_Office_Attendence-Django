@@ -16,9 +16,15 @@
     let inFlight = false;
     let pollInterval = null;
     // One poller serves notifications, the unread badge and session validity.
-    const BASE_DELAY = 60000;
+    const VISIBLE_DELAY = 10000;
+    const HIDDEN_DELAY = 120000;
     const MAX_DELAY = 10 * 60000;
-    let nextDelay = BASE_DELAY;
+    let failures = 0;
+    // The answer this page has already shown. The server answers "unchanged" without looking anything up while it still holds.
+    let version = null;
+    // Shared by the tabs of one browser: news that arrived in a hidden tab waits here until somebody looks.
+    const heldKey = `ft_notif_held_${userId}`;
+    const polledKey = `ft_notif_polled_${userId}`;
     let userWasActive = true;
     ['pointerdown', 'keydown', 'touchstart', 'scroll'].forEach((name) => {
       window.addEventListener(name, () => { userWasActive = true; }, { passive: true });
@@ -372,9 +378,56 @@
       });
     }
 
+    function readStore(key) {
+      try { return localStorage.getItem(key); } catch (e) { return null; }
+    }
+
+    function writeStore(key, value) {
+      try {
+        if (value === null) localStorage.removeItem(key); else localStorage.setItem(key, value);
+      } catch (e) { /* private mode */ }
+    }
+
+    function showToasts(items) {
+      items.forEach((item) => {
+        if (item.type === 'missing') {
+          handleMissingCheckoutNotification(item);
+        } else if (typeof window.showToast === 'function') {
+          const redirect = isSafeSameOriginPath(item.redirect_url) ? item.redirect_url : null;
+          window.showToast(item.message || item.title || 'New notification', 'info', redirect, true);
+        }
+      });
+    }
+
+    function receive(items) {
+      items.forEach((item) => {
+        if (item.type === 'schedule_event' || (typeof item.type === 'string' && item.type.startsWith('task'))) {
+          showDeviceNotification(item);
+        }
+      });
+      if (!document.hidden) {
+        showToasts(items);
+        return;
+      }
+      if (!items.length) return;
+      let held = [];
+      try { held = JSON.parse(readStore(heldKey)) || []; } catch (e) { /* start again */ }
+      writeStore(heldKey, JSON.stringify(held.concat(items).slice(-20)));
+    }
+
+    function showHeld() {
+      const held = readStore(heldKey);
+      if (!held) return;
+      writeStore(heldKey, null);
+      try { showToasts(JSON.parse(held)); } catch (e) { /* unreadable */ }
+    }
+
     async function poll() {
       if (inFlight) return;
-      if (document.hidden || !navigator.onLine) return;
+      if (!navigator.onLine) return;
+      // Of all hidden tabs one is enough, and none is needed beside a visible one.
+      if (document.hidden && Date.now() - Number(readStore(polledKey) || 0) < HIDDEN_DELAY / 2) return;
+      writeStore(polledKey, String(Date.now()));
 
       inFlight = true;
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -392,6 +445,7 @@
         if (storedCursor !== null && storedCursor !== '' && !isNaN(storedCursor)) {
           const sep = url.includes('?') ? '&' : '?';
           url = `${url}${sep}after=${encodeURIComponent(storedCursor)}`;
+          if (version) url += `&version=${encodeURIComponent(version)}`;
         }
 
         const fetchOptions = {
@@ -412,16 +466,20 @@
         userWasActive = false;
 
         if (res.status === 401) {
+          version = null;
+          if (document.hidden) return; // said when somebody looks at the page
           window.location.href = '/login/?device_notice=logged_in_elsewhere';
           return;
         }
-        nextDelay = res.ok ? BASE_DELAY : Math.min(nextDelay * 2, MAX_DELAY);
+        failures = res.ok ? 0 : failures + 1;
 
         if (res.status === 400) {
           // If server rejects a corrupted cursor, reset cursor for clean bootstrap
           localStorage.removeItem(storageKey);
         } else if (res.ok) {
           const data = await res.json();
+          if (data && data.unchanged) return;
+          version = (data && data.version) || null;
           if (data && typeof data.unread_count !== 'undefined') {
             updateNotifBadge(data.unread_count);
           }
@@ -430,28 +488,11 @@
           }
 
           if (Array.isArray(data.notifications)) {
-            data.notifications.forEach((item) => {
-              if (item.type === 'missing') {
-                handleMissingCheckoutNotification(item);
-                return;
-              }
-              const text = item.message || item.title || 'New notification';
-              const redirect = isSafeSameOriginPath(item.redirect_url) ? item.redirect_url : null;
-              if (typeof window.showToast === 'function') {
-                window.showToast(text, 'info', redirect);
-              }
-
-              const isScheduleOrTask = item.type === 'schedule_event' ||
-                (typeof item.type === 'string' && (item.type.startsWith('task') || item.type === 'task'));
-
-              if (isScheduleOrTask) {
-                showDeviceNotification(item);
-              }
-            });
+            receive(data.notifications);
           }
         }
       } catch (err) {
-        nextDelay = Math.min(nextDelay * 2, MAX_DELAY);
+        failures += 1;
       } finally {
         if (timeoutId) {
           clearTimeout(timeoutId);
@@ -460,12 +501,18 @@
       }
     }
 
+    function delay() {
+      const usual = document.hidden ? HIDDEN_DELAY : VISIBLE_DELAY;
+      const wait = Math.min(usual * 2 ** Math.min(failures, 6), MAX_DELAY);
+      return wait * (0.9 + Math.random() * 0.2); // so that not everybody asks at the same moment
+    }
+
     function startInterval() {
       if (pollInterval) clearTimeout(pollInterval);
       pollInterval = setTimeout(async () => {
         await poll();
         startInterval();
-      }, nextDelay);
+      }, delay());
     }
 
     function resumeImmediately() {
@@ -476,8 +523,10 @@
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
+        showHeld();
         resumeImmediately();
       }
+      startInterval();
     });
 
     window.addEventListener('online', () => {
@@ -492,6 +541,7 @@
     });
 
     // Initial bootstrap / poll and schedule interval
+    if (!document.hidden) showHeld();
     poll();
     startInterval();
   }

@@ -12,6 +12,8 @@ from django.core.exceptions import ValidationError
 from django.core.validators import validate_email
 from django.db import transaction
 
+from apps.audit.context import request_memo
+
 CACHE_SECONDS = 300
 SECRET_MASK = '\u2022' * 8
 
@@ -168,19 +170,27 @@ def _tenant(tenant):
     return tenant or get_current_tenant()
 
 
+def _forget(key):
+    request_memo().pop(key, None)
+    cache.delete(key)
+
+
 def section_values(section_key, tenant=None):
     """Stored values over the defaults. Secrets are only marked as present or absent."""
     from .models import TenantSetting
     section, tenant = SECTIONS[section_key], _tenant(tenant)
     stored = None
     if tenant is not None:
-        key = _cache_key(tenant.pk, section_key)
-        stored = cache.get(key)
+        key, memo = _cache_key(tenant.pk, section_key), request_memo()
+        stored = memo.get(key)
+        if stored is None:
+            stored = cache.get(key)
         if stored is None:
             row = TenantSetting.objects.filter(tenant=tenant, section=section_key).first()
             stored = dict(row.values) if row else {}
             stored['_secrets'] = sorted(json.loads(row.secrets)) if row and row.secrets else []
             cache.set(key, stored, CACHE_SECONDS)
+        memo[key] = stored
     stored = stored or {}
     values = {}
     for item in section.fields.values():
@@ -256,7 +266,7 @@ def save_section(section_key, data, *, user=None, tenant=None):
         AuditService.log_event(
             action='updated', instance=row, actor=user, before=before, after=after, module='settings',
             object_label=section.title, reason=f'Settings changed: {section.title}')
-    cache.delete(_cache_key(tenant.pk, section_key))
+    _forget(_cache_key(tenant.pk, section_key))
     return [section.fields[key].label for key in after]
 
 
@@ -273,7 +283,7 @@ def clear_secret(section_key, key, *, user=None, tenant=None):
     row.save(update_fields=['secrets', 'updated_at'])
     AuditService.log_event(action='updated', instance=row, actor=user, before={key: SECRET_MASK}, after={key: 'removed'},
                            module='settings', object_label=SECTIONS[section_key].title)
-    cache.delete(_cache_key(tenant.pk, section_key))
+    _forget(_cache_key(tenant.pk, section_key))
 
 
 def company_profile(tenant=None):
@@ -282,8 +292,10 @@ def company_profile(tenant=None):
     tenant = _tenant(tenant)
     if tenant is None:
         return dict(COMPANY_DEFAULTS)
-    key = f'company-profile:v1:{tenant.pk}'
-    data = cache.get(key)
+    key, memo = f'company-profile:v1:{tenant.pk}', request_memo()  # every date and amount of a page asks for it
+    data = memo.get(key)
+    if data is None:
+        data = cache.get(key)
     if data is None:
         config = CompanyConfiguration.objects.filter(tenant=tenant).first()
         data = dict(COMPANY_DEFAULTS, name=tenant.name)
@@ -296,11 +308,12 @@ def company_profile(tenant=None):
             data['email'] = config.contact_email
             data['logo'] = config.logo.name if config.logo else ''
         cache.set(key, data, CACHE_SECONDS)
+    memo[key] = data
     return data
 
 
 def forget_company_profile(tenant_id):
-    cache.delete(f'company-profile:v1:{tenant_id}')
+    _forget(f'company-profile:v1:{tenant_id}')
 
 
 COMPANY_DEFAULTS = {

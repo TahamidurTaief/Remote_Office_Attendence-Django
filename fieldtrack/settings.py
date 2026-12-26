@@ -312,18 +312,29 @@ DEFAULT_TENANT_SLUG = os.getenv('DEFAULT_TENANT_SLUG', 'signtech')
 # ── CACHE ────────────────────────────────────────────────────────────────────
 # LocMem is private to each worker process, so anything security relevant must
 # use a short lifetime unless a shared Redis cache is configured.
+# Never print REDIS_URL: it holds the password. Pages work without Redis, only slower (fieldtrack/cache.py).
 REDIS_URL = os.getenv('REDIS_URL', '').strip()
+# Another prefix for every other copy that uses the same Redis. Tests always get their own.
+REDIS_KEY_PREFIX = os.getenv('REDIS_KEY_PREFIX', '').strip() or 'fieldtrack'
+if _is_running_tests:
+    REDIS_KEY_PREFIX = f'{REDIS_KEY_PREFIX}-test-{os.getpid()}'
 CACHES = {
     'default': {
-        'BACKEND': 'django.core.cache.backends.redis.RedisCache',
+        'BACKEND': 'fieldtrack.cache.ResilientRedisCache',
         'LOCATION': REDIS_URL,
-        'KEY_PREFIX': 'fieldtrack',
+        'KEY_PREFIX': REDIS_KEY_PREFIX,
+        'OPTIONS': {
+            'socket_connect_timeout': _parse_env_float('REDIS_CONNECT_TIMEOUT', 0.5),
+            'socket_timeout': _parse_env_float('REDIS_TIMEOUT', 0.5),
+        },
     } if REDIS_URL else {
         'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
         'LOCATION': 'fieldtrack',
         'OPTIONS': {'MAX_ENTRIES': 5000},
     }
 }
+# What one process writes, the others read. Without that a change made elsewhere cannot be noticed through the cache.
+CACHE_IS_SHARED = bool(REDIS_URL)
 # Company-wide dashboard figures may be this old. Tests always see live data.
 DASHBOARD_CACHE_SECONDS = 0 if _is_running_tests else _parse_env_int('DASHBOARD_CACHE_SECONDS', 30)
 RBAC_CACHE_TIMEOUT = _parse_env_int('RBAC_CACHE_TIMEOUT', 300 if REDIS_URL else 30)

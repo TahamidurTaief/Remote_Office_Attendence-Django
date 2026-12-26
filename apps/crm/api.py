@@ -4,11 +4,12 @@ import json
 import logging
 
 from django.conf import settings
-from django.core.cache import cache
 from django.http import HttpResponse, JsonResponse
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_exempt
+
+from fieldtrack import ratelimit
 
 from .services import inbound
 
@@ -23,12 +24,7 @@ def client_ip(request):
 
 def too_many(*parts):
     name = 'crm-inbound:' + hashlib.sha256('|'.join(parts).encode()).hexdigest()
-    cache.add(name, 0, WINDOW)
-    try:
-        return cache.incr(name) > LIMIT
-    except ValueError:  # expired in between
-        cache.set(name, 1, WINDOW)
-        return False
+    return ratelimit.hit(name, WINDOW) > LIMIT
 
 
 def with_cors(request, response):

@@ -5,6 +5,7 @@ from django.views.generic import CreateView, UpdateView, DeleteView, View
 from django.utils import timezone
 from django.db.models import Q
 from collections import defaultdict
+from functools import lru_cache
 import calendar as pycal
 from datetime import date, datetime, timedelta
 
@@ -423,12 +424,14 @@ class CalendarMonthView(RoleRequiredMixin, View):
 
         holidays = holidays_qs.select_related('branch')
         events = events_qs.prefetch_related('assigned_to', 'assigned_to__user', 'project')
-        tasks = tasks_qs.select_related('project', 'responsible_person')
+        tasks = tasks_qs.prefetch_related('project', 'responsible_person')  # few of each for many tasks
         leaves = leaves_qs.select_related('employee', 'employee__user', 'leave_type')
         logs = logs_qs.select_related('project')
 
         # Group all items by date
         events_by_date = defaultdict(list)
+        edit_url = lru_cache(None)(lambda pk: reverse('schedule:edit', args=[pk]))
+        project_url = lru_cache(None)(lambda pk: reverse('projects:project_detail', args=[pk]))
 
         # Add holidays
         for hol in holidays:
@@ -472,7 +475,7 @@ class CalendarMonthView(RoleRequiredMixin, View):
                 'description': event.description or "No description provided.",
                 'source_type': 'manual_event',
                 'category_label': f"Event: {event.event_type}",
-                'edit_url': reverse('schedule:edit', args=[event.pk]),
+                'edit_url': edit_url(event.pk),
                 'time_str': time_str or "All Day",
                 'date_str': event.date.strftime('%Y-%m-%d'),
                 'assigned_employees': ", ".join(assigned_names) if assigned_names else "None",
@@ -486,7 +489,7 @@ class CalendarMonthView(RoleRequiredMixin, View):
         # Add project tasks
         for task in tasks:
             proj_name = task.project.name if task.project else "Unassigned / General Task"
-            proj_detail_url = reverse('projects:project_detail', args=[task.project.pk]) if task.project else ""
+            proj_detail_url = project_url(task.project_id) if task.project else ""
             resp_person = task.responsible_person.full_name if task.responsible_person else "Unassigned"
             start_date_str = task.planned_start.strftime('%d/%m/%Y') if task.planned_start else "—"
             finish_date_str = task.planned_finish.strftime('%d/%m/%Y') if task.planned_finish else "—"

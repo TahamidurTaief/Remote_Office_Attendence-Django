@@ -1,4 +1,21 @@
 <c-settings-layout title="Scheduled Jobs" subtitle="Work the server does by itself. The times are set on the server." icon="clock">
+  <section class="ft-card p-4 mb-4" id="worker">
+    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <strong>Background worker</strong>
+      {% if worker.alive %}<span class="text-accent-700 dark:text-accent-400">Running</span>
+      {% else %}<span class="text-red-600 dark:text-red-400">{% if worker.last %}Stopped{% else %}Not started yet{% endif %}</span>{% endif %}
+      {% if worker.last %}<span class="text-[12px]" style="color:var(--text-muted)">Last sign of life {{ worker.last.seen_at|ft_datetime }}, running since {{ worker.last.started_at|ft_datetime }}</span>{% endif %}
+    </div>
+    <p class="text-[12px] mt-1" style="color:var(--text-muted)">Sends emails and push messages after the page was answered.</p>
+    <p class="text-[12px] mt-2">
+      Waiting: {{ worker.waiting }}{% if worker.oldest %} (oldest from {{ worker.oldest|ft_datetime }}){% endif %} · Trying again: {{ worker.retrying }} · Sent in 24 hours: {{ worker.sent }} · Given up: {{ worker.failed }} · Interrupted: {{ worker.unclear }}
+    </p>
+    {% if worker.problems %}
+    <details class="text-[12px] mt-1"><summary class="cursor-pointer py-1" style="color:var(--text-muted)">Last problems</summary>
+      <ul>{% for message in worker.problems %}<li>{{ message.created_at|ft_datetime }}: {{ message.kind }}, {{ message.get_status_display|lower }} after {{ message.attempts }} attempt{{ message.attempts|pluralize }} ({{ message.error }})</li>{% endfor %}</ul>
+    </details>
+    {% endif %}
+  </section>
   <section class="ft-card overflow-hidden">
     <table class="ft-records"><thead><tr><th>Job</th><th>Last run</th><th>Result</th></tr></thead><tbody>
       {% for job in jobs %}

@@ -5,6 +5,7 @@ from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.mixins import LoginRequiredMixin
+from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -113,7 +114,8 @@ class JobsView(SettingsView):
             for run in runs:
                 run.summary = ', '.join(f"{key.replace('_', ' ')}: {value}" for key, value in run.counts.items()) or 'Done'
             jobs.append({'name': name, 'label': label, 'runs': runs})
-        return render(request, 'settings/jobs.html', {'jobs': jobs})
+        from apps.notifications import outbox
+        return render(request, 'settings/jobs.html', {'jobs': jobs, 'worker': outbox.state()})
 
 
 class SectionView(SettingsView):
@@ -247,6 +249,19 @@ def health_checks(tenant):
     add('good' if alive else 'warn', 'Scheduled jobs',
         f'Last run {timezone.localtime(run.created_at):%d %b, %H:%M}.' if run else
         'The scheduler has never run: reminders, expiry and renewals wait for it. See docs/scheduling.md.', 'settings:jobs')
+
+    from apps.notifications import outbox
+    worker = outbox.state()
+    add('good' if worker['alive'] else 'bad' if worker['waiting'] else 'warn', 'Background worker',
+        'Sends emails and push messages.' if worker['alive'] else
+        f"Not running: {worker['waiting']} message(s) wait. The web server starts it; see docs/scheduling.md.", 'settings:jobs')
+
+    if settings.CACHE_IS_SHARED:
+        problem = cache.problem()
+        add('bad' if problem else 'good', 'Redis',
+            'Keeps figures ready for all web processes.' if not problem else
+            'Redis refuses the user name or password in REDIS_URL. Pages work, but slower.' if problem in ('AuthenticationError', 'NoPermissionError') else
+            f'Redis does not answer ({problem}). Pages work, but slower.')
 
     if settings.DEBUG:
         add('bad', 'Debug mode', 'DEBUG is on. Turn it off on a public server.')

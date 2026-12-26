@@ -318,10 +318,12 @@ class ProjectTask(models.Model):
         is_completed_transition = False
         is_delayed_transition = False
         is_under_review_transition = False
+        old = None
 
         if self.pk:
             try:
-                old = ProjectTask.objects.only('status').get(pk=self.pk)
+                old = ProjectTask.objects.only(
+                    'status', 'activity', 'planned_start', 'planned_finish', 'responsible_person').get(pk=self.pk)
                 old_status = old.status
             except ProjectTask.DoesNotExist:
                 old_status = None
@@ -347,6 +349,11 @@ class ProjectTask(models.Model):
             self.completed_at = None
 
         super().save(*args, **kwargs)
+
+        from apps.audit.context import get_current_user
+        from apps.projects.services import notices
+        notices.task_saved(self, old)
+        actor = get_current_user()
 
         if (is_delayed_transition or is_completed_transition or is_under_review_transition) and self.project:
             from django.db import transaction
@@ -374,7 +381,7 @@ class ProjectTask(models.Model):
                             f"Regards,\nFieldTrack System"
                         )
                         log_activity(
-                            actor=None,
+                            actor=actor,
                             verb='task_delayed',
                             target=self,
                             metadata={'title': subject, 'message': message, 'remarks': self.remarks or ''},
@@ -393,7 +400,7 @@ class ProjectTask(models.Model):
                             message += f"See attached proof file: {comp_att_url}\n\n"
                         message += "Regards,\nFieldTrack System"
                         log_activity(
-                            actor=None,
+                            actor=actor,
                             verb='task_completed',
                             target=self,
                             metadata={'title': subject, 'message': message, 'employee_note': self.employee_note or ''},
@@ -412,7 +419,7 @@ class ProjectTask(models.Model):
                             f"Regards,\nFieldTrack System"
                         )
                         log_activity(
-                            actor=None,
+                            actor=actor,
                             verb='task_submitted',
                             target=self,
                             metadata={

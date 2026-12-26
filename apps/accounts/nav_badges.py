@@ -1,11 +1,13 @@
 """Sidebar counters. One provider, one cache entry per user."""
 from django.core.cache import cache
 
+from .viewer import viewer_key
+
 TIMEOUT = 60
 
 
 def cache_key(user_id):
-    return f'nav_badges:v1:{user_id}'
+    return f'nav_badges:v2:{user_id}'
 
 
 def invalidate(user_id):
@@ -68,8 +70,9 @@ PROVIDERS = {
 
 def get_badges(user, shell):
     key = f'{cache_key(user.pk)}:{shell}'
-    badges = cache.get(key)
-    if badges is None:
+    viewer = viewer_key(user)
+    counted_for, badges = cache.get(key) or (None, None)
+    if counted_for != viewer:
         badges = {name: provider(user) for name, provider in PROVIDERS[shell].items()}
-        cache.set(key, badges, TIMEOUT)
+        cache.set(key, (viewer, badges), TIMEOUT)
     return badges

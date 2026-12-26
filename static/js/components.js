@@ -144,11 +144,26 @@ document.addEventListener('alpine:init', () => {
 
   Alpine.data('ftToasts', () => ({
     toasts: [],
-    addToast(message, type, redirectUrl) {
-      const id = Date.now() + Math.random();
-      this.toasts.push({ id, message, type, redirectUrl });
+    addToast(message, type, redirectUrl, news = false) {
+      const toast = { id: Date.now() + Math.random(), message, type, redirectUrl, news };
+      this.toasts.push(toast);
+      while (this.toasts.length > 3) this.makeRoom(toast);
       this.$nextTick(() => { if (window.lucide) lucide.createIcons(); });
-      setTimeout(() => this.removeToast(id), 4500);
+      setTimeout(() => this.removeToast(toast.id), news || type === 'error' ? 8000 : 4500);
+    },
+    // Three at once. Notifications beyond that are counted in one toast; the answer to what the person just did stays readable.
+    makeRoom(latest) {
+      const news = this.toasts.filter((toast) => toast.news);
+      if (news.length < 2) {
+        const oldest = this.toasts.find((toast) => toast !== latest && toast.type !== 'error') || this.toasts[0];
+        this.removeToast(oldest.id);
+        return;
+      }
+      const last = news.slice(-2);
+      const count = last.reduce((sum, toast) => sum + (toast.count || 1), 0);
+      const group = { id: Date.now() + Math.random(), message: `${count} more notifications`, type: 'info', redirectUrl: '/notifications/', news: true, count };
+      this.toasts = this.toasts.map((toast) => (toast.id === last[0].id ? group : toast)).filter((toast) => toast.id !== last[1].id);
+      setTimeout(() => this.removeToast(group.id), 8000);
     },
     removeToast(id) { this.toasts = this.toasts.filter((toast) => toast.id !== id); },
     handleToastClick(toast) {

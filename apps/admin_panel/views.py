@@ -4476,6 +4476,15 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
         'employee_tasks',
     }
 
+    def cached_analytics(self, analyse, variant):
+        """The figures of one widget for this person and these filters. ``analyse`` checks the rights whenever they are counted anew."""
+        from hashlib import sha1
+        from .dashboard_cache import cached_dashboard_data
+        filters = sha1('&'.join(sorted(f'{key}={value}' for key, values in self.request.GET.lists() if key not in ('widget', 'partial', '_')
+                                       for value in values)).encode()).hexdigest()
+        return cached_dashboard_data(self.request.user, f'{variant}-{analyse.__name__}',
+                                     lambda: analyse(self.request.user, self.request.GET, role_variant=variant), extra=filters)
+
     def _resolve_variant(self, request):
         role_override = request.GET.get('role_view')
         if role_override in ('admin', 'hr', 'manager', 'employee') and request.user.is_superuser:
@@ -4519,7 +4528,7 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
                         'role_variant': variant,
                         'user_employee': getattr(request.user, 'employee_master', None),
                     }
-                    context.update(get_attendance_analytics(request.user, request.GET, role_variant=variant))
+                    context.update(self.cached_analytics(get_attendance_analytics, variant))
                     return render(request, template_path, context)
                 if widget == 'analytics_people_leave':
                     from .analytics_service import get_people_leave_analytics
@@ -4527,7 +4536,7 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
                         'role_variant': variant,
                         'user_employee': getattr(request.user, 'employee_master', None),
                     }
-                    context.update(get_people_leave_analytics(request.user, request.GET, role_variant=variant))
+                    context.update(self.cached_analytics(get_people_leave_analytics, variant))
                     return render(request, template_path, context)
                 if widget == 'analytics_work':
                     from .analytics_service import get_work_analytics
@@ -4535,7 +4544,7 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
                         'role_variant': variant,
                         'user_employee': getattr(request.user, 'employee_master', None),
                     }
-                    context.update(get_work_analytics(request.user, request.GET, role_variant=variant))
+                    context.update(self.cached_analytics(get_work_analytics, variant))
                     return render(request, template_path, context)
                 if widget == 'analytics_finance':
                     from .analytics_service import get_finance_analytics, has_finance_analytics_permission
@@ -4545,7 +4554,7 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
                         'role_variant': variant,
                         'user_employee': getattr(request.user, 'employee_master', None),
                     }
-                    context.update(get_finance_analytics(request.user, request.GET, role_variant=variant))
+                    context.update(self.cached_analytics(get_finance_analytics, variant))
                     return render(request, template_path, context)
                 if widget == 'admin_security':
                     from apps.accounts.models import TrustedDevice, UserSession
@@ -4582,12 +4591,8 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
             context.update(cached_dashboard_data(user, variant, build))
 
         if not skip_analytics and variant in ('admin', 'hr', 'manager'):
-            from hashlib import sha1
             from .analytics_service import get_attendance_analytics
-            filters = sha1(self.request.GET.urlencode().encode()).hexdigest()[:16]
-            context.update(cached_dashboard_data(
-                user, f'{variant}-attendance',
-                lambda: get_attendance_analytics(user, self.request.GET, role_variant=variant), extra=filters))
+            context.update(self.cached_analytics(get_attendance_analytics, variant))
 
         return context
 
