@@ -2,6 +2,8 @@ import logging
 import os
 import subprocess
 import sys
+import tempfile
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -19,10 +21,10 @@ PROBE = (
 
 
 class ProductionDefaultsTests(SimpleTestCase):
-    def run_settings(self, **env):
+    def run_settings(self, probe=PROBE, /, **env):
         base = {k: v for k, v in os.environ.items() if k in ('PATH', 'HOME', 'SQLITE_PATH')}
         base.update(DJANGO_SETTINGS_MODULE='fieldtrack.settings', PYTHONDONTWRITEBYTECODE='1', **env)
-        return subprocess.run([sys.executable, '-c', PROBE], cwd=settings.BASE_DIR, env=base,
+        return subprocess.run([sys.executable, '-c', probe], cwd=settings.BASE_DIR, env=base,
                               capture_output=True, text=True, timeout=60)
 
     def test_production_is_secure_without_opt_in(self):
@@ -31,9 +33,20 @@ class ProductionDefaultsTests(SimpleTestCase):
         self.assertEqual(result.stdout.split(), ['True', 'True', 'True', 'True', 'False', 'False', 'True'], result.stderr)
 
     def test_production_refuses_the_development_secret_key(self):
-        result = self.run_settings(DEBUG='False', SECRET_KEY='')
+        result = self.run_settings(DEBUG='False', SECRET_KEY='', SECRET_KEY_FILE='/nonexistent/secret_key')
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('SECRET_KEY must be set', result.stderr)
+
+    def test_without_the_variable_the_persistent_key_file_is_used(self):
+        probe = 'from django.conf import settings; print(settings.SECRET_KEY)'
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'secret_key'
+            path.write_text('f' * 50 + '\n')
+            key_file = {'DEBUG': 'False', 'SECRET_KEY_FILE': str(path)}
+            self.assertEqual(self.run_settings(probe, **key_file).stdout.strip(), 'f' * 50)
+            self.assertEqual(self.run_settings(probe, SECRET_KEY='v' * 50, **key_file).stdout.strip(), 'v' * 50)
+            path.write_text('\n')
+            self.assertIn('SECRET_KEY must be set', self.run_settings(probe, **key_file).stderr)
 
 
 class ContentSecurityPolicyTests(TestCase):

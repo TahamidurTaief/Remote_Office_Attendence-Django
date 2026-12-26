@@ -14,8 +14,10 @@
                       variant="accent" icon="download" label="Excel" size="sm"></c-button>
             <c-button href="{% url 'admin_panel:reports_absent_pdf' %}?date_from={{ date_from }}&date_to={{ date_to }}&employee={{ selected_employee }}&branch={{ selected_branch }}&leave_type={{ selected_leave_type }}"
                       variant="danger" icon="download" label="PDF" size="sm"></c-button>
+            {% can_manage 'leave.add' as can_add %}{% if can_add %}
             <c-button href="{% url 'admin_panel:reports_absent_add_leave' %}"
                       icon="plus" label="Add Leave" size="sm"></c-button>
+            {% endif %}
         </div>
     </div>
 

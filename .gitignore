@@ -39,6 +39,9 @@ media/
 *.jks
 *.p12
 
+# The generated SECRET_KEY and other files of the persistent volume
+/data/
+
 # ── LOGS ─────────────────────────────────────────────────────────────────────
 *.log
 logs/

@@ -9,7 +9,7 @@ from django.urls import reverse
 
 from apps.accounts.engine import PermissionEngine
 from apps.accounts.models import Role, RolePermission, UserRoleAssignment
-from apps.accounts.navigation import ADMIN_NAV, AUTHENTICATED, build_navigation, item_url, iter_pages
+from apps.accounts.navigation import ADMIN_NAV, build_navigation, item_url, iter_pages, user_can_open
 from apps.crm.models import Attachment, BusinessUnit
 from apps.crm.tests.test_pages import FORMS, LISTS, Records
 from apps.employees.models import Employee
@@ -29,7 +29,7 @@ class RoleMatrixTests(Records):
     OWN_PART = {
         'dashboard': 'every role gets its own version; figures of others are checked in the dashboard tests',
         'activity_logs': 'AuditService.get_scoped_events limits it to own events',
-        'schedule_settings': 'needs schedule.view; read only without schedule.edit',
+        'schedule_settings': 'needs schedule.view for a branch; read only without schedule.edit',
     }
 
     def test_the_activity_log_shows_only_own_events(self):
@@ -44,7 +44,7 @@ class RoleMatrixTests(Records):
         for role, person in self.people.items():
             self.client.force_login(person.user)
             for item in iter_pages(ADMIN_NAV):
-                allowed = item.permission == AUTHENTICATED or PermissionEngine.evaluate(person.user, item.permission).allowed
+                allowed = user_can_open(person.user, item)
                 with self.subTest(role=role, page=item.key):
                     response = self.client.get(item_url(item))
                     if allowed or (item.key in self.OWN_PART and response.status_code == 200):

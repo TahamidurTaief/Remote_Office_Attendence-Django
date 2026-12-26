@@ -24,7 +24,7 @@ from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import inch
 from reportlab.platypus import SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer
 from apps.audit.utils import get_trusted_client_ip
-from apps.accounts.mixins import AdminRequiredMixin, RoleRequiredMixin
+from apps.accounts.mixins import AdminRequiredMixin, ManageRecordsMixin, RoleRequiredMixin
 from apps.accounts.permissions import has_perm_cached
 from apps.accounts.rbac_models import DataScope
 from django.views.generic import TemplateView, ListView, View, FormView, DetailView, CreateView
@@ -40,7 +40,10 @@ from apps.employees.models import EmployeeProfile, EmployeeLocationSync
 from apps.branches.models import Branch, OfficeSchedule
 from apps.leave.models import LeaveType, LeaveBalance, LeaveRequest, get_cached_leave_types
 from .forms import ManualAttendanceForm
-from apps.attendance.scoping import get_scoped_employee_queryset, get_scoped_employee_or_404, get_historical_scoped_employee_queryset
+from apps.attendance.scoping import (
+    get_historical_scoped_employee_queryset, get_scoped_employee_or_404,
+    get_scoped_employee_queryset, is_company_wide, permission_scope,
+)
 
 def admin_required(view_func):
     from functools import wraps
@@ -320,6 +323,15 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
     context_object_name = 'attendances'
     paginate_by = 20
 
+    def visible_employees(self, include_inactive=False):
+        return get_scoped_employee_queryset(
+            self.request.user, 'attendance.view', 'view', include_inactive=include_inactive)
+
+    def absent_records(self, **filters):
+        if not is_company_wide(permission_scope(self.request.user, 'attendance.view')):
+            filters['allowed_employee_ids'] = set(self.visible_employees(include_inactive=True).values_list('pk', flat=True))
+        return get_absent_records(**filters)
+
     def get_queryset(self):
         date_from = self.request.GET.get('date_from')
         date_to = self.request.GET.get('date_to')
@@ -328,35 +340,24 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         att_type = self.request.GET.get('type')
         status = self.request.GET.get('status')
 
-        # Enforce Manager branch limits
-        user = self.request.user
-        eval_res = PermissionEngine.evaluate(user, 'attendance.view')
-        can_view_all = user.is_superuser or eval_res.scope == DataScope.GLOBAL
-        role_name = 'admin' if can_view_all else 'manager'
-        profile = getattr(user, 'employee_profile', None)
-
-        if not can_view_all and role_name == 'manager':
-            canon_branch_id = _get_canonical_branch_id(profile) if profile else None
-            branch_id = str(canon_branch_id) if canon_branch_id else None
-        elif not can_view_all:
-            branch_id = None
+        records_of = self.visible_employees(include_inactive=True)
 
         if status == 'absent':
-            return [r for r in get_absent_records(
+            return [r for r in self.absent_records(
                 date_from=date_from,
                 date_to=date_to,
                 employee_id=emp_id,
                 branch_id=branch_id
             ) if r.status == 'absent']
         elif status == 'on_leave':
-            return [r for r in get_absent_records(
+            return [r for r in self.absent_records(
                 date_from=date_from,
                 date_to=date_to,
                 employee_id=emp_id,
                 branch_id=branch_id
             ) if r.status == 'on_leave']
 
-        queryset = super().get_queryset().filter(is_expired=False).select_related(
+        queryset = super().get_queryset().filter(is_expired=False, employee__in=records_of).select_related(
             'employee',
             'employee__branch',
             'employee__user',
@@ -393,21 +394,10 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         att_type = self.request.GET.get('type')
         status = self.request.GET.get('status')
 
-        # Enforce Manager branch limits
-        user = self.request.user
-        eval_res = PermissionEngine.evaluate(user, 'attendance.view')
-        can_view_all = user.is_superuser or eval_res.scope == DataScope.GLOBAL
-        role_name = 'admin' if can_view_all else 'manager'
-        profile = getattr(user, 'employee_profile', None)
-
-        if not can_view_all and role_name == 'manager':
-            canon_branch_id = _get_canonical_branch_id(profile) if profile else None
-            branch_id = str(canon_branch_id) if canon_branch_id else None
-        elif not can_view_all:
-            branch_id = None
+        records_of = self.visible_employees(include_inactive=True)
 
         # Build base queryset for counting (excluding status filter)
-        base_qs = Attendance.objects.filter(is_expired=False).select_related('employee', 'employee__branch')
+        base_qs = Attendance.objects.filter(is_expired=False, employee__in=records_of).select_related('employee', 'employee__branch')
         if date_from:
             base_qs = base_qs.filter(date__gte=date_from)
         if date_to:
@@ -437,7 +427,7 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         total_field = base_aggs['total_field']
 
         # Count Absent / On Leave (using the helper)
-        absent_records = get_absent_records(
+        absent_records = self.absent_records(
             date_from=date_from,
             date_to=date_to,
             employee_id=emp_id,
@@ -465,9 +455,14 @@ class AdminAttendanceListView(AdminRequiredMixin, ListView):
         context['total_late'] = total_late
         context['total_field'] = total_field
 
-        context['employees'] = list(EmployeeProfile.objects.filter(is_active=True).only('id', 'full_name').order_by('full_name'))
-        from apps.branches.utils import get_cached_branches
-        context['branches'] = get_cached_branches()
+        employees = self.visible_employees()
+        context['employees'] = list(employees.only('id', 'full_name').order_by('full_name'))
+        if is_company_wide(permission_scope(self.request.user, 'attendance.view')):
+            from apps.branches.utils import get_cached_branches
+            context['branches'] = get_cached_branches()
+        else:
+            context['branches'] = Branch.objects.filter(
+                Q(pk__in=employees.values('branch_id')) | Q(pk__in=employees.values('master_employee__branch_id'))).order_by('name')
 
         get_copy = self.request.GET.copy()
         if 'page' in get_copy:
@@ -711,7 +706,14 @@ class ExportAttendanceCSVView(AdminRequiredMixin, View):
 
         return response
 
-class ManualEntryView(AdminRequiredMixin, FormView):
+def get_visible_attendance_or_403(user, queryset, pk):
+    attendance = get_object_or_404(queryset, pk=pk)
+    if not get_scoped_employee_queryset(user, 'attendance.view', 'view', include_inactive=True).filter(pk=attendance.employee_id).exists():
+        raise PermissionDenied('This attendance record is outside your data scope.')
+    return attendance
+
+
+class ManualEntryView(AdminRequiredMixin, ManageRecordsMixin, FormView):
     required_permission = 'attendance.add'
     action_type = 'add'
     template_name = 'admin_panel/manual_entry.html'
@@ -747,6 +749,9 @@ class AttendanceDetailView(RoleRequiredMixin, DetailView):
             from django.http import HttpResponseForbidden
             return HttpResponseForbidden("Unauthorized to view attendance details.")
         return super().dispatch(request, *args, **kwargs)
+
+    def get_object(self, queryset=None):
+        return get_visible_attendance_or_403(self.request.user, self.get_queryset(), self.kwargs['pk'])
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
@@ -796,7 +801,7 @@ class AttendanceLocationsView(AdminRequiredMixin, View):
     required_permission = 'attendance.view'
     action_type = 'view'
     def get(self, request, pk):
-        attendance = get_object_or_404(Attendance, pk=pk)
+        attendance = get_visible_attendance_or_403(request.user, Attendance.objects.all(), pk)
         locations = attendance.locations.all().order_by('timestamp')
         return render(request, 'admin_panel/partials/location_timeline.html', {
             'locations': locations,
@@ -827,7 +832,7 @@ class SyntheticAttendance:
         return 'Absent'
 
 
-def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id=None, employee_queryset=None):
+def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id=None, employee_queryset=None, allowed_employee_ids=None):
     """
     Computes absent and unpunched approved-leave SyntheticAttendance records
     directly from canonical get_daily_report_data rows.
@@ -868,6 +873,7 @@ def get_absent_records(date_from=None, date_to=None, employee_id=None, branch_id
         employee_id=employee_id,
         branch_id=branch_id,
         employee_queryset=employee_queryset,
+        allowed_employee_ids=allowed_employee_ids,
     )
 
     on_leave_emp_ids = {
@@ -2672,12 +2678,24 @@ class ExportReportExcelView(AdminRequiredMixin, View):
 # ─────────────────────────────────────────────────────────────────
 class OfficeScheduleView(AdminRequiredMixin, View):
     required_permission = 'schedule.view'
+    required_scope = DataScope.BRANCH  # self-service readers of the calendar have no business in the policies
     action_type = 'view'
     template_name = 'admin_panel/settings/schedule.html'
 
+    @staticmethod
+    def branches_for(user, permission, action):
+        """The whole company, or the user's own branch."""
+        scope = permission_scope(user, permission, action)
+        if is_company_wide(scope):
+            return Branch.objects.all()
+        profile = getattr(user, 'employee_profile', None)
+        if scope != DataScope.BRANCH or profile is None:
+            return Branch.objects.none()
+        return Branch.objects.filter(pk=_get_canonical_branch_id(profile))
+
     def get(self, request):
         from apps.attendance.models import AttendancePolicy
-        branches = Branch.objects.all()
+        branches = self.branches_for(request.user, 'schedule.view', 'view')
         schedules = []
         for branch in branches:
             schedule, created = OfficeSchedule.objects.get_or_create(
@@ -2746,6 +2764,8 @@ class OfficeScheduleView(AdminRequiredMixin, View):
             'open_branch': next((item['branch'].pk for item in schedules if str(item['branch'].pk) == asked), schedules[0]['branch'].pk if schedules else None),
             'week': ('saturday', 'sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday'),
             'global_policy': global_policy,
+            'can_edit_global': is_company_wide(permission_scope(request.user, 'schedule.edit', 'edit')),
+            'editable_branches': set(self.branches_for(request.user, 'schedule.edit', 'edit').values_list('pk', flat=True)),
             'tracking_choices': TRACKING_CHOICES,
             'leave_types': leave_types
         })
@@ -2753,6 +2773,9 @@ class OfficeScheduleView(AdminRequiredMixin, View):
     def post(self, request):
         from apps.attendance.models import AttendancePolicy
         branch_id = request.POST.get('branch_id')
+        if not is_company_wide(permission_scope(request.user, 'schedule.edit', 'edit')) and (
+                branch_id == 'global' or not self.branches_for(request.user, 'schedule.edit', 'edit').filter(pk=branch_id).exists()):
+            return self.handle_no_permission()
         if branch_id == 'global':
             policy, _ = AttendancePolicy.objects.get_or_create(branch=None)
             policy.photo_required = request.POST.get('photo_required') == 'true'
@@ -4223,7 +4246,7 @@ class ExportAbsentReportPDFView(AdminRequiredMixin, View):
         return response
 
 
-class AdminAddLeaveView(AdminRequiredMixin, CreateView):
+class AdminAddLeaveView(AdminRequiredMixin, ManageRecordsMixin, CreateView):
     required_permission = 'leave.add'
     action_type = 'add'
     template_name = 'admin_panel/reports/add_leave.html'
@@ -4235,9 +4258,8 @@ class AdminAddLeaveView(AdminRequiredMixin, CreateView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        from apps.employees.models import EmployeeProfile
         from apps.leave.models import LeaveType
-        context['employees'] = EmployeeProfile.objects.filter(is_active=True).order_by('full_name')
+        context['employees'] = context['form'].fields['employee'].queryset.select_related('branch')
         context['leave_types'] = LeaveType.objects.all().order_by('name')
         return context
 
@@ -4573,23 +4595,10 @@ from apps.attendance.models import Attendance
 from apps.notifications.models import log_audit
 from .forms import AdminLeaveBalanceForm, AdminAttendanceForm
 
-class AdminCRUDPermissionMixin:
-    codename = None
-
-    def dispatch(self, request, *args, **kwargs):
-        if not request.user.is_superuser:
-            res = PermissionEngine.evaluate(request.user, self.codename)
-            if not res.allowed:
-                raise PermissionDenied(f"Access Denied: Missing permission {self.codename}")
-        return super().dispatch(request, *args, **kwargs)
-
-
-class AdminLeaveRequestCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, CreateView):
+class AdminLeaveRequestCreateView(AdminRequiredMixin, ManageRecordsMixin, CreateView):
     required_permission = 'leave.add'
     action_type = 'add'
     model = LeaveRequest
-    required_permission = 'leave.add'
-    action_type = 'add'
     template_name = 'admin_panel/leave/crud/create_modal.html'
 
     def get_form_class(self):
@@ -4613,11 +4622,10 @@ class AdminLeaveRequestCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
         return redirect('leave:admin_dashboard')
 
 
-class AdminLeaveRequestUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, UpdateView):
+class AdminLeaveRequestUpdateView(AdminRequiredMixin, ManageRecordsMixin, UpdateView):
     required_permission = 'leave.edit'
     action_type = 'edit'
     model = LeaveRequest
-    codename = 'leave.edit'
     template_name = 'admin_panel/leave/crud/edit_modal.html'
 
     def get_form_class(self):
@@ -4641,13 +4649,12 @@ class AdminLeaveRequestUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
         return redirect('leave:admin_dashboard')
 
 
-class AdminLeaveRequestDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
+class AdminLeaveRequestDeleteView(AdminRequiredMixin, ManageRecordsMixin, View):
     required_permission = 'leave.delete'
     action_type = 'delete'
-    codename = 'leave.delete'
 
     def post(self, request, pk):
-        instance = get_object_or_404(LeaveRequest, pk=pk)
+        instance = self.get_managed_object_or_403(LeaveRequest.objects.all(), pk)
         log_audit(
             actor=request.user,
             action='leave_request_delete',
@@ -4661,11 +4668,10 @@ class AdminLeaveRequestDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
         return redirect('leave:admin_dashboard')
 
 
-class AdminLeaveBalanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, UpdateView):
+class AdminLeaveBalanceUpdateView(AdminRequiredMixin, ManageRecordsMixin, UpdateView):
     required_permission = 'leave.edit'
     action_type = 'edit'
     model = LeaveBalance
-    codename = 'leave.edit'
     template_name = 'admin_panel/leave/crud/balance_edit_modal.html'
 
     def get_form_class(self):
@@ -4685,12 +4691,10 @@ class AdminLeaveBalanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, 
         return redirect('leave:admin_balances')
 
 
-class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, CreateView):
+class AdminAttendanceCreateView(AdminRequiredMixin, ManageRecordsMixin, CreateView):
     required_permission = 'attendance.add'
     action_type = 'add'
     model = Attendance
-    required_permission = 'attendance.add'
-    action_type = 'add'
     template_name = 'admin_panel/attendance/crud/create_modal.html'
 
     def get_form_class(self):
@@ -4738,11 +4742,10 @@ class AdminAttendanceCreateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Cr
         return super().form_invalid(form)
 
 
-class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, UpdateView):
+class AdminAttendanceUpdateView(AdminRequiredMixin, ManageRecordsMixin, UpdateView):
     required_permission = 'attendance.edit'
     action_type = 'edit'
     model = Attendance
-    codename = 'attendance.edit'
     template_name = 'admin_panel/attendance/crud/edit_modal.html'
 
     def get_form_class(self):
@@ -4794,15 +4797,14 @@ class AdminAttendanceUpdateView(AdminRequiredMixin, AdminCRUDPermissionMixin, Up
         return super().form_invalid(form)
 
 
-class ApproveTimeCheckView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
+class ApproveTimeCheckView(AdminRequiredMixin, ManageRecordsMixin, View):
     required_permission = 'attendance.edit'
     action_type = 'edit'
-    codename = 'attendance.edit'
 
     def post(self, request, pk):
         from apps.attendance.models import AttendanceActivityLog, AttendanceAuditLog
 
-        attendance = get_object_or_404(Attendance, pk=pk)
+        attendance = self.get_managed_object_or_403(Attendance.objects.all(), pk)
         attendance.needs_time_review = False
         attendance.save(update_fields=['needs_time_review'])
 
@@ -4837,13 +4839,12 @@ class ApproveTimeCheckView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
         return redirect(came_from(request) or 'admin_panel:reports_daily')
 
 
-class AdminAttendanceDeleteView(AdminRequiredMixin, AdminCRUDPermissionMixin, View):
+class AdminAttendanceDeleteView(AdminRequiredMixin, ManageRecordsMixin, View):
     required_permission = 'attendance.delete'
     action_type = 'delete'
-    codename = 'attendance.delete'
 
     def post(self, request, pk):
-        instance = get_object_or_404(Attendance, pk=pk)
+        instance = self.get_managed_object_or_403(Attendance.objects.all(), pk)
         log_audit(
             actor=request.user,
             action='attendance_delete',

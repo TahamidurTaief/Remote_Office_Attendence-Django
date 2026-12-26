@@ -891,6 +891,10 @@ class RBACRegistryService:
         ('workflow.edit', 'Act on any workflow step'),
     ]
     OWNER_ROLES = ('system_owner', 'super_admin')
+    # What every employee needs to ask for leave and claim expenses. Scope OWN, unless the role already has a wider one.
+    SELF_SERVICE_PERMISSIONS = ('leave.view', 'leave.add', 'expense.view', 'expense.add')
+    SELF_SERVICE_ROLES = ('staff', 'employee', 'manager', 'project_manager', 'hr', 'finance', 'sales_executive',
+                          'sales_manager', 'service_engineer', 'crm_admin')
 
     @classmethod
     def safe_resolve_url(cls, route: str, fallback: str = "") -> str:

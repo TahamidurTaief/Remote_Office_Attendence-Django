@@ -262,3 +262,35 @@ def choose(options, value):
         found = re.search(r'\svalue="([^"]*)"', match.group(1))
         return f'<option{match.group(1)} selected>' if found and unescape(found.group(1)) == value else match.group(0)
     return mark_safe(_OPTION.sub(mark, html))
+
+
+@register.simple_tag(takes_context=True)
+def can_manage(context, codename, employee=None):
+    """
+    Whether an admin add/edit/delete/approve button leads anywhere for this user.
+
+        {% can_manage 'leave.edit' req.employee as can_edit %}   this person's records
+        {% can_manage 'leave.add' as can_add %}                  anybody's records
+    """
+    from apps.accounts.rbac_models import DataScope
+    from apps.attendance.scoping import can_manage_employee, permission_scope
+    user = getattr(context.get('request'), 'user', None)
+    if not user or not user.is_authenticated:
+        return False
+    action = codename.rsplit('.', 1)[-1]
+    if employee is None:
+        return permission_scope(user, codename, action) not in (None, DataScope.OWN)
+    return can_manage_employee(user, employee, codename, action)
+
+
+@register.simple_tag(takes_context=True)
+def can_company_wide(context, codename):
+    """For settings that apply to every branch, such as leave types."""
+    from apps.attendance.scoping import is_company_wide, permission_scope
+    return is_company_wide(permission_scope(getattr(context.get('request'), 'user', None), codename, codename.rsplit('.', 1)[-1]))
+
+
+@register.simple_tag(takes_context=True)
+def can_see(context, codename):
+    from apps.attendance.scoping import permission_scope
+    return permission_scope(getattr(context.get('request'), 'user', None), codename, codename.rsplit('.', 1)[-1]) is not None

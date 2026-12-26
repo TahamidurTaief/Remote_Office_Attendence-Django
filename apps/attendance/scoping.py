@@ -239,3 +239,51 @@ def get_scoped_employee_or_404(user, pk, permission_code='reports.view', action=
     if not emp:
         raise PermissionDenied("You do not have permission to access this employee's report.")
     return emp
+
+
+def permission_scope(user, permission_code, action='view'):
+    """The data scope ``user`` holds for the permission, or None without it."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return None
+    if user.is_superuser:
+        return DataScope.GLOBAL
+    result = PermissionEngine.evaluate(user, permission_code, action_type=action)
+    return result.data_scope if result.allowed else None
+
+
+def is_company_wide(scope):
+    return scope in (DataScope.COMPANY, DataScope.GLOBAL)
+
+
+def get_managed_employee_queryset(user, permission_code, action, include_inactive=False):
+    """
+    Employees whose attendance, leave and balances ``user`` may change on the admin pages.
+
+    Narrower than get_scoped_employee_queryset(): scope OWN is self-service and manages nobody, and below
+    COMPANY nobody manages their own records.
+    """
+    scope = permission_scope(user, permission_code, action)
+    if scope is None or scope == DataScope.OWN:
+        return EmployeeProfile.objects.none()
+    employees = get_scoped_employee_queryset(user, permission_code, action, include_inactive=include_inactive)
+    if is_company_wide(scope):
+        return employees
+    return employees.exclude(user=user).exclude(master_employee__user=user)
+
+
+def can_manage_employee(user, employee, permission_code, action):
+    """Whether ``user`` may change the records of ``employee``. The ids are read once per request."""
+    if employee is None:
+        return False
+    scope = permission_scope(user, permission_code, action)
+    if scope is None or scope == DataScope.OWN:
+        return False
+    if is_company_wide(scope):
+        return True
+    known = getattr(user, '_managed_employee_ids', None)
+    if known is None:
+        known = user._managed_employee_ids = {}
+    if permission_code not in known:
+        known[permission_code] = set(
+            get_managed_employee_queryset(user, permission_code, action, include_inactive=True).values_list('pk', flat=True))
+    return employee.pk in known[permission_code]

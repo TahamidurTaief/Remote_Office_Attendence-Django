@@ -21,6 +21,7 @@
                 {% csrf_token %}
                 <input type="hidden" name="branch_id" value="global">
 
+                <fieldset {% if not can_edit_global %}disabled{% endif %}>
                 <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                     <c-select id="global_photo_required" name="photo_required" label="Photo Required">
                         <option value="true" {% if global_policy.photo_required %}selected{% endif %}>Yes</option>
@@ -51,6 +52,7 @@
                         value="{{ global_policy.late_grace_minutes }}" required="true"
                         help="Minutes allowed after shift start before marked Late."></c-input>
                 </div>
+                </fieldset>
 
                 <div class="rounded-lg border border-amber-200 bg-amber-50/70 dark:border-amber-800/60 dark:bg-amber-950/30 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-200">
                     <strong>Shift Lifecycle Enforcement:</strong>
@@ -59,7 +61,7 @@
                 </div>
 
                 <div class="flex justify-end pt-3 border-t border-indigo-100 dark:border-slate-800">
-                    <c-button type="submit" variant="primary" label="Save Global Policy"></c-button>
+                    {% if can_edit_global %}<c-button type="submit" variant="primary" label="Save Global Policy"></c-button>{% endif %}
                 </div>
             </form>
         </c-card>
@@ -88,7 +90,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="branch_id" value="{{ branch.id }}">
 
-                    <div class="space-y-4">
+                    <fieldset class="space-y-4" {% if branch.pk not in editable_branches %}disabled{% endif %}>
                         <!-- Sub-section: Office Schedule -->
                         <div>
                             <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">Office Schedule & Timing</span>
@@ -174,10 +176,10 @@
                                 Checkout deadline enforcement (<code>shift_lifecycle_enforced</code>) defaults to <strong>off</strong> per branch (no checkout deadline enforcement). Opt in explicitly if strict shift checkout windows are required.
                             </div>
                         </div>
-                    </div>
+                    </fieldset>
 
                     <div class="flex justify-end pt-3 border-t" style="border-color:var(--border)">
-                        <c-button type="submit" variant="primary" label="Save {{ branch.name }} Settings"></c-button>
+                        {% if branch.pk in editable_branches %}<c-button type="submit" variant="primary" label="Save {{ branch.name }} Settings"></c-button>{% endif %}
                     </div>
                 </form>
             </c-card>

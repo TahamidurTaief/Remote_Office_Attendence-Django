@@ -7,7 +7,11 @@
             <c-slot name="actions">
                 <c-button href="{% url 'leave:admin_balances' %}" variant="secondary" icon="users" label="Balances" ></c-button>
                 <c-button href="{% url 'leave:admin_leave_types' %}" variant="secondary" icon="settings" label="Leave Types" ></c-button>
+                {% can_manage 'leave.add' as can_add %}{% if can_add %}
                 <c-button hx-get="{% url 'admin_panel:leave_request_create' %}" hx-target="#modal-container" variant="accent" size="sm" icon="plus" label="Add Leave"></c-button>
+                {% else %}
+                <c-button href="{% url 'leave:staff_request_create' %}" variant="accent" size="sm" icon="plus" label="Request Leave"></c-button>
+                {% endif %}
             </c-slot>
         </c-page-header>
         <!-- Stats grid -->

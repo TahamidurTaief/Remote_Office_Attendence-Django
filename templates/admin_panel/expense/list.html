@@ -84,7 +84,11 @@
              }
          }">
 
-        <c-page-header title="Expense Claims"></c-page-header>
+        <c-page-header title="Expense Claims">
+            <c-slot name="actions">
+                <c-button href="{% url 'expense:staff_expense_list' %}" variant="secondary" size="sm" icon="receipt" label="My Expenses"></c-button>
+            </c-slot>
+        </c-page-header>
 
         <div id="expense-results" data-ft-results class="space-y-4">
         <c-table id="admin-expense-table" table_class="ft-records">
@@ -314,7 +318,7 @@
             <c-slot name="footer">
                 <div class="flex items-center justify-between w-full gap-2 flex-wrap" x-show="drawerExpense" x-cloak>
                     {# Edit Button in Drawer #}
-                    <c-button type="button" variant="secondary" size="sm" icon="pencil" label="Edit Expense" @click="openEditModalFromDrawer()"></c-button>
+                    <div><template x-if="drawerExpense && drawerExpense.can_edit"><c-button type="button" variant="secondary" size="sm" icon="pencil" label="Edit Expense" @click="openEditModalFromDrawer()"></c-button></template></div>
 
                     <div class="flex items-center gap-1.5">
                         {# Quick Approve Form #}

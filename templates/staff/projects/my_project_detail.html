@@ -507,7 +507,7 @@
                                     </a>
                                     
                                     <!-- Delete (Trash) -->
-                                    <form action="{% url 'staff:my_project_delete_task' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.name|default:task.title }}”?">
+                                    <form action="{% url 'staff:my_project_delete_task' task.pk %}" method="POST" class="inline" data-confirm="Delete the task “{{ task.activity }}”?">
                                         {% csrf_token %}
                                         <button type="submit" 
                                                 class="p-1.5 bg-red-50 hover:bg-red-100 text-red-600 rounded-lg border border-red-200 transition-colors cursor-pointer flex items-center justify-center"

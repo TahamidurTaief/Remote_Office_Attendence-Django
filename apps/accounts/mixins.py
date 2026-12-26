@@ -103,3 +103,52 @@ class StaffRequiredMixin(RoleRequiredMixin):
 
 class PermissionRequiredMixin(RBACPermissionRequiredMixin):
     pass
+
+
+class ManageRecordsMixin:
+    """
+    For admin pages that add, change, delete or approve records of employees. Goes after AdminRequiredMixin.
+
+    Having the permission is not enough: scope OWN is refused, records outside the scope are refused, and below
+    COMPANY scope so are the person's own records.
+    """
+    employee_field = 'employee'
+
+    def dispatch(self, request, *args, **kwargs):
+        from apps.accounts.rbac_models import DataScope
+        from apps.attendance.scoping import permission_scope
+        scope = permission_scope(request.user, self.get_required_permission(), self.action_type)
+        if scope is None or scope == DataScope.OWN:
+            return self.handle_no_permission()
+        return super().dispatch(request, *args, **kwargs)
+
+    def managed_employees(self, include_inactive=False):
+        from apps.attendance.scoping import get_managed_employee_queryset
+        return get_managed_employee_queryset(
+            self.request.user, self.get_required_permission(), self.action_type, include_inactive=include_inactive)
+
+    def get_managed_object_or_403(self, queryset, pk):
+        """404 for a record that does not exist, 403 for one the user may not manage."""
+        from django.shortcuts import get_object_or_404
+        from apps.attendance.scoping import can_manage_employee
+        obj = get_object_or_404(queryset, pk=pk)
+        if not can_manage_employee(
+                self.request.user, getattr(obj, self.employee_field), self.get_required_permission(), self.action_type):
+            raise PermissionDenied('This record is outside your data scope.')
+        return obj
+
+    def get_object(self, queryset=None):
+        return self.get_managed_object_or_403(self.get_queryset() if queryset is None else queryset, self.kwargs['pk'])
+
+    def get_form(self, form_class=None):
+        """The employee choices are the managed employees, so a posted id outside them is refused as well."""
+        from django.db.models import Q
+        from apps.employees.models import EmployeeProfile
+        form = super().get_form(form_class)
+        if 'employee' in form.fields:
+            allowed = Q(pk__in=self.managed_employees().values('pk'))
+            current = getattr(form.instance, 'employee_id', None)
+            if form.instance.pk and current:
+                allowed |= Q(pk=current)  # somebody who has left since
+            form.fields['employee'].queryset = EmployeeProfile.objects.filter(allowed).order_by('full_name')
+        return form
