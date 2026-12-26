@@ -1,0 +1,15 @@
+{% if item %}
+<form method="post" action="{% url 'announcements:read' item.pk %}" hx-post="{% url 'announcements:read' item.pk %}" hx-target="#unread-announcement" hx-swap="innerHTML" hx-disabled-elt="find button" class="space-y-4">
+  {% csrf_token %}
+  <input type="hidden" name="shell" value="{% if request.user.role == 'staff' %}staff{% else %}admin{% endif %}">
+  <div class="space-y-2">
+    <h2 class="text-[17px] font-bold break-words" style="color:var(--text)">{{ item.title }}</h2>
+    <c-announcement-facts :item="item"></c-announcement-facts>
+  </div>
+  <div class="max-h-[50vh] overflow-y-auto" tabindex="0" role="region" aria-label="Text"><c-announcement-body :item="item"></c-announcement-body></div>
+  <div class="flex items-center justify-between gap-3 pt-3 border-t" style="border-color:var(--border)">
+    <span class="text-[12px]" style="color:var(--text-muted)">{% if left > 1 %}{{ left|add:"-1" }} more to read{% endif %}</span>
+    <c-button type="submit" icon="check">Got it</c-button>
+  </div>
+</form>
+{% endif %}

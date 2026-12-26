@@ -180,6 +180,7 @@ INSTALLED_APPS = [
     'apps.staff',
     'apps.admin_panel',
     'apps.notifications',
+    'apps.announcements',
     'apps.backups',
     'apps.crm',
     'apps.leave',

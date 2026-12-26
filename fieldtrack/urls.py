@@ -136,6 +136,7 @@ urlpatterns = [
     path('admin-panel/', include('apps.admin_panel.urls')),
     path('dashboard/', admin_panel_views.RoleBasedDashboardView.as_view(), name='dashboard'),
     path('notifications/', include('apps.notifications.urls')),
+    path('announcements/', include('apps.announcements.urls')),
     path('backups/', include('apps.backups.urls')),
     path('leave/', include('apps.leave.urls')),
     path('projects/', include('apps.projects.urls')),

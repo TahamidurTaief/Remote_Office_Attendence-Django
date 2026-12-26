@@ -42,11 +42,14 @@ class Notification(models.Model):
         ('crm_digest', 'Morning Summary'),
         ('crm_quotes', 'Quotations'),
         ('crm_service', 'AMC & Service'),
+        ('announcement', 'Announcement'),
+        ('notice', 'Notice'),
     ]
     CRM_TYPES = ('crm_leads', 'crm_followups', 'crm_digest', 'crm_quotes', 'crm_service')
     # What people without the notifications module see: their own work.
     TASK_TYPES = ('task_assigned', 'task_completed', 'task_delayed', 'task_updated', 'task_submitted', 'task_approved', 'task_rejected')
-    PERSONAL_TYPES = (*TASK_TYPES, 'project_activity', 'schedule_event', *CRM_TYPES)
+    BOARD_TYPES = ('announcement', 'notice')  # nobody can mute these
+    PERSONAL_TYPES = (*TASK_TYPES, 'project_activity', 'schedule_event', *CRM_TYPES, *BOARD_TYPES)
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,

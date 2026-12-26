@@ -13,6 +13,10 @@ Once logged in, the staff will see their daily summary.
 - **Total Hours:** Displays the exact hours worked today.
 - **History:** Shows their historical attendance record (Present, Absent, Late).
 
+### Notice board
+- New announcements and notices open in a dialog on the home screen. **Got it** marks one as read; closing the dialog does not, so it comes back.
+- **Notice board** on the home screen and in the menu keeps everything that is still valid, with its files.
+
 ## 3. How to Check-In / Check-Out
 1. **Check-In:** 
    - Click the big **Check In** button on the home screen.

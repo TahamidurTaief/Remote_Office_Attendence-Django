@@ -1,0 +1,30 @@
+{% load ui_tags %}
+<c-announcement-page title="Notice board" subtitle="Announcements and notices of the company">
+  <c-slot name="actions">{% if may_add %}<c-button href="{% url 'announcements:add' %}" icon="plus">Write</c-button>{% endif %}</c-slot>
+  <div id="board-results" data-ft-results class="space-y-4">
+    {% if has_tabs %}
+    <nav class="flex gap-1 border-b overflow-x-auto" style="border-color:var(--border)" aria-label="Lists">
+      <c-tab-button href="{% url 'announcements:board' %}" label="For me" count="{{ unread_total }}" count_key="announcements" is_active="{% if tab == 'inbox' %}true{% endif %}"></c-tab-button>
+      <c-tab-button href="{% url 'announcements:board' %}?tab=mine" label="Written by us" is_active="{% if tab == 'mine' %}true{% endif %}"></c-tab-button>
+    </nav>
+    {% endif %}
+    <form method="get" class="ft-card p-3 grid grid-cols-2 lg:grid-cols-6 gap-3 items-end" role="search">
+      {% if tab == 'mine' %}<input type="hidden" name="tab" value="mine">{% endif %}
+      <div class="col-span-2"><label class="ft-label" for="board-q">Search</label><input class="ft-input" type="search" id="board-q" name="q" value="{{ used.q }}" maxlength="100" placeholder="Title or text"></div>
+      {% for filter in filters %}
+      <div class="min-w-0"><label class="ft-label" for="board-{{ filter.name }}">{{ filter.label }}</label>
+        <select class="ft-input" id="board-{{ filter.name }}" name="{{ filter.name }}"><option value="">All</option>{% for key, label in filter.choices %}<option value="{{ key }}"{% if key == filter.value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+      {% endfor %}
+      <div class="col-span-2 lg:col-span-6 flex justify-end gap-2">
+        {% if filtered %}<c-button variant="secondary" href="{% url 'announcements:board' %}{% if tab == 'mine' %}?tab=mine{% endif %}">Reset</c-button>{% endif %}
+        <c-button type="submit" variant="secondary" icon="filter">Filter</c-button>
+      </div>
+    </form>
+    {% if page_obj.object_list %}
+    <div class="ft-card overflow-hidden">{% for item in page_obj %}<c-announcement-row :item="item" mine="{% if tab == 'mine' %}1{% endif %}"></c-announcement-row>{% endfor %}</div>
+    {% if page_obj.paginator.num_pages > 1 %}<c-pagination :page_obj="page_obj"></c-pagination>{% endif %}
+    {% elif filtered %}<c-card><c-empty-state icon="search" title="Nothing matches" description="Try other words or remove a filter."></c-empty-state></c-card>
+    {% elif tab == 'mine' %}<c-card><c-empty-state icon="megaphone" title="Nothing written yet" description="Drafts, plans and everything you have published show up here."></c-empty-state></c-card>
+    {% else %}<c-card><c-empty-state icon="megaphone" title="The board is empty" description="Announcements and notices for you show up here."></c-empty-state></c-card>{% endif %}
+  </div>
+</c-announcement-page>

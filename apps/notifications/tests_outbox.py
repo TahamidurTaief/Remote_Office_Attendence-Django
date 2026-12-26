@@ -8,6 +8,7 @@ from datetime import timedelta
 from io import StringIO
 from unittest.mock import MagicMock, patch
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
@@ -145,6 +146,7 @@ class WorkerTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertTrue(outbox.state()['alive'])
 
+    @override_settings(STORAGES={**settings.STORAGES, 'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'}})  # CI: no collectstatic
     def test_settings_show_a_worker_that_stopped(self):
         self.client.force_login(get_user_model().objects.create_superuser(email='boss@example.com', password='x-Unit-7788'))
         page = reverse('settings:jobs')

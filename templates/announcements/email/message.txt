@@ -1,0 +1,19 @@
+{% load ui_tags %}{% autoescape off %}{% if reminder %}Reminder: please read this and confirm it.
+
+{% endif %}{% if item.priority == item.URGENT %}URGENT - {% elif item.priority == item.IMPORTANT %}IMPORTANT - {% endif %}{{ item.label }}
+{{ item.title }}
+{% if effective %}
+Applies: {{ effective }}
+{% endif %}
+Dear {{ person.get_full_name|default:"colleague" }},
+
+{{ item.body }}
+{% if item.attachment %}
+File: {{ item.attachment_name }} (open it in the application)
+{% endif %}{% if link %}
+Read and confirm: {{ link }}
+{% endif %}
+{% if item.author %}{{ item.author.get_full_name|default:item.author.email }}
+{% endif %}{{ company.name }}{% if company.address %}
+{{ company.address }}{% endif %}{% if company.phone %}
+{{ company.phone }}{% endif %}{% endautoescape %}

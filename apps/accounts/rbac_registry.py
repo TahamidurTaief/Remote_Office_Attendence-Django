@@ -874,6 +874,29 @@ class RBACRegistryService:
                 }
             ]
         },
+        {
+            'code': 'announcements',
+            'name': 'Announcements & Notices',
+            'icon': 'megaphone',
+            'sort_order': 15,
+            'submodules': [
+                {
+                    'code': 'announcement_menu',
+                    'name': 'Notice Board',
+                    'icon': 'megaphone',
+                    'menus': [
+                        {
+                            'code': 'notice_board',
+                            'name': 'Notice Board',
+                            'route': 'announcements:board',
+                            'fallback_url': '/announcements/',
+                            'description': 'Announcements and notices. The data scope of "Add" decides whom an author can address',
+                            'submenus': []
+                        },
+                    ]
+                }
+            ]
+        },
         {'code': 'reports', 'name': 'Reports & Analytics', 'icon': 'bar-chart-2', 'sort_order': 140, 'submodules': []},
         {'code': 'audit', 'name': 'Audit Log & Trash', 'icon': 'history', 'sort_order': 150, 'submodules': []},
         {'code': 'notifications', 'name': 'System Notifications', 'icon': 'bell', 'sort_order': 160, 'submodules': []},
@@ -893,6 +916,8 @@ class RBACRegistryService:
     OWNER_ROLES = ('system_owner', 'super_admin')
     # What every employee needs to ask for leave and claim expenses. Scope OWN, unless the role already has a wider one.
     SELF_SERVICE_PERMISSIONS = ('leave.view', 'leave.add', 'expense.view', 'expense.add')
+    # Every role that exists when the permission is introduced gets it once. An administrator can take it away again.
+    EVERYBODY_PERMISSIONS = ('announcements.view',)
     SELF_SERVICE_ROLES = ('staff', 'employee', 'manager', 'project_manager', 'hr', 'finance', 'sales_executive',
                           'sales_manager', 'service_engineer', 'crm_admin')
 
@@ -1217,6 +1242,12 @@ class RBACRegistryService:
                             permission=p,
                             defaults={'data_scope': DataScope.TEAM}
                         )
+
+        # Also roles an administrator has made. Wider scopes from above stay.
+        for perm in all_perms_to_grant:
+            if perm.pk in new_permission_ids and perm.codename in cls.EVERYBODY_PERMISSIONS:
+                for role in Role.objects.all():
+                    RolePermission.objects.get_or_create(role=role, permission=perm, defaults={'data_scope': DataScope.OWN})
 
         owner_roles = list(Role.objects.filter(code__in=cls.OWNER_ROLES))
         for codename, name in cls.SPECIAL_PERMISSIONS:

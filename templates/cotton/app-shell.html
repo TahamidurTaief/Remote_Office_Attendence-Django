@@ -279,7 +279,7 @@
   <div id="modal-container"></div>
 
   {% if request.user.is_authenticated %}
-  <script defer src="{% static 'js/notification_poller.js' %}?v=1.4"
+  <script defer src="{% static 'js/notification_poller.js' %}?v=1.5"
           data-feed-url="{% url 'notifications:feed' %}"
           data-push-config-url="{% url 'notifications:push_config' %}"
           data-push-subscription-url="{% url 'notifications:push_subscription' %}"

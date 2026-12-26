@@ -1,0 +1,11 @@
+{% comment %} c-announcement-facts: what kind it is, how urgent, from whom and when. Props: :item, unread, state (show its status). {% endcomment %}
+<c-vars item="" unread="" state="" />
+{% load ui_tags %}
+<div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px]" style="color:var(--text-muted)">
+  {% if unread %}<c-badge variant="primary" label="New" dot="1"></c-badge>{% endif %}
+  {% if item.priority == item.URGENT %}<c-badge variant="danger" label="Urgent"></c-badge>{% elif item.priority == item.IMPORTANT %}<c-badge variant="warning" label="Important"></c-badge>{% endif %}
+  <c-badge variant="neutral" label="{{ item.label }}"></c-badge>
+  {% if state %}<c-badge variant="{{ item.state_colour }}" label="{{ item.state }}"></c-badge>{% endif %}
+  {% if item.author %}<span>{{ item.author.get_full_name|default:item.author.email }}</span>{% endif %}
+  {% if item.published_at %}<span>{{ item.published_at|ft_datetime }}</span>{% elif item.publish_at and item.status == item.SCHEDULED %}<span>Goes out {{ item.publish_at|ft_datetime }}</span>{% endif %}
+</div>

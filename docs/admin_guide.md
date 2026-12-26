@@ -85,3 +85,10 @@ On the project detail page, administrators can update the following:
 - **Sign-off Blocks**: At the bottom of the project page, authorized parties (Project Manager, Site Engineer, Consultant, Client Representative) can register their sign-offs.
 - **Export PDF Work Plan Sheet**: Click the **Export Work Plan Sheet (PDF)** button at the top of the project detail page to download a clean, production-ready, styled PDF summarizing the current status, tasks checklist, progress logs, manpower requirements, materials list, and sign-offs.
 
+## 8. Announcements and Notices
+Open **Notice Board** in the menu.
+- **Who may write:** give a role or a person "Add" under *Announcements & Notices*. The data scope decides whom they can address: with "Branch" only people of their own branch, also when they choose "Everyone".
+- **After publishing:** changing or deleting what is published needs "Edit" or "Delete". The people it went to stay the same; somebody who joins later does not get it.
+- **Publish on / Take down on:** the background worker does both (see [scheduling.md](scheduling.md#background-worker)). Without the worker nothing goes out.
+- **Who has read it:** the page of an announcement lists readers, people without an email address, and reminds the others at most once an hour.
+- **Email:** name and logo come from Settings → Company, the mail server from Settings → Email.

@@ -85,6 +85,8 @@ STABLE_IDENTITY_RULES: dict[str, list[tuple[str, ...]]] = {
     "crm.SiteSurvey": [("uid",)],
     "crm.AMCContract": [("uid",)],
     "crm.AMCVisit": [("uid",)],
+    "announcements.Announcement": [("uid",)],
+    "announcements.Receipt": [("announcement", "user")],
     "crm.ServiceTicket": [("uid",)],
     "crm.Attachment": [("uid",)],
     "crm.SavedView": [("uid",)],

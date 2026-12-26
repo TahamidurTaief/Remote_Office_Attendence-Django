@@ -54,6 +54,8 @@ def notification_list(request):
             ('task_delayed', 'Task Delayed'),
             ('task_updated', 'Task Updated'),
             ('project_activity', 'Project Activity'),
+            ('announcement', 'Announcements'),
+            ('notice', 'Notices'),
             *crm_tabs,
         ]
     else:
@@ -74,6 +76,8 @@ def notification_list(request):
             ('task_delayed', 'Task Delayed'),
             ('task_updated', 'Task Updated'),
             ('project_activity', 'Project Activity'),
+            ('announcement', 'Announcements'),
+            ('notice', 'Notices'),
             ('role_changed', 'Role/Group Changed'),
             ('permission_changed', 'Permission Changed'),
             *crm_tabs,

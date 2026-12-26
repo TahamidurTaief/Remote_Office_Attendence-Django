@@ -19,7 +19,7 @@ from django.urls import NoReverseMatch, Resolver404, resolve, reverse
 
 AUTHENTICATED = 'authenticated'
 MY_PROJECTS = 'my_projects'  # project access or an active project-manager profile
-MAX_TOP_LEVEL = 9
+MAX_TOP_LEVEL = 10
 MAX_CHILDREN = 7
 
 
@@ -52,9 +52,13 @@ def _g(key, label, icon, *children, **extra):
     return NavItem(key, label, icon, children=tuple(children), **extra)
 
 
+NOTICE_BOARD = _i('notice_board', 'Notice Board', 'megaphone', 'announcements:board', 'announcements.view', 'announcements:',
+                  badge='announcements', search='announcement notice holiday policy news')
+
 ADMIN_NAV = (
     _i('dashboard', 'Home', 'layout-dashboard', 'admin_panel:dashboard', 'dashboard.view', 'dashboard',
        rbac='executive_dashboard', search='dashboard overview'),
+    NOTICE_BOARD,
     _g('crm', 'CRM', 'target',
        _i('crm_overview', 'Overview', 'layout-dashboard', 'crm:overview', 'crm.view', search='crm sales today'),
        _i('crm_leads', 'Leads', 'user-plus', 'crm:lead_list', 'crm.view', 'crm:lead_', badge='crm_leads',
@@ -174,6 +178,7 @@ ADMIN_NAV = (
 
 STAFF_NAV = (
     _i('staff_home', 'Home', 'home', 'staff:home', AUTHENTICATED, search='dashboard'),
+    NOTICE_BOARD,
     _i('staff_check_in', 'Check In / Out', 'clock', 'staff:check_in', AUTHENTICATED),
     _i('staff_attendance', 'Attendance History', 'calendar-check', 'staff:attendance', AUTHENTICATED),
     _i('staff_field_visit', 'Field Visit', 'map-pin', 'staff:field_visit', AUTHENTICATED),

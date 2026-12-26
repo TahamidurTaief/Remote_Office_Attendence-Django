@@ -1,5 +1,6 @@
 """Sidebar counters. One provider, one cache entry per user."""
 from django.core.cache import cache
+from django.db import transaction
 
 from .viewer import viewer_key
 
@@ -11,7 +12,14 @@ def cache_key(user_id):
 
 
 def invalidate(user_id):
-    cache.delete_many([f'{cache_key(user_id)}:{shell}' for shell in PROVIDERS])
+    invalidate_many([user_id])
+
+
+def invalidate_many(user_ids):
+    """After the commit, or a page opened meanwhile would keep the old counters."""
+    keys = [f'{cache_key(user_id)}:{shell}' for user_id in user_ids for shell in PROVIDERS]
+    if keys:
+        transaction.on_commit(lambda: cache.delete_many(keys))
 
 
 def _allowed(user, codename):
@@ -61,10 +69,15 @@ def _crm_followups(user):
     return my_followups(user, _tenant(user)).count() if can(user, 'crm.view') else 0
 
 
+def _announcements(user):
+    from apps.announcements.services import unread
+    return unread(user, _tenant(user)).count()
+
+
 CRM = {'crm_leads': _crm_leads, 'crm_followups': _crm_followups}
 PROVIDERS = {
-    'admin': {'pending_leave': _pending_leave, 'pending_expense': _pending_expense, **CRM},
-    'staff': {'pending_tasks': _pending_tasks, **CRM},
+    'admin': {'pending_leave': _pending_leave, 'pending_expense': _pending_expense, 'announcements': _announcements, **CRM},
+    'staff': {'pending_tasks': _pending_tasks, 'announcements': _announcements, **CRM},
 }
 
 

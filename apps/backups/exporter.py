@@ -50,6 +50,7 @@ BUSINESS_APP_LABELS = (
     "branches",
     "admin_panel",
     "notifications",
+    "announcements",
     "backups",
     "leave",
     "projects",

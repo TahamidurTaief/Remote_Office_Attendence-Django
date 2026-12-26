@@ -64,4 +64,5 @@ jobs:
             apps.crm.tests.test_parallel \
             apps.accounts.tests_role_matrix \
             apps.notifications.tests_outbox \
+            apps.announcements.tests \
             --verbosity=2

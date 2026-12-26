@@ -299,7 +299,7 @@ class ProjectCottonUITests(TestCase):
         with CaptureQueriesContext(connection) as ctx:
             resp = self.client.get(url)
             self.assertEqual(resp.status_code, 200)
-        self.assertLessEqual(len(ctx.captured_queries), 25)
+        self.assertLessEqual(len(ctx.captured_queries), 26)  # one of them counts unread announcements for the menu, then it is cached
 
     # 7. Verification of Zero Raw Controls and Cotton Component Usage in Rendered Templates
     def test_templates_render_cotton_components_and_no_raw_controls(self):

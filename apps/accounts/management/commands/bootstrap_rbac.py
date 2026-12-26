@@ -227,7 +227,7 @@ class Command(BaseCommand):
         # After the wider grants above, which get_or_create leaves alone.
         for role in Role.objects.filter(code__in=RBACRegistryService.SELF_SERVICE_ROLES):
             for p in defaults_for(role):
-                if p.codename in RBACRegistryService.SELF_SERVICE_PERMISSIONS:
+                if p.codename in (*RBACRegistryService.SELF_SERVICE_PERMISSIONS, *RBACRegistryService.EVERYBODY_PERMISSIONS):
                     RolePermission.objects.get_or_create(role=role, permission=p, defaults={'data_scope': DataScope.OWN})
 
         Role.objects.filter(defaults_applied_at__isnull=True, code__in=[

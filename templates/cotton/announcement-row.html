@@ -1,0 +1,12 @@
+{% comment %} c-announcement-row: one entry of the board. Props: :item, mine (with status and readers) {% endcomment %}
+<c-vars item="" mine="" />
+<a href="{{ item.get_absolute_url }}" class="flex items-start gap-3 p-3 sm:p-4 border-b last:border-b-0 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors" style="border-color:var(--border)">
+  <span class="w-9 h-9 rounded-btn flex items-center justify-center shrink-0" style="background:var(--surface-2);color:var(--primary)"><i data-lucide="{{ item.icon }}" class="w-4 h-4"></i></span>
+  <span class="flex-1 min-w-0 space-y-1">
+    <span class="block text-[14px] {% if item.is_new %}font-bold{% else %}font-semibold{% endif %} break-words" style="color:var(--text)">{{ item.title }}</span>
+    <span class="text-[12px] line-clamp-2 break-words" style="color:var(--text-muted)">{{ item.body|truncatechars:200 }}</span>
+    <c-announcement-facts :item="item" unread="{% if item.is_new %}1{% endif %}" state="{{ mine }}"></c-announcement-facts>
+  </span>
+  {% if mine and item.is_public %}<span class="shrink-0 text-right text-[12px]" style="color:var(--text-muted)"><strong class="block text-[14px]" style="color:var(--text)">{{ item.read_count }}/{{ item.people_count }}</strong>read</span>
+  {% elif item.attachment %}<i data-lucide="paperclip" class="w-4 h-4 shrink-0" style="color:var(--text-muted)" aria-label="With a file"></i>{% endif %}
+</a>

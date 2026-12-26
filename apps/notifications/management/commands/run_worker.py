@@ -1,4 +1,4 @@
-"""Sends what waits in the outbox: emails and push messages. Runs beside the web server until it is stopped."""
+"""Sends what waits in the outbox (emails, push messages), and publishes and takes down announcements on time. Runs beside the web server until it is stopped."""
 import logging
 import signal
 import threading
@@ -8,6 +8,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import DatabaseError, InterfaceError, close_old_connections, connection
 from django.utils import timezone
 
+from apps.announcements.services import run_due
 from apps.notifications import outbox
 
 logger = logging.getLogger(__name__)
@@ -46,6 +47,7 @@ class Command(BaseCommand):
         outbox.beat(started)
         outbox.tidy()
         if once:
+            run_due()
             self.stdout.write(f'{outbox.drain()} messages handled.')
             outbox.beat(started)
             return
@@ -64,6 +66,7 @@ class Command(BaseCommand):
             try:
                 close_old_connections()
                 outbox.beat(started)
+                run_due()
                 if time.monotonic() - tidied > TIDY_SECONDS:
                     outbox.tidy()
                     tidied = time.monotonic()

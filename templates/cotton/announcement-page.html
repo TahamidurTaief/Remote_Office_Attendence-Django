@@ -1,0 +1,12 @@
+{% comment %} c-announcement-page: shell of the notice board pages. Props: title, subtitle, back_href, back_label. Slots: actions, default. {% endcomment %}
+<c-vars title="" subtitle="" back_href="" back_label="Notice board" />
+<c-app-shell page_title="{{ title }}" active_href="{{ request.path }}" shell_type="{% if request.user.role == 'staff' %}staff{% else %}admin{% endif %}">
+  <c-page-container>
+    {% if back_href %}<a href="{{ back_href }}" class="inline-flex items-center gap-1 min-h-[44px] sm:min-h-0 text-[12px] ft-link"><i data-lucide="chevron-left" class="w-3.5 h-3.5"></i>{{ back_label }}</a>{% endif %}
+    <c-page-header title="{{ title }}" subtitle="{{ subtitle }}" icon="megaphone" extra_class="{% if not back_href %}ft-page-top{% endif %}">
+      <c-slot name="actions">{{ actions }}</c-slot>
+    </c-page-header>
+    <c-messages></c-messages>
+    {{ slot }}
+  </c-page-container>
+</c-app-shell>

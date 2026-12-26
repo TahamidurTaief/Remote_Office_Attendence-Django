@@ -1,0 +1,5 @@
+{% if item %}
+<c-modal id="unread-announcements" title="New for you" size="lg" static="1">{# opened by static/js/app_shell.js, as everything in #modal-container #}
+  <div id="unread-announcement">{% include 'announcements/_current.html' %}</div>
+</c-modal>
+{% endif %}

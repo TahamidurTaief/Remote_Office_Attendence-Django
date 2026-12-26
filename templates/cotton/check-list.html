@@ -1,0 +1,10 @@
+{% comment %} c-check-list: several choices as a scrolling list of checkboxes. Props: :field (CheckboxSelectMultiple), empty {% endcomment %}
+<c-vars field="" empty="There is nothing to choose." />
+<fieldset class="min-w-0">
+  <legend class="ft-label">{{ field.label }}</legend>
+  <div class="max-h-60 overflow-y-auto rounded-btn border p-2 grid sm:grid-cols-2 gap-x-4" style="border-color:var(--border)">
+    {% for choice in field %}<label class="flex items-center gap-2.5 min-h-[44px] sm:min-h-[32px] text-[13px] cursor-pointer min-w-0" style="color:var(--text)"><input type="checkbox" class="ft-checkbox" name="{{ field.html_name }}" value="{{ choice.data.value }}"{% if choice.data.selected %} checked{% endif %}><span class="truncate">{{ choice.choice_label }}</span></label>
+    {% empty %}<p class="text-[12px]" style="color:var(--text-muted)">{{ empty }}</p>{% endfor %}
+  </div>
+  {% for error in field.errors %}<p class="ft-error-text">{{ error }}</p>{% endfor %}
+</fieldset>

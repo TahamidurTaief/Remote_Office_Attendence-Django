@@ -58,6 +58,7 @@ mail server. `docker-entrypoint.sh` starts it beside Gunicorn and starts it agai
 - Login codes, password resets and quotations to customers are still sent at once, because the page needs the result.
 - `RUN_WORKER=0` leaves the worker out of a container, `WORKER_THREADS` (2) is how many messages it sends at the same time.
 - On a server without Docker (cPanel): run it under a supervisor, or schedule `python manage.py run_worker --once` every minute.
+- Every 15 seconds it also publishes announcements that are due and takes down those that have expired.
 - Settings → Data & Audit → Scheduled Jobs shows its last sign of life and what is waiting.
 
 ## Checking them

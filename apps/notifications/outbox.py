@@ -144,12 +144,21 @@ def _finish(message, status, problem=None):
 
 
 def _email(payload):
-    from django.core.mail import EmailMessage, get_connection
+    from django.core.mail import EmailMessage
     try:
-        mail_server = get_connection()
-        message = EmailMessage(' '.join(payload['subject'].split()), payload['message'], settings.DEFAULT_FROM_EMAIL, [payload['to']], connection=mail_server)
+        message = EmailMessage(' '.join(payload['subject'].split()), payload['message'], settings.DEFAULT_FROM_EMAIL, [payload['to']])
+    except KeyError as problem:
+        raise GiveUp from problem
+    send_email(message)
+
+
+def send_email(message):
+    """Hands one message to the mail server and tells apart what certainly did not leave. For handlers."""
+    from django.core.mail import get_connection
+    try:
+        mail_server = message.connection = get_connection()
         message.message()
-    except (ValueError, KeyError) as problem:  # an impossible address or header
+    except ValueError as problem:  # an impossible address or header
         raise GiveUp from problem
     except Exception as problem:
         raise NotSent from problem
@@ -192,7 +201,18 @@ def _web_push_device(payload):
         push(device, notification_payload(row))
 
 
-HANDLERS = {'email': _email, 'web_push': _web_push, 'web_push_device': _web_push_device}
+def _announcement(payload):
+    from apps.announcements.services import deliver
+    deliver(payload)
+
+
+def _announcement_email(payload):
+    from apps.announcements.services import deliver_email
+    deliver_email(payload)
+
+
+HANDLERS = {'email': _email, 'web_push': _web_push, 'web_push_device': _web_push_device,
+            'announcement': _announcement, 'announcement_email': _announcement_email}
 
 
 # ── Looking after it ─────────────────────────────────────────────────────

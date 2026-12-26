@@ -401,7 +401,7 @@
 
     function receive(items) {
       items.forEach((item) => {
-        if (item.type === 'schedule_event' || (typeof item.type === 'string' && item.type.startsWith('task'))) {
+        if (['schedule_event', 'announcement', 'notice'].includes(item.type) || (typeof item.type === 'string' && item.type.startsWith('task'))) {
           showDeviceNotification(item);
         }
       });
@@ -539,6 +539,9 @@
         requestDeviceNotificationPermission();
       }
     });
+
+    // "Got it" on an announcement also settles its notification (apps/announcements/views.py).
+    document.addEventListener('ft:bell', (event) => updateNotifBadge(event.detail.unread));
 
     // Initial bootstrap / poll and schedule interval
     if (!document.hidden) showHeld();

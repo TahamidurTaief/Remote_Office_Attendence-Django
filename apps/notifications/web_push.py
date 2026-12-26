@@ -24,6 +24,8 @@ ALLOWED_PUSH_NOTIFICATION_TYPES = {
     'crm_digest',
     'crm_quotes',
     'crm_service',
+    'announcement',
+    'notice',
 }
 
 

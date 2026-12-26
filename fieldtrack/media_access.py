@@ -31,6 +31,7 @@ PRIVATE_MEDIA_PREFIXES = (
     'expenses/',
     'projects/task_attachments/',
     'crm/',
+    'announcements/',  # only through announcements:attachment
 )
 
 _UNSAFE_FILENAME_RE = re.compile(r'[\r\n\x00-\x1f\x7f"\\/:*?<>|]+')

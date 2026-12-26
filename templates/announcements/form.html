@@ -1,0 +1,40 @@
+{% url 'announcements:board' as board_url %}
+<c-announcement-page title="{% if is_new %}Write an announcement or notice{% else %}Edit{% endif %}" back_href="{% if is_new %}{{ board_url }}{% else %}{{ item.get_absolute_url }}{% endif %}" back_label="{% if is_new %}Notice board{% else %}Back{% endif %}">
+  <form method="post" enctype="multipart/form-data" class="max-w-3xl space-y-4" x-data="ftDirtyForm" novalidate>
+    {% csrf_token %}
+    <c-form-error-summary :form="form" title="Nothing was saved. Check these fields:"></c-form-error-summary>
+    <div class="ft-card p-4 grid gap-4 sm:grid-cols-3" x-data="{ kind: '{{ form.kind.value|escapejs }}' }" @change="if ($event.target.name === 'kind') kind = $event.target.value">
+      <c-form-field :field="form.kind"></c-form-field>
+      <div x-show="kind === 'notice'" x-cloak><c-form-field :field="form.type"></c-form-field></div>
+      <c-form-field :field="form.priority"></c-form-field>
+      <c-form-field :field="form.title" extra_class="sm:col-span-3"></c-form-field>
+      <c-form-field :field="form.body" extra_class="sm:col-span-3"></c-form-field>
+      <c-form-field :field="form.effective_from"></c-form-field>
+      <c-form-field :field="form.effective_to"></c-form-field>
+      <div class="sm:col-span-3 space-y-1">
+        <c-form-field :field="form.attachment"></c-form-field>
+        {% if item.attachment_name %}<p class="text-[12px]" style="color:var(--text-muted)">Now: {{ item.attachment_name }}. A new file takes its place.</p><c-form-field :field="form.remove_attachment"></c-form-field>{% endif %}
+      </div>
+    </div>
+    {% if form.audience_is_open %}
+    <div class="ft-card p-4 space-y-4" x-data="{ audience: '{{ form.audience.value|escapejs }}' }" @change="if ($event.target.name === 'audience') audience = $event.target.value">
+      <c-form-field :field="form.audience"></c-form-field>
+      <div x-show="audience === 'branches'" x-cloak><c-check-list :field="form.branches" empty="You cannot address any branch."></c-check-list></div>
+      <div x-show="audience === 'departments'" x-cloak><c-check-list :field="form.departments" empty="You cannot address any department."></c-check-list></div>
+      <div x-show="audience === 'people'" x-cloak><c-employee-picker label="Chosen people" name="people" error="{{ form.people.errors.0 }}">{{ form.people }}</c-employee-picker></div>
+      <c-form-field :field="form.send_email"></c-form-field>
+    </div>
+    {% elif item.is_public %}<c-alert message="It has been published, so the people it went to stay the same. Nobody is told about a change; use a reminder if it matters."></c-alert>
+    {% else %}<c-alert message="Only its author chooses who gets it and publishes it."></c-alert>{% endif %}
+    <div class="ft-card p-4 grid gap-4 sm:grid-cols-2">
+      {% if form.publish_at %}<c-form-field :field="form.publish_at"></c-form-field>{% endif %}
+      <c-form-field :field="form.expires_at"></c-form-field>
+    </div>
+    {% if may_publish %}
+    <div class="ft-stick sticky bottom-0 z-20 flex flex-wrap items-center justify-end gap-2 p-3 rounded-card border shadow-lg" style="background:var(--surface);border-color:var(--border)">
+      <c-button type="submit" variant="secondary" name="action" value="draft">Save as draft</c-button>
+      <c-button type="submit" icon="send" name="action" value="publish">Publish</c-button>
+    </div>
+    {% else %}<c-save-bar always="1" label="Save changes" cancel_href="{{ item.get_absolute_url }}"></c-save-bar>{% endif %}
+  </form>
+</c-announcement-page>

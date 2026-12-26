@@ -1,0 +1,3 @@
+{% comment %} c-announcement-dialog: shows what is unread, one after the other. Fetched after the page, so a dashboard is not slower for it.
+   It opens in the shell's own container: inside the page the bottom bar of a phone would cover its button. {% endcomment %}
+<div hx-get="{% url 'announcements:unread' %}" hx-trigger="load" hx-target="#modal-container" hx-swap="innerHTML"></div>
