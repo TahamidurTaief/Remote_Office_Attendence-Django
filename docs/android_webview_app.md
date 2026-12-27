@@ -147,4 +147,4 @@ adb reverse tcp:8000 tcp:8000
 DEBUG_BASE_URL=http://localhost:8000 ./gradlew connectedDebugAndroidTest
 ```
 
-App ta phone e age theke thakle uninstall kore nin; test notun install dhore cholay. GPS er jonno emulator e `adb emu geo fix 90.4125 23.8103` lagbe. **Asol Firebase message ei test e nei**, karon project er file repo te nei; upor er 6 number dhap hat e korte hobe.
+Test version er nam `bd.com.athome.attendence.twa.localtest`, tai phone er asol app er pashe boshe, seta muche na. Test cholar shomoy phone dhorben na. GPS er jonno emulator e `adb emu geo fix 90.4125 23.8103` lagbe. **Asol Firebase message ei test e nei**, karon project er file repo te nei; upor er 6 number dhap hat e korte hobe.

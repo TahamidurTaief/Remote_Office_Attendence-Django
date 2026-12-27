@@ -54,6 +54,10 @@ final class Permissions {
     }
 
     void ask(String[] permissions, Answer whenAnswered) {
+        ask(permissions, whenAnswered, false);
+    }
+
+    private void ask(String[] permissions, Answer whenAnswered, boolean nextInLine) {
         if (isGranted(permissions)) {
             whenAnswered.on(true);
             return;
@@ -64,7 +68,7 @@ final class Permissions {
             return;
         }
         open.put(permissions, new ArrayList<>(Collections.singletonList(whenAnswered)));
-        enqueue(() -> {
+        Runnable question = () -> {
             if (isGranted(permissions)) { // allowed in the settings meanwhile
                 tell(permissions, true);
                 next();
@@ -72,7 +76,12 @@ final class Permissions {
             }
             asked = permissions;
             launcher.launch(permissions);
-        });
+        };
+        if (nextInLine) { // called from an open dialog, which goes on with the line when it closes
+            waiting.addFirst(question);
+        } else {
+            enqueue(question);
+        }
     }
 
     private void tell(String[] permissions, boolean granted) {
@@ -105,7 +114,7 @@ final class Permissions {
                     if (granted) {
                         whenAllowed.run();
                     }
-                }))
+                }, true)) // before whatever else waits: the person just agreed to this one
                 .setNegativeButton(R.string.not_now, null));
         });
     }

@@ -34,6 +34,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import androidx.test.uiautomator.By;
 import androidx.test.uiautomator.BySelector;
+import androidx.test.uiautomator.StaleObjectException;
 import androidx.test.uiautomator.UiDevice;
 import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
@@ -68,11 +69,11 @@ public class AppTest {
     private static final long WAIT = 30_000;
     private static final BySelector ALLOW = By.res(Pattern.compile(".*:id/permission_allow(_foreground_only)?_button"));
     private static final BySelector DENY = By.res(Pattern.compile(".*:id/permission_deny(_and_dont_ask_again)?_button"));
-    private static final BySelector OPEN_SETTINGS = By.text(Pattern.compile("(?i)open settings")).pkg("bd.com.athome.attendence.twa");
 
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
     private final Context context = instrumentation.getTargetContext();
     private final UiDevice phone = UiDevice.getInstance(instrumentation);
+    private final BySelector openSettings = By.text(Pattern.compile("(?i)open settings")).pkg(context.getPackageName());
     private ActivityScenario<MainActivity> scenario;
     private MainActivity activity;
 
@@ -96,10 +97,11 @@ public class AppTest {
     }
 
     @After
-    public void close() {
+    public void close() throws Exception {
         if (scenario != null) {
             scenario.close();
         }
+        phone.executeShellCommand("cmd statusbar collapse"); // or it would cover the next test
     }
 
     // ── The story ───────────────────────────────────────────────────────
@@ -125,15 +127,22 @@ public class AppTest {
         until("location.pathname === '/staff/home/' && !!window.ftApp && document.readyState === 'complete'");
         assertEquals("an app session has no idle lock", "true", run("document.documentElement.outerHTML.includes('ftLockScreen(0')"));
 
-        // The home page asks for the location at once. One question at a time: the one about notifications waits for the answer.
-        assertNotNull("the question about the location", phone.wait(Until.findObject(DENY), WAIT));
+        // Notifications and the location are both asked for now, in either order but one at a time. Notifications with our reason first.
         BySelector reason = By.text(context.getString(R.string.notifications_title));
-        assertFalse(phone.hasObject(reason));
-        click(DENY);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            assertNotNull("the reason comes before the question of Android", phone.wait(Until.findObject(reason), WAIT));
-            click(By.text(Pattern.compile("(?i)" + context.getString(R.string.notifications_allow))));
-            click(ALLOW);
+        boolean news = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU, location = true;
+        long end = SystemClock.uptimeMillis() + WAIT;
+        while (news || location) {
+            assertTrue("still to be asked: " + (news ? "notifications " : "") + (location ? "location" : ""), SystemClock.uptimeMillis() < end);
+            if (news && phone.hasObject(reason)) {
+                assertFalse("two questions at once", phone.hasObject(DENY));
+                click(By.text(Pattern.compile("(?i)" + context.getString(R.string.notifications_allow))));
+                click(ALLOW);
+                news = false;
+            } else if (phone.hasObject(DENY)) {
+                click(DENY);
+                location = false;
+            }
+            SystemClock.sleep(250);
         }
         waitFor("notifications", () -> NotificationManagerCompat.from(context).areNotificationsEnabled());
     }
@@ -142,7 +151,7 @@ public class AppTest {
     public void b_refusedForGoodOffersTheSettings() throws Exception {
         open("/staff/check-in/");
         click(DENY); // the location for the second time, see a_
-        click(OPEN_SETTINGS);
+        click(openSettings);
         assertTrue(phone.wait(Until.hasObject(By.pkg("com.android.settings").depth(0)), WAIT));
         allow("ACCESS_COARSE_LOCATION");
         allow("ACCESS_FINE_LOCATION");
@@ -152,10 +161,10 @@ public class AppTest {
         until("document.querySelector('#step-gps-text').textContent.includes('Ready')");
         tap("#step-photo-card");
         click(DENY);
-        assertFalse("the first refusal is not final", phone.wait(Until.hasObject(OPEN_SETTINGS), 1500));
+        assertFalse("the first refusal is not final", phone.wait(Until.hasObject(openSettings), 1500));
         tap("#step-photo-card");
         click(DENY);
-        assertNotNull(phone.wait(Until.findObject(OPEN_SETTINGS), WAIT));
+        assertNotNull(phone.wait(Until.findObject(openSettings), WAIT));
     }
 
     @Test
@@ -230,13 +239,15 @@ public class AppTest {
     public void g_backClosesThenReturnsThenLeaves() throws Exception {
         allowEverything();
         open("/staff/home/");
-        go("/staff/check-in/");
+        tap("#ft-mobile-bottom-nav [data-tab=attendance]"); // with a finger, as the back button skips pages that nobody touched
+        until("location.pathname === '/staff/attendance/'");
+        SystemClock.sleep(1000);
         tap("button[aria-label=\"Notifications\"]");
         until("[...document.querySelectorAll('.fixed.inset-0')].some((part) => part.offsetWidth > 0 && getComputedStyle(part).visibility !== 'hidden')");
         SystemClock.sleep(600);
         phone.pressBack();
         SystemClock.sleep(1500);
-        assertEquals("only the dialog closed", "true", run("location.pathname === '/staff/check-in/'"));
+        assertEquals("only the dialog closed", "true", run("location.pathname === '/staff/attendance/'"));
         phone.pressBack();
         until("location.pathname === '/staff/home/' && !!window.ftApp");
         SystemClock.sleep(1000);
@@ -338,7 +349,7 @@ public class AppTest {
 
     /** With a finger: the camera only opens after a real touch. */
     private void tap(String selector) throws Exception {
-        String box = run("(() => { const part = document.querySelector('" + selector + "'); part.scrollIntoView({block: 'nearest'});"
+        String box = run("(() => { const part = [...document.querySelectorAll('" + selector + "')].find((one) => one.offsetWidth > 0); part.scrollIntoView({block: 'nearest'});"
                 + "const box = part.getBoundingClientRect(); return [(box.left + box.width / 2) * devicePixelRatio, (box.top + box.height / 2) * devicePixelRatio] })()");
         JSONArray point = new JSONArray(box);
         int[] corner = new int[2];
@@ -378,9 +389,17 @@ public class AppTest {
     }
 
     private void click(BySelector selector) {
-        UiObject2 part = phone.wait(Until.findObject(selector), WAIT);
-        assertNotNull("Not on the screen: " + selector, part);
-        part.click();
+        for (int attempt = 0; ; attempt++) {
+            UiObject2 part = phone.wait(Until.findObject(selector), WAIT);
+            assertNotNull("Not on the screen: " + selector, part);
+            try {
+                part.click();
+                break;
+            } catch (StaleObjectException moved) { // still sliding in
+                assertTrue("never stands still: " + selector, attempt < 5);
+                SystemClock.sleep(300);
+            }
+        }
         SystemClock.sleep(700);
     }
 
