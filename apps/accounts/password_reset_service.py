@@ -7,7 +7,6 @@ from email.mime.image import MIMEImage
 from django.conf import settings
 from django.contrib.auth.hashers import check_password, make_password
 from django.contrib.auth.password_validation import validate_password
-from django.contrib.sessions.models import Session
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives, get_connection
 from django.db import transaction
@@ -16,7 +15,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 
 from apps.audit.utils import get_trusted_client_ip
-from apps.accounts.models import CustomUser, LoginProtection, PasswordResetOTP, UserSession
+from apps.accounts.models import CustomUser, LoginProtection, PasswordResetOTP
 from apps.accounts.backends import get_identifier_query
 from apps.notifications.models import log_audit
 
@@ -340,17 +339,7 @@ class PasswordResetService:
             challenge.save(update_fields=["grant_consumed_at"])
 
             user.set_password(new_password)
-            user.save(update_fields=["password"])
-
-            UserSession.objects.filter(user=user, is_active=True).update(
-                is_active=False, logout_time=now
-            )
-            session_keys = list(
-                UserSession.objects.filter(user=user, session_key__isnull=False)
-                .values_list("session_key", flat=True)
-            )
-            if session_keys:
-                Session.objects.filter(session_key__in=session_keys).delete()
+            user.save(update_fields=["password"])  # ends every session, in the app and in browsers
 
             log_audit(user, "password_reset", summary="Password reset via verified OTP", ip=_client_ip(request))
             return True, None

@@ -606,18 +606,8 @@ class EmployeeEditForm(forms.ModelForm):
         if new_password:
             user.set_password(new_password)
             user.save()
-            from apps.accounts.models import UserSession
-            from django.contrib.sessions.models import Session
             from apps.audit.services import AuditService
             from apps.notifications.models import log_audit
-            from django.utils import timezone
-            now = timezone.now()
-            for sess in UserSession.objects.filter(user=user, is_active=True):
-                sess.is_active = False
-                sess.logout_time = now
-                sess.save(update_fields=['is_active', 'logout_time'])
-                if sess.session_key:
-                    Session.objects.filter(session_key=sess.session_key).delete()
             AuditService.log_event(
                 actor=self.actor if (self.actor and self.actor.is_authenticated) else None,
                 action="password_change",
@@ -1982,18 +1972,8 @@ class WizardStep4Form(forms.Form):
                 user.set_password(p1)
             user.save()
             if p1:
-                from apps.accounts.models import UserSession
-                from django.contrib.sessions.models import Session
                 from apps.audit.services import AuditService
                 from apps.notifications.models import log_audit
-                from django.utils import timezone
-                now = timezone.now()
-                for sess in UserSession.objects.filter(user=user, is_active=True):
-                    sess.is_active = False
-                    sess.logout_time = now
-                    sess.save(update_fields=['is_active', 'logout_time'])
-                    if sess.session_key:
-                        Session.objects.filter(session_key=sess.session_key).delete()
                 AuditService.log_event(
                     actor=self.actor if (self.actor and self.actor.is_authenticated) else None,
                     action="password_change",

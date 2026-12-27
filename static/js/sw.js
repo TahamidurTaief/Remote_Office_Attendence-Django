@@ -4,7 +4,7 @@
  * Business data and dynamic API endpoints are NEVER cached here.
  */
 
-const CACHE_NAME = 'fieldtrack-static-v15';
+const CACHE_NAME = 'fieldtrack-static-v16';
 const STAFF_SHELL_CACHE = 'fieldtrack-staff-shell-v1';
 const OFFLINE_URL = '/offline.html';
 const OFFLINE_SHELL_PAGES = ['/staff/home/', '/staff/check-in/'];
@@ -16,6 +16,8 @@ const STATIC_ASSETS = [
   '/static/js/sidebar.js',
   '/static/js/app_shell.js',
   '/static/js/page.js',
+  '/static/js/native_app.js',
+  '/static/css/native_app.css',
   '/static/js/navigation.js',
   '/static/js/panels.js',
   '/static/js/components.js',

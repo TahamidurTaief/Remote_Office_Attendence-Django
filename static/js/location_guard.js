@@ -186,6 +186,8 @@
                 } else if (document.visibilityState === 'visible' && document.getElementById('ft-needs-location')) {
                     if (this.isReady || this.state === 'granted') {
                         this.startWatch();
+                    } else if (window.ftApp && this.state === 'denied' && !window.ftApp.blocked('location')) {
+                        this.requestLocation(false); // back from the settings of the phone
                     }
                 }
             });
@@ -593,6 +595,17 @@
                         </li>
                     `;
                 }
+            }
+
+            // The app can open the settings of the phone; there is no address bar to tap on.
+            const blockedInApp = reason === 'denied' && Boolean(window.ftApp?.blocked('location'));
+            document.getElementById('loc-modal-settings-btn')?.classList.toggle('hidden', !blockedInApp);
+            if (reason === 'denied' && window.ftApp) {
+                if (descEl) descEl.textContent = 'Your location confirms where you check in and out. Please allow it for this app.';
+                const step = (number, text) => `<li class="flex items-start gap-2.5"><span class="w-5 h-5 rounded-full bg-primary/10 text-primary font-bold text-[11px] flex items-center justify-center shrink-0 mt-0.5">${number}</span><span>${text}</span></li>`;
+                if (guideStepsEl) guideStepsEl.innerHTML = blockedInApp
+                    ? step(1, 'Tap <strong>Open settings</strong>, then <strong>Permissions</strong> and <strong>Location</strong>.') + step(2, 'Choose <strong>Allow only while using the app</strong> and come back.')
+                    : step(1, 'Tap <strong>Verify Location</strong> below.') + step(2, 'Choose <strong>While using the app</strong>.');
             }
 
             modal.classList.remove('hidden');

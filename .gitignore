@@ -39,6 +39,9 @@ media/
 *.jks
 *.p12
 
+# Belongs to one Firebase project; CI writes it from a secret
+google-services.json
+
 # The generated SECRET_KEY and other files of the persistent volume
 /data/
 

@@ -7,6 +7,7 @@ from django.dispatch import receiver
 from django.utils import timezone
 from apps.accounts.rbac_models import RolePermission, UserRoleAssignment, UserPermissionOverride, Role
 from apps.accounts.engine import PermissionEngine
+from apps.accounts.sessions import end_all
 from apps.accounts.viewer import people_changed
 
 logger = logging.getLogger(__name__)
@@ -59,3 +60,15 @@ def invalidate_new_or_deleted_user_cache(sender, instance, created=True, **kwarg
     """SQLite reuses the id of a deleted user; the next account must not start with their cached rights."""
     if created:
         PermissionEngine.forget_account(instance.pk, instance.rbac_version)
+
+
+@receiver(post_save, sender='employees.Employee')
+@receiver(post_save, sender='employees.EmployeeProfile')
+def sign_out_disabled_staff(sender, instance, **kwargs):
+    """Somebody who may not sign in any more is signed out at once, in the app and in browsers."""
+    if sender.__name__ == 'Employee':
+        disabled = instance.is_suspended or not instance.is_login_allowed()
+    else:
+        disabled = not instance.is_active
+    if disabled and instance.user_id:
+        end_all(instance.user_id)

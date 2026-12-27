@@ -3,4 +3,4 @@
   Client-side inactivity detection and full-screen lock overlay.
   Session validity is checked by the shared poller (static/js/notification_poller.js).
 {% endcomment %}
-<div x-data="ftLockScreen({% if request.user.is_authenticated %}{{ request.user.idle_timeout_minutes|default:30 }}{% else %}30{% endif %}, {lock: '{% url 'accounts:workspace_lock' %}', unlock: '{% url 'accounts:workspace_unlock' %}', who: '{{ request.user.email|default:request.user.phone|escapejs }}'})" class="relative"><div x-ref="panel"></div></div>{# the overlay itself: static/js/panels.js #}
+<div x-data="ftLockScreen({% if request.ft_app_session %}0{% elif request.user.is_authenticated %}{{ request.user.idle_timeout_minutes|default:30 }}{% else %}30{% endif %}, {lock: '{% url 'accounts:workspace_lock' %}', unlock: '{% url 'accounts:workspace_unlock' %}', who: '{{ request.user.email|default:request.user.phone|escapejs }}'})" class="relative"><div x-ref="panel"></div></div>{# the overlay itself: static/js/panels.js #}

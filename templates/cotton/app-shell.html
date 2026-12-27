@@ -67,6 +67,8 @@
   {% tailwind_css %}
   <link rel="preload" href="{% static 'css/fonts/Inter-VariableFont_opsz,wght.woff2' %}" as="font" type="font/woff2" crossorigin>
 
+  {% include "partials/native_app.html" %}
+
   {# ── Scripts (100% Local Vendor Assets - Zero External Network Latency) ── #}
   <script defer src="{% static 'js/csrf_provider.js' %}"></script>
   <script defer src="{% static 'vendor/htmx.min.js' %}"></script>
@@ -279,7 +281,7 @@
   <div id="modal-container"></div>
 
   {% if request.user.is_authenticated %}
-  <script defer src="{% static 'js/notification_poller.js' %}?v=1.5"
+  <script defer src="{% static 'js/notification_poller.js' %}?v=1.6"
           data-feed-url="{% url 'notifications:feed' %}"
           data-push-config-url="{% url 'notifications:push_config' %}"
           data-push-subscription-url="{% url 'notifications:push_subscription' %}"

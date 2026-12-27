@@ -155,8 +155,9 @@ class TWAPWAManifestAndAssetLinksTests(TestCase):
             android_manifest = f.read()
 
         self.assertIn('applicationId "bd.com.athome.attendence.twa"', gradle_text)
-        self.assertIn('versionCode 5', gradle_text)
-        self.assertIn('versionName "2.0.0"', gradle_text)
+        self.assertIn('versionCode 7', gradle_text)
+        self.assertIn('versionName "2.2.0"', gradle_text)
+        self.assertNotIn('findProperty', gradle_text)  # the signing key comes from the environment only
         self.assertNotIn('androidbrowserhelper', gradle_text)
         self.assertIn('androidx.webkit:webkit', gradle_text)
         self.assertIn('androidx.swiperefreshlayout:swiperefreshlayout', gradle_text)

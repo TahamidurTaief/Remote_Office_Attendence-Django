@@ -12,4 +12,32 @@
     <string name="shortcut_leave_long">Leave Requests</string>
     <string name="shortcut_attendance_short">Attendance</string>
     <string name="shortcut_attendance_long">Attendance History</string>
+
+    <string name="channel_announcements">Announcements</string>
+    <string name="channel_announcements_text">News and notices from the company</string>
+    <string name="channel_tasks">Tasks</string>
+    <string name="channel_tasks_text">Your tasks, schedule and customers</string>
+    <string name="channel_attendance">Attendance</string>
+    <string name="channel_attendance_text">Reminders to check in and out</string>
+
+    <string name="notifications_title">Turn on notifications?</string>
+    <string name="notifications_reason">You hear about new tasks, announcements and a forgotten check-out, even when the app is closed.</string>
+    <string name="notifications_allow">Turn on</string>
+    <string name="not_now">Not now</string>
+    <string name="camera_blocked_title">Camera is blocked</string>
+    <string name="camera_blocked_text">The attendance photo needs the camera. Open settings, tap Permissions and allow the camera.</string>
+    <string name="location_blocked_title">Location is blocked</string>
+    <string name="location_blocked_text">Check-in and check-out need your location. Open settings, tap Permissions and allow the location.</string>
+    <string name="open_settings">Open settings</string>
+
+    <string name="choose_file">Choose a file</string>
+    <string name="no_camera_app">No camera app was found on this phone</string>
+    <string name="no_file_app">No app to choose files was found</string>
+    <string name="downloading">Downloading %1$s</string>
+    <string name="download_failed">The file could not be downloaded</string>
+    <string name="file_saved">File saved</string>
+    <string name="open">Open</string>
+    <string name="close">Close</string>
+    <string name="no_app_for_file">No app on this phone opens this file. It is in Downloads.</string>
+    <string name="back_again">Abar back chaple bondho hobe</string>
 </resources>

@@ -4,13 +4,27 @@ on:
   push:
     branches:
       - main
-    paths:
+    paths: &app
       - 'app/**'
       - 'build.gradle'
       - 'settings.gradle'
       - 'gradle.properties'
+      - 'static/js/native_app.js'
+      - 'static/css/native_app.css'
+      - 'templates/partials/native_app.html'
+      - 'apps/accounts/sessions.py'
+      - 'apps/accounts/middleware.py'
       - '.github/workflows/android-apk.yml'
+  pull_request:
+    paths: *app
   workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build-apk:
@@ -32,28 +46,35 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Decode release keystore if configured
-        id: keystore
+      # Both files are optional: without the key the release is not signed, without the Firebase file the app gets no messages while closed.
+      - name: Decode release keystore and Firebase file if configured
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 --decode > android.keystore
-            echo "KEYSTORE_PATH=$(pwd)/android.keystore" >> "$GITHUB_ENV"
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/android.keystore"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/android.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::notice title=APK::No KEYSTORE_BASE64 secret here: the release APK is unsigned, install the debug APK for tests"
+          fi
+          if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+            printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
           fi
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      - name: Run lint and unit tests
-        run: ./gradlew lint testDebugUnitTest
-
-      - name: Build Release APK (with Debug fallback)
+      - name: Lint, unit tests, debug and release APK
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew assembleRelease || ./gradlew assembleDebug
+        run: |
+          set -o pipefail
+          ./gradlew lint testDebugUnitTest assembleDebug assembleRelease 2>&1 | tee build.log && exit 0
+          grep -E "error:|What went wrong|FAILED|^> |^e: " -A2 build.log | head -8 | sed 's/^/::error title=Android build::/'
+          exit 1
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -61,3 +82,78 @@ jobs:
           name: signtech-track-apk
           path: app/build/outputs/apk/**/*.apk
           if-no-files-found: error
+
+  emulator-tests:
+    name: Android ${{ matrix.android }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { android: '10', api: 29 }
+          - { android: '13', api: 33 }
+          - { android: '15', api: 35 }
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: Install the application
+        run: pip install -r requirements.txt
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Let the emulator use the processor
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the app for the test server
+        env:
+          DEBUG_BASE_URL: http://localhost:8000
+        run: |
+          chmod +x gradlew
+          set -o pipefail
+          ./gradlew assembleDebug assembleDebugAndroidTest 2>&1 | tee build.log && exit 0
+          grep -E "error:|What went wrong|FAILED|^> |^e: " -A2 build.log | head -8 | sed 's/^/::error title=Android build::/'
+          exit 1
+
+      - name: Tests on Android ${{ matrix.android }}
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          DEBUG_BASE_URL: http://localhost:8000
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: default
+          profile: pixel_6
+          ram-size: 3072M
+          disk-size: 6144M
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -writable-system
+          script: app/src/androidTest/server/ci.sh
+
+      - name: Pictures and logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-${{ matrix.android }}
+          path: |
+            emulator-report
+            app/build/reports/androidTests

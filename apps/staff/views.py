@@ -546,9 +546,7 @@ def staff_change_password(request):
     from django.contrib import messages
     from django.contrib.auth.password_validation import validate_password
     from django.core.exceptions import ValidationError
-    from django.utils import timezone
-    from django.contrib.sessions.models import Session
-    from apps.accounts.models import UserSession
+    from django.contrib.auth import logout
     from apps.audit.services import AuditService
     from apps.notifications.models import log_audit
 
@@ -578,15 +576,6 @@ def staff_change_password(request):
             user.set_password(new_password)
             user.save()
 
-            # Keep current session logged in
-            from django.contrib.auth import update_session_auth_hash
-            old_session_key = request.session.session_key
-            update_session_auth_hash(request, user)
-            current_session_key = request.session.session_key
-
-            if old_session_key and current_session_key and old_session_key != current_session_key:
-                UserSession.objects.filter(user=user, session_key=old_session_key).update(session_key=current_session_key)
-
             # Security audit log
             AuditService.log_event(
                 actor=user,
@@ -602,21 +591,10 @@ def staff_change_password(request):
             client_ip = get_trusted_client_ip(request) or None
             log_audit(user, 'password_change', target=user, summary="Staff member updated account password", ip=client_ip)
 
-            # Revoke other device sessions
-            now = timezone.now()
-            other_sessions = UserSession.objects.filter(user=user, is_active=True).exclude(session_key=current_session_key)
-            if old_session_key:
-                other_sessions = other_sessions.exclude(session_key=old_session_key)
-
-            for sess in other_sessions:
-                sess.is_active = False
-                sess.logout_time = now
-                sess.save(update_fields=['is_active', 'logout_time'])
-                if sess.session_key:
-                    Session.objects.filter(session_key=sess.session_key).delete()
-
-            messages.success(request, 'Password changed successfully. Other active sessions have been logged out.')
-            return redirect('staff:profile')
+            # Saving the password ended every session, this one included.
+            logout(request)
+            messages.success(request, 'Your password was changed. Please sign in again, here and in the app.')
+            return redirect('accounts:login')
 
         # Return with errors
         return render(request, 'staff/change_password.html', {'errors': errors})

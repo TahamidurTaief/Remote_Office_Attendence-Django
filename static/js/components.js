@@ -280,7 +280,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     resetIdleTimer() {
-      if (this.isLocked) return;
+      if (this.isLocked || !this.idleThresholdMs) return;  // the app has no idle limit
       if (this.idleTimer) clearTimeout(this.idleTimer);
       this.idleTimer = setTimeout(() => this.lockWorkspace('idle'), this.idleThresholdMs);
     },

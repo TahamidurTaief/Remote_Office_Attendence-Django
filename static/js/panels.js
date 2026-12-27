@@ -443,6 +443,7 @@ class="w-full py-2.5 px-4 text-xs font-semibold rounded-lg bg-primary hover:bg-p
 <div class="space-y-2">
 <button type="button" class="ft-btn ft-btn-primary ft-btn-lg ft-ripple w-full justify-center !py-2.5 font-semibold shadow-xs" id="loc-modal-retry-btn" onclick="if(window.LocationGuard) window.LocationGuard.requestLocation(true);">
 <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> Verify Location </button>
+<button type="button" id="loc-modal-settings-btn" class="hidden ft-btn ft-btn-secondary ft-btn-lg w-full justify-center" onclick="window.ftApp?.openSettings()">Open settings</button>
 <div class="flex items-center justify-center pt-1">
 <button type="button" onclick="if(window.LocationGuard) window.LocationGuard.bypassOrDismiss();" class="text-xs text-slate-500 hover:text-primary dark:text-slate-400 dark:hover:text-primary hover:underline cursor-pointer focus:outline-none font-medium py-1"> Continue to Dashboard &rarr; </button>
 </div>

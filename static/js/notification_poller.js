@@ -230,6 +230,9 @@
       const safeRedirect = isSafeSameOriginPath(item.redirect_url) ? item.redirect_url : '/notifications/';
       const title = item.title || 'FieldTrack Alert';
 
+      // In the app Firebase shows the news while nobody looks, and a toast in the page does while somebody does. Never both.
+      if (isSigntechAndroidApp() && (!document.hidden || window.ftApp?.pushed)) return;
+
       if (
         isSigntechAndroidApp() &&
         typeof window !== 'undefined' &&
@@ -237,7 +240,9 @@
         typeof window.AndroidApp.showNotification === 'function'
       ) {
         try {
-          window.AndroidApp.showNotification(title, item.message || item.title || '', safeRedirect);
+          const text = item.message || item.title || '';
+          if (typeof window.AndroidApp.showNews === 'function') window.AndroidApp.showNews(String(item.type), title, text, safeRedirect);
+          else window.AndroidApp.showNotification(title, text, safeRedirect);
         } catch (e) {}
         return;
       }
@@ -399,7 +404,13 @@
       });
     }
 
+    // The first answer after the app was opened again holds what the phone has already shown.
+    let alreadyShown = true;
+
     function receive(items) {
+      const quiet = alreadyShown;
+      alreadyShown = document.hidden;
+      if (window.ftApp?.pushed && (quiet || document.hidden)) return; // the bell counts them
       items.forEach((item) => {
         if (['schedule_event', 'announcement', 'notice'].includes(item.type) || (typeof item.type === 'string' && item.type.startsWith('task'))) {
           showDeviceNotification(item);
@@ -528,6 +539,8 @@
       }
       startInterval();
     });
+
+    document.addEventListener('ft:news', () => { alreadyShown = false; resumeImmediately(); });
 
     window.addEventListener('online', () => {
       resumeImmediately();

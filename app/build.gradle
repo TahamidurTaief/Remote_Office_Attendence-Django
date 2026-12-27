@@ -10,8 +10,9 @@ android {
         applicationId "bd.com.athome.attendence.twa"
         minSdk 21
         targetSdk 35
-        versionCode 5
-        versionName "2.0.0"
+        versionCode 7
+        versionName "2.2.0"
+        buildConfigField "String", "BASE_URL", '"https://trackme.signtechlimited.com"'
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -20,14 +21,15 @@ android {
         buildConfig true
     }
 
+    // The key and its passwords come from the environment and from nowhere else. Without them the release stays unsigned.
+    def keystorePath = System.getenv("KEYSTORE_PATH")
     signingConfigs {
-        release {
-            def keystorePath = System.getenv("KEYSTORE_PATH") ?: project.findProperty("KEYSTORE_PATH")
-            if (keystorePath && file(keystorePath).exists()) {
+        if (keystorePath) {
+            release {
                 storeFile file(keystorePath)
-                storePassword System.getenv("KEYSTORE_PASSWORD") ?: project.findProperty("KEYSTORE_PASSWORD")
-                keyAlias System.getenv("KEY_ALIAS") ?: project.findProperty("KEY_ALIAS")
-                keyPassword System.getenv("KEY_PASSWORD") ?: project.findProperty("KEY_PASSWORD")
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEY_ALIAS")
+                keyPassword System.getenv("KEY_PASSWORD")
             }
         }
     }
@@ -35,18 +37,17 @@ android {
     buildTypes {
         debug {
             minifyEnabled false
+            // Another server for tests, for example http://localhost:8000 after "adb reverse tcp:8000 tcp:8000".
+            def testServer = System.getenv("DEBUG_BASE_URL")
+            if (testServer) {
+                buildConfigField "String", "BASE_URL", "\"${testServer}\""
+            }
         }
         release {
             minifyEnabled true
             shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
-
-            def keystorePath = System.getenv("KEYSTORE_PATH") ?: project.findProperty("KEYSTORE_PATH")
-            if (keystorePath && file(keystorePath).exists()) {
-                signingConfig signingConfigs.release
-            } else {
-                signingConfig signingConfigs.debug
-            }
+            signingConfig keystorePath ? signingConfigs.release : null
         }
     }
 
@@ -69,6 +70,19 @@ dependencies {
     implementation 'androidx.core:core-splashscreen:1.0.1'
     implementation 'androidx.swiperefreshlayout:swiperefreshlayout:1.1.0'
     implementation 'androidx.webkit:webkit:1.12.1'
+    implementation platform('com.google.firebase:firebase-bom:33.7.0')
+    implementation 'com.google.firebase:firebase-messaging'
 
     testImplementation 'junit:junit:4.13.2'
+
+    androidTestImplementation 'androidx.test:runner:1.6.2'
+    androidTestImplementation 'androidx.test:rules:1.6.1'
+    androidTestImplementation 'androidx.test.ext:junit:1.2.1'
+    androidTestImplementation 'androidx.test.espresso:espresso-intents:3.6.1'
+    androidTestImplementation 'androidx.test.uiautomator:uiautomator:2.3.0'
+}
+
+// Notifications need the file of the Firebase project. Without it the app is built all the same and shows news only while it is open.
+if (file('google-services.json').exists()) {
+    apply plugin: 'com.google.gms.google-services'
 }

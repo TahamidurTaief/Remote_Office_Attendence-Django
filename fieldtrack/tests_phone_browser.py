@@ -17,7 +17,7 @@ WEBVIEW = """(() => {
   document.addEventListener('click', (event) => event.target.closest?.('a[target=_blank]')?.removeAttribute('target'), true);
 })()"""
 WEBVIEW_AGENT = ('Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UQ1A.240105.004; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 '
-                 'Chrome/120.0.6099.144 Mobile Safari/537.36 SigntechApp/2.0')
+                 'Chrome/120.0.6099.144 Mobile Safari/537.36 SigntechApp/2.2.0')
 TOO_WIDE = """() => { const wide = document.documentElement.clientWidth; return document.documentElement.scrollWidth <= wide ? [] :
   [...document.querySelectorAll('#ft-main-area *')].filter((part) => part.getBoundingClientRect().right > wide + 1).slice(0, 5)
     .map((part) => part.tagName + '.' + part.className) }"""

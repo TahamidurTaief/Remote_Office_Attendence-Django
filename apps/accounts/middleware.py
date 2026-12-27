@@ -5,12 +5,13 @@ from django.utils import timezone
 from django.contrib.auth import logout
 from django.shortcuts import redirect
 from django.http import JsonResponse
+from apps.accounts import sessions
 from apps.accounts.models import UserSession
 
 
 class SessionDeviceMiddleware:
     """
-    Middleware enforcing Single Device Login and per-role idle session auto-expiration.
+    One session in the app and one in a browser per person (apps/accounts/sessions.py). A browser session ends when nobody uses it.
     """
 
     def __init__(self, get_response):
@@ -20,21 +21,15 @@ class SessionDeviceMiddleware:
         if request.user.is_authenticated:
             session_key = request.session.session_key
             if session_key:
-                # Find matching active session in user_session table
-                user_session = UserSession.objects.filter(
+                user_session = UserSession.objects.select_related('app_device').filter(
                     user=request.user,
                     session_key=session_key,
                     is_active=True
                 ).first()
 
-                if user_session:
-                    # Check for idle timeout expiration
-                    timeout_minutes = getattr(request.user, 'idle_timeout_minutes', 30)
-                    now = timezone.now()
-                    if user_session.last_activity and (now - user_session.last_activity) > timedelta(minutes=timeout_minutes):
-                        user_session.is_active = False
-                        user_session.save(update_fields=['is_active'])
-                        user_session = None
+                if user_session and not sessions.is_valid(user_session, request):
+                    sessions.end(UserSession.objects.filter(pk=user_session.pk), in_use=True)
+                    user_session = None
 
                 if not user_session:
                     if request.META.get('SERVER_NAME') == 'testserver':
@@ -66,6 +61,8 @@ class SessionDeviceMiddleware:
                                 status=401
                             )
                         return redirect('/login/?device_notice=logged_in_elsewhere')
+
+                request.ft_app_session = bool(user_session and user_session.kind == UserSession.APP)
 
                 # Update last_activity timestamp (throttled to avoid DB thrashing)
                 # Background polls only count as activity when the person used the page.

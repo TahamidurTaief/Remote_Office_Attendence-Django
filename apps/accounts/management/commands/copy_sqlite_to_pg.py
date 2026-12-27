@@ -50,6 +50,7 @@ class Command(BaseCommand):
             'accounts.SecurityPolicy',
             'accounts.UserSecurityProfile',
             'accounts.TrustedDevice',
+            'accounts.AppDevice',
             'accounts.UserSession',
             'branches.Branch',
             'branches.OfficeSchedule',

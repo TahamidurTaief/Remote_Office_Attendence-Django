@@ -1,0 +1,3 @@
+{% load static %}{# In <head>. The name in the user agent only decides about looks and feel here; long sessions need the phone itself (apps/accounts/sessions.py). #}
+{% if 'SigntechApp/' in request.META.HTTP_USER_AGENT %}<link rel="stylesheet" href="{% static 'css/native_app.css' %}">
+<script src="{% static 'js/native_app.js' %}"></script>{% endif %}

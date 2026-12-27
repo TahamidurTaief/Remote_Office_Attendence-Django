@@ -6,17 +6,17 @@ import secrets
 import logging
 from datetime import timedelta
 from django.shortcuts import render, redirect
-from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.contrib.auth import authenticate, login, logout
 from django.contrib import messages
 from django.views import View
 from django.contrib.auth.mixins import LoginRequiredMixin
 from django.core.cache import cache
 from django.utils import timezone
 from fieldtrack.redirects import local_path
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.db.models import Q
-from django.contrib.sessions.models import Session
 from apps.audit.utils import get_trusted_client_ip as get_client_ip
+from apps.accounts import sessions
 from apps.accounts.models import UserSession, TrustedDevice, CustomUser, PasswordResetOTP, UserLoginActivity, LoginProtection
 from apps.notifications.models import log_audit, AuditLog
 from django.utils.decorators import method_decorator
@@ -227,17 +227,9 @@ class CustomLoginView(View):
             status='success'
         )
 
-        old_sessions = UserSession.objects.filter(user=user, is_active=True)
-        for old_sess in old_sessions:
-            old_sess.is_active = False
-            old_sess.logout_time = now
-            old_sess.save(update_fields=['is_active', 'logout_time'])
-
-            if old_sess.session_key:
-                Session.objects.filter(session_key=old_sess.session_key).delete()
-
         login(request, user)
         request.session.cycle_key()
+        sessions.start(request, user, device_id, ua, ip)
         log_audit(user, 'user_login', summary=f"User logged in from {ip}", ip=ip)
 
         # Check New Device Alert (never auto-trust unverified devices for MFA)
@@ -264,17 +256,6 @@ class CustomLoginView(View):
                 except Exception as mail_err:
                     logger.warning(f"Failed sending new device alert email to {user.email}: {mail_err}")
 
-        UserSession.objects.create(
-            user=user,
-            device_id=device_id,
-            session_key=request.session.session_key,
-            browser=ua,
-            ip=ip,
-            login_time=now,
-            last_activity=now,
-            is_active=True
-        )
-
         pad_response()
         response = self.redirect_based_on_role(user)
         if remember_device:
@@ -300,10 +281,7 @@ class CustomLogoutView(View):
             log_audit(request.user, 'user_logout', summary="User logged out", ip=get_client_ip(request))
             session_key = request.session.session_key
             if session_key:
-                UserSession.objects.filter(user=request.user, session_key=session_key).update(
-                    is_active=False,
-                    logout_time=timezone.now()
-                )
+                sessions.end(UserSession.objects.filter(user=request.user, session_key=session_key))
         logout(request)
         response = redirect('/login/')
         response['Clear-Site-Data'] = '"cache"'
@@ -351,13 +329,6 @@ class ChangePasswordView(LoginRequiredMixin, View):
         user.set_password(new_password1)
         user.save()
 
-        old_session_key = request.session.session_key
-        update_session_auth_hash(request, user)
-        current_session_key = request.session.session_key
-
-        if old_session_key and current_session_key and old_session_key != current_session_key:
-            UserSession.objects.filter(user=user, session_key=old_session_key).update(session_key=current_session_key)
-
         AuditService.log_event(
             actor=user,
             action="password_change",
@@ -371,24 +342,14 @@ class ChangePasswordView(LoginRequiredMixin, View):
         )
         log_audit(user, 'password_change', target=user, summary="User updated account password", ip=get_client_ip(request))
 
-        now = timezone.now()
-        other_sessions = UserSession.objects.filter(user=user, is_active=True).exclude(session_key=current_session_key)
-        if old_session_key:
-            other_sessions = other_sessions.exclude(session_key=old_session_key)
-
-        for sess in other_sessions:
-            sess.is_active = False
-            sess.logout_time = now
-            sess.save(update_fields=['is_active', 'logout_time'])
-
-            if sess.session_key:
-                Session.objects.filter(session_key=sess.session_key).delete()
-
-        messages.success(request, 'Your password was successfully updated! Other device sessions have been logged out.')
-        context = {'password_updated': True}
+        # Saving the password ended every session, this one included.
+        logout(request)
+        messages.success(request, 'Your password was changed. Please sign in again, here and in the app.')
         if request.headers.get('HX-Request') == 'true':
-            return render(request, 'accounts/partials/change_password_form.html', context)
-        return render(request, 'accounts/change_password.html', context)
+            response = HttpResponse(status=204)
+            response['HX-Redirect'] = '/login/'
+            return response
+        return redirect('/login/')
 
 
 class ForgotPasswordView(View):
@@ -581,15 +542,7 @@ class AdminForceLogoutUserView(LoginRequiredMixin, View):
         if not target_user:
             return JsonResponse({'error': 'User not found'}, status=404)
 
-        now = timezone.now()
-        active_sessions = UserSession.objects.filter(user=target_user, is_active=True)
-        for sess in active_sessions:
-            sess.is_active = False
-            sess.logout_time = now
-            sess.save(update_fields=['is_active', 'logout_time'])
-
-            if sess.session_key:
-                Session.objects.filter(session_key=sess.session_key).delete()
+        sessions.end_all(target_user)
 
         log_audit(request.user, 'admin_force_logout', target=target_user, summary=f"Admin force logged out user {target_user.email or target_user.phone}", ip=get_client_ip(request))
 
@@ -919,10 +872,10 @@ class SessionValidateView(View):
 
 class UserSessionsView(LoginRequiredMixin, View):
     def get(self, request):
-        sessions = UserSession.objects.filter(user=request.user).order_by('-login_time')[:10]
+        rows = UserSession.objects.filter(user=request.user).order_by('-login_time')[:10]
         current_session_key = request.session.session_key
         ctx = {
-            'sessions': sessions,
+            'sessions': rows,
             'current_session_key': current_session_key
         }
         if request.headers.get('HX-Request'):
@@ -933,27 +886,18 @@ class UserSessionsView(LoginRequiredMixin, View):
         ids = request.POST.getlist('ids') or request.POST.get('ids', '').split(',')
         ids = [i for i in ids if str(i).isdigit()]
         if ids:
-            sessions = UserSession.objects.filter(user=request.user, id__in=ids)
-            now = timezone.now()
-            count = 0
-            for s in sessions:
-                if s.is_active:
-                    s.is_active = False
-                    s.logout_time = now
-                    s.save(update_fields=['is_active', 'logout_time'])
-                    if s.session_key:
-                        Session.objects.filter(session_key=s.session_key).delete()
-                else:
-                    s.delete()
-                count += 1
+            chosen = UserSession.objects.filter(user=request.user, id__in=ids)
+            finished = list(chosen.filter(is_active=False).values_list('pk', flat=True))
+            count = sessions.end(chosen) + len(finished)
+            UserSession.objects.filter(pk__in=finished).delete()
 
             log_audit(request.user, 'bulk_session_delete', summary=f"Bulk processed {count} session records", ip=get_client_ip(request))
             messages.success(request, f"Successfully processed {count} session records.")
 
-        sessions = UserSession.objects.filter(user=request.user).order_by('-login_time')[:10]
+        rows = UserSession.objects.filter(user=request.user).order_by('-login_time')[:10]
         current_session_key = request.session.session_key
         return render(request, 'cotton/session-list.html', {
-            'sessions': sessions,
+            'sessions': rows,
             'current_session_key': current_session_key
         })
 
@@ -1215,15 +1159,6 @@ class LoginMFAVerifyView(View):
                 status='success'
             )
 
-            old_sessions = UserSession.objects.filter(user=user, is_active=True)
-            for old_sess in old_sessions:
-                old_sess.is_active = False
-                old_sess.logout_time = now
-                old_sess.save(update_fields=['is_active', 'logout_time'])
-                if old_sess.session_key:
-                    from django.contrib.sessions.models import Session
-                    Session.objects.filter(session_key=old_sess.session_key).delete()
-
             # Set backend before login — MUST match exactly as registered in AUTHENTICATION_BACKENDS.
             # backends.py class is PhoneOrEmailBackend, not EmailOrPhoneModelBackend.
             if not hasattr(user, 'backend') or not user.backend:
@@ -1236,17 +1171,7 @@ class LoginMFAVerifyView(View):
             # Remove MFA pending marker (login() preserves non-auth session data)
             request.session.pop('pending_mfa_user_id', None)
 
-            # Create UserSession with the NEW session key (after login() cycled it)
-            UserSession.objects.create(
-                user=user,
-                device_id=device_id,
-                session_key=request.session.session_key,
-                browser=ua,
-                ip=ip,
-                login_time=now,
-                last_activity=now,
-                is_active=True
-            )
+            sessions.start(request, user, device_id, ua, ip)  # with the new session key
 
             # Determine redirect target using the same role-based logic as normal login
             from apps.accounts.engine import PermissionEngine
@@ -1256,7 +1181,6 @@ class LoginMFAVerifyView(View):
                 target_url = '/staff/home/'
 
             if request.headers.get('HX-Request') == 'true':
-                from django.http import HttpResponse
                 # 204 No Content: htmx skips body-swap and processes HX-Redirect as
                 # a full-page navigation, ensuring the session cookie is carried correctly.
                 response = HttpResponse(status=204)

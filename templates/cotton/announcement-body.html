@@ -7,7 +7,7 @@
   <span>{% if item.effective_from and item.effective_to and item.effective_from != item.effective_to %}{{ item.effective_from|ft_date }} to {{ item.effective_to|ft_date }}{% elif item.effective_from %}{{ item.effective_from|ft_date }}{% else %}Until {{ item.effective_to|ft_date }}{% endif %}</span>
 </p>
 {% endif %}
-<div class="space-y-3 text-[14px] leading-relaxed break-words [&_a]:text-primary [&_a]:underline" style="color:var(--text)">{{ item.body|urlize|linebreaks }}</div>
+<div class="ft-selectable space-y-3 text-[14px] leading-relaxed break-words [&_a]:text-primary [&_a]:underline" style="color:var(--text)">{{ item.body|urlize|linebreaks }}</div>
 {% if item.attachment %}
 <a href="{% url 'announcements:attachment' item.pk %}" download class="ft-btn ft-btn-secondary ft-btn-md mt-4 max-w-full"><i data-lucide="paperclip" class="w-3.5 h-3.5 shrink-0"></i><span class="truncate">{{ item.attachment_name|default:'Download the file' }}</span></a>
 {% endif %}
