@@ -115,6 +115,11 @@ document.addEventListener('submit', e => {
   });
 })();
 
+// Icons of whatever htmx has just put on the page.
+document.body.addEventListener('htmx:load', function (evt) {
+    if (window.lucide) window.lucide.createIcons({ root: evt.detail.elt });
+});
+
 document.body.addEventListener('htmx:afterSwap', function (evt) {
     var container = document.getElementById('modal-container');
     if (!container || !evt.target || !container.contains(evt.target)) return;

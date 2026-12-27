@@ -1,0 +1,3 @@
+<button type="button" hx-get="{% url 'dashboard' %}?widget={{ widget }}{% if role_variant %}&role_view={{ role_variant }}{% endif %}"
+        hx-target="closest [id^=widget-]" hx-swap="innerHTML" aria-label="Refresh" title="Refresh"
+        class="ft-act shrink-0"><i data-lucide="rotate-cw"></i></button>

@@ -23,7 +23,7 @@
           <span class="text-xs">Please complete the remaining steps to fully setup your profile.</span>
         </div>
       </div>
-      <a href="{% url 'employees:employee_wizard_step' uuid=user_employee.uuid step=my_next_wizard_step %}" class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs rounded-xl shadow-xs transition-colors text-decoration-none whitespace-nowrap self-start sm:self-auto">
+      <a href="{% url 'employees:employee_wizard_step' uuid=user_employee.uuid step=my_next_wizard_step %}" class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs rounded-xl shadow-sm transition-colors text-decoration-none whitespace-nowrap self-start sm:self-auto">
         Resume Profile Setup
       </a>
     </div>
@@ -41,7 +41,7 @@
       </div>
       <div class="flex flex-wrap gap-2">
         {% for doc in my_expiring_documents %}
-        <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-750 dark:text-rose-300 text-2xs font-mono font-bold">
+        <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-700 dark:text-rose-300 text-[11px] font-mono font-bold">
           {{ doc.get_document_type_display }}: {{ doc.expiry_date|ft_date }}
         </span>
         {% endfor %}

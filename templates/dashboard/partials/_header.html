@@ -1,0 +1,26 @@
+{% load ui_tags %}
+{% comment %} Top of every dashboard: what this view covers, the view switch and the shortcuts. Needs ``subtitle``. {% endcomment %}
+<div class="ft-dash-head">
+  <div class="min-w-0">
+    <h1>Dashboard</h1>
+    <p>{{ subtitle }}</p>
+  </div>
+  {% if request.user.is_superuser %}
+  <nav class="ft-segments" aria-label="View the dashboard as">
+    {% for code, name in dashboard_views %}
+    <a href="{% url 'dashboard' %}?role_view={{ code }}"{% if role_variant == code %} aria-current="true"{% endif %}>{{ name }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+</div>
+{% if role_variant != 'employee' %}
+{% nav_links 'new_employee' 'live_attendance' 'manual_attendance' 'leave_requests' 'expenses' 'team_tasks' 'payroll_runs' as links %}
+{% if links %}
+<nav class="ft-shortcuts" aria-label="Shortcuts">
+  {% for link in links %}
+  <a href="{{ link.url }}"><i data-lucide="{{ link.icon }}"></i><span>{{ link.label }}</span>{% if link.badge %}<b class="ft-badge-pill">{{ link.badge|cap_badge }}</b>{% endif %}</a>
+  {% endfor %}
+  {% if role_variant == 'manager' %}<a href="{% url 'staff:home' %}"><i data-lucide="house"></i><span>My own day</span></a>{% endif %}
+</nav>
+{% endif %}
+{% endif %}

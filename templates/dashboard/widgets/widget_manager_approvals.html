@@ -9,12 +9,7 @@
         <p class="text-xs text-slate-500">Leaves & Expense Claims</p>
       </div>
     </div>
-    <button hx-get="{% url 'dashboard' %}?widget=manager_approvals"
-            hx-target="#widget-manager-approvals"
-            hx-swap="outerHTML"
-            class="ft-tap p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
-      <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-    </button>
+    {% include "dashboard/partials/_refresh.html" with widget="manager_approvals" %}
   </div>
 
   <div class="space-y-4">

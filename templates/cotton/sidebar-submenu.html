@@ -1,16 +1,15 @@
 {% load ui_tags %}<c-vars id="" label="" icon="" is_active="" badge="" search=""></c-vars>
 {% comment %} c-sidebar-submenu — group of pages inside a c-sidebar-dropdown. {% endcomment %}
-<div data-search="{{ search|default:label }}" data-nav-nested="{{ id }}">
+<div class="ft-group{% if is_active %} is-open{% endif %}" data-search="{{ search|default:label }}" data-nav-nested="{{ id }}" :class="{ 'is-open': openNested === '{{ id }}' }">
   <button type="button" data-nav-item tabindex="-1" @click="toggleNested('{{ id }}')"
-          class="ft-submenu-item pl-2 pr-2 gap-2 {% if is_active %}has-active{% endif %}"
+          class="ft-submenu-item ft-submenu-link{% if is_active %} has-active{% endif %}"
           :aria-expanded="isNestedOpen('{{ id }}').toString()" aria-controls="nested-{{ id }}">
-    <i data-lucide="{{ icon }}" class="w-3.5 h-3.5 shrink-0 opacity-70"></i>
-    <span class="ft-nav-label text-left">{{ label }}</span>
+    <i data-lucide="{{ icon }}"></i>
+    <span class="ft-nav-label">{{ label }}</span>
     {% if badge %}<span class="ft-badge-pill">{{ badge|cap_badge }}</span>{% endif %}
-    <span class="inline-flex shrink-0" :class="isNestedOpen('{{ id }}') && 'rotate-180'"><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i></span>
+    <span class="ft-chevron"><i data-lucide="chevron-down"></i></span>
   </button>
-  <div id="nested-{{ id }}" x-show="isNestedOpen('{{ id }}')" x-cloak role="group" aria-label="{{ label }}"
-       class="pl-2 ml-3 border-l border-border">
-    {{ slot }}
+  <div id="nested-{{ id }}" class="ft-fold" role="group" aria-label="{{ label }}">
+    <div class="ft-submenu">{{ slot }}</div>
   </div>
 </div>

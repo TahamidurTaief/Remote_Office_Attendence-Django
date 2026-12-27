@@ -4445,6 +4445,7 @@ from apps.admin_panel.dashboard_services import (
 class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
     required_permission = 'dashboard.view'
     action_type = 'view'
+    VIEWS = (('admin', 'Admin'), ('hr', 'HR'), ('manager', 'Manager'), ('employee', 'Employee'))
     ALLOWED_WIDGETS = {
         'attendance_analytics',
         'analytics_people_leave',
@@ -4555,6 +4556,7 @@ class RoleBasedDashboardView(LoginRequiredMixin, TemplateView):
         variant = self._resolve_variant(self.request)
 
         context['role_variant'] = variant
+        context['dashboard_views'] = self.VIEWS
         context['user_employee'] = getattr(self.request.user, 'employee_master', None)
 
         from .dashboard_cache import cached_dashboard_data

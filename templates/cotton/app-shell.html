@@ -60,6 +60,7 @@
       if (isExplicit) {
         window.ftUpdateThemeColor(isDark);
       }
+      try { document.documentElement.classList.toggle('ft-rail', localStorage.getItem('ft_sidebar') === 'collapsed'); } catch (e) { /* private mode */ }
     })();
   </script>
 
@@ -128,7 +129,7 @@
   {% endif %}
 
   {# ── Main area ──────────────────────────────────────────────────────── #}
-  <div id="ft-main-area" class="ft-main flex flex-col min-h-screen transition-all duration-220 relative">
+  <div id="ft-main-area" class="ft-main flex flex-col min-h-screen relative">
 
     {# ── Dedicated Native Mobile Header (< md) with Top-Left Back Button on All Subpages ── #}
     <div id="ft-mobile-app-header"

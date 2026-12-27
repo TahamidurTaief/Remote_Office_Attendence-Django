@@ -2,45 +2,76 @@
 document.addEventListener('alpine:init', () => {
   const read = (key) => { try { return localStorage.getItem(key); } catch (e) { return null; } };
   const write = (key, value) => { try { localStorage.setItem(key, value); } catch (e) { /* private mode */ } };
+  const wide = window.matchMedia('(min-width: 1024px)');
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   Alpine.data('ftSidebar', (active) => ({
-    collapsed: read('ft_sidebar') === 'collapsed' && window.innerWidth >= 1024,
+    collapsed: read('ft_sidebar') === 'collapsed' && wide.matches,
     mobileOpen: false,
     query: '',
+    noResults: false,
     // The group holding the current page always opens; otherwise the last one the user opened.
     openGroup: active.group || read('ft_sidebar_group') || '',
     openNested: active.nested || read('ft_sidebar_nested') || '',
     flyout: '',
     returnFocus: null,
-    openGroupBeforeCollapse: '',
-    onPage: null,
-    onBadges: null,
+    stop: null,
 
     init() {
-      this.syncMain();
-      if (this.collapsed) this.openGroupBeforeCollapse = this.openGroup;
       const nav = this.$el.querySelector('#ft-sidebar-nav');
+      const aside = this.$el.querySelector('aside');
       this.drawPins();
-      this.$el.querySelectorAll('[data-search]').forEach((row) => Alpine.bind(row, { 'x-show': () => this.matches(row) }));
       nav.querySelectorAll('[data-nav-item]').forEach((item) => { item.tabIndex = -1; });
+      this.$watch('query', () => this.filter());
       this.$nextTick(() => {
         const current = nav.querySelector('[aria-current="page"]') || nav.querySelector('[data-nav-item]');
         if (current) current.tabIndex = 0;
         const saved = parseInt(sessionStorage.getItem('ft_sidebar_scroll'), 10);
         if (saved) nav.scrollTop = saved;
         if (window.lucide) window.lucide.createIcons({ root: this.$el });
+        // The first paint is already right; only what people do from here on moves.
+        requestAnimationFrame(() => requestAnimationFrame(() => aside.classList.add('is-ready')));
       });
-      nav.addEventListener('scroll', () => sessionStorage.setItem('ft_sidebar_scroll', nav.scrollTop), { passive: true });
-      this.onPage = (event) => this.showPage(event.detail);
-      window.addEventListener('ft:page', this.onPage);
-      window.addEventListener('ft:badges', this.onBadges = (event) => this.showBadges(event.detail));
+
+      const listeners = new AbortController();
+      const { signal } = listeners;
+      this.stop = () => listeners.abort();
+      window.addEventListener('ft:page', (event) => this.showPage(event.detail), { signal });
+      window.addEventListener('ft:badges', (event) => this.showBadges(event.detail), { signal });
+      window.addEventListener('pagehide', () => this.keepScroll(), { signal });
+      wide.addEventListener('change', () => {
+        this.collapsed = wide.matches && read('ft_sidebar') === 'collapsed';
+        this.flyout = '';
+        this.closeDrawer();
+      }, { signal });
       this.$el.addEventListener('click', (event) => {
         const pin = event.target.closest('[data-pin]');
         if (pin) this.togglePin(pin);
       });
+      aside.addEventListener('pointerover', (event) => this.showTip(event.target));
+      aside.addEventListener('pointerleave', () => this.showTip(null));
+      aside.addEventListener('focusin', (event) => this.showTip(event.target.matches(':focus-visible') ? event.target : null));
+      aside.addEventListener('focusout', () => this.showTip(null));
     },
 
-    destroy() { window.removeEventListener('ft:page', this.onPage); window.removeEventListener('ft:badges', this.onBadges); },
+    destroy() { this.stop?.(); },
+
+    keepScroll() {
+      const nav = document.getElementById('ft-sidebar-nav');
+      if (nav) sessionStorage.setItem('ft_sidebar_scroll', nav.scrollTop);
+    },
+
+    // Name of an icon in the narrow sidebar.
+    showTip(target) {
+      const item = this.collapsed && !this.flyout && target?.closest('.ft-nav-item, [data-tip], [data-pinned-section] a');
+      const tip = this.$refs.tip;
+      tip.classList.toggle('is-on', Boolean(item));
+      if (!item) return;
+      const count = item.querySelector('.ft-badge-pill')?.textContent;
+      tip.textContent = (item.dataset.tip || item.querySelector('.ft-nav-label').textContent) + (count ? ` (${count})` : '');
+      const box = item.getBoundingClientRect();
+      tip.style.top = `${box.top + (box.height - tip.offsetHeight) / 2}px`;
+    },
 
     // Another page is open now (navigation.js): mark its entry, open its group, refresh the counters.
     showPage({ nav, badges }) {
@@ -55,9 +86,11 @@ document.addEventListener('alpine:init', () => {
       mark('group', nav.group);
       mark('nested', nav.nested);
       this.showBadges(badges);
-      if (nav.group) { if (this.collapsed) this.openGroupBeforeCollapse = nav.group; else this.openGroup = nav.group; }
+      if (nav.group) this.openGroup = nav.group;
       if (nav.nested) this.openNested = nav.nested;
       this.flyout = '';
+      this.query = '';
+      this.reveal(this.$root.querySelector('#ft-sidebar-nav [aria-current="page"]'));
       if (this.mobileOpen) { this.returnFocus = null; this.closeDrawer(); }
     },
 
@@ -94,59 +127,97 @@ document.addEventListener('alpine:init', () => {
       });
     },
 
-    // A row matches by its label, its search words, or those of a group it is in or, for a group, of its pages.
-    matches(row) {
-      const query = this.query.trim().toLowerCase();
-      if (!query) return true;
-      const words = (item) => `${item.querySelector('.ft-nav-label').textContent} ${item.dataset.search}`.toLowerCase().includes(query);
-      for (let item = row; item; item = item.parentElement.closest('[data-search]')) if (words(item)) return true;
-      return [...row.querySelectorAll('[data-search]')].some(words);
+    // Scroll the menu, not the page, once the fold has reached its height.
+    reveal(element) {
+      if (element) setTimeout(() => element.scrollIntoView({ block: 'nearest', behavior: still.matches ? 'auto' : 'smooth' }), 210);
     },
-    get hasResults() {
-      return Array.from(this.$root.querySelectorAll('#ft-sidebar-nav [data-search]')).some((el) => this.matches(el));
+
+    // An entry matches by its label, its search words, or those of the groups around it. A group stays while one of its pages does.
+    filter() {
+      const nav = this.$root.querySelector('#ft-sidebar-nav');
+      const query = this.query.trim().toLowerCase();
+      const rows = [...nav.querySelectorAll('[data-search]')];
+      const hits = new Set();
+      for (const row of rows) {
+        const group = row.parentElement.closest('[data-search]');
+        const words = `${row.querySelector('.ft-nav-label').textContent} ${row.dataset.search}`.toLowerCase();
+        if (query && !words.includes(query) && !(group && hits.has(group))) continue;
+        hits.add(row);
+      }
+      const shown = new Set(hits);
+      hits.forEach((row) => { for (let up = row; up; up = up.parentElement.closest('[data-search]')) shown.add(up); });
+      nav.classList.toggle('is-filtering', Boolean(query));
+      rows.forEach((row) => { row.hidden = !shown.has(row); });
+      nav.querySelectorAll('.ft-nav-heading').forEach((heading) => { heading.hidden = Boolean(query); });
+      this.noResults = !shown.size;
+    },
+    openFirst() {
+      if (this.query.trim()) this.visibleItems().find((item) => item.href)?.click();
+    },
+    searchFromRail() {
+      this.toggle();
+      this.$nextTick(() => this.$refs.search.focus());
     },
 
     isOpen(id) {
       if (this.collapsed) return this.flyout === id;
       return Boolean(this.query) || this.openGroup === id;
     },
-    toggleGroup(id, button) {
+    toggleGroup(id) {
+      const group = this.$root.querySelector(`[data-nav-group="${id}"]`);
       if (this.collapsed) {
         this.flyout = this.flyout === id ? '' : id;
-        if (this.flyout) this.$nextTick(() => this.placeFlyout(id, button));
+        this.showTip(null);
+        if (this.flyout) this.$nextTick(() => this.placeFlyout(group));
         return;
       }
       this.openGroup = this.openGroup === id ? '' : id;
       write('ft_sidebar_group', this.openGroup);
+      if (this.openGroup) this.reveal(group);
     },
-    placeFlyout(id, button) {
-      const panel = this.$root.querySelector('#submenu-' + id);
-      const top = Math.min(button.getBoundingClientRect().top, window.innerHeight - panel.offsetHeight - 8);
+    placeFlyout(group) {
+      const panel = group.querySelector('.ft-fold');
+      const top = Math.min(group.getBoundingClientRect().top, window.innerHeight - panel.offsetHeight - 8);
       panel.style.setProperty('--flyout-top', Math.max(8, top) + 'px');
     },
-    closeFlyout(id) { if (this.collapsed && this.flyout === id) this.flyout = ''; },
+    closeFlyout(id) { if (this.flyout === id) this.flyout = ''; },
     isNestedOpen(id) { return this.collapsed || Boolean(this.query) || this.openNested === id; },
     toggleNested(id) {
+      if (this.collapsed) return;
       this.openNested = this.openNested === id ? '' : id;
       write('ft_sidebar_nested', this.openNested);
+      if (this.openNested) this.reveal(this.$root.querySelector(`[data-nav-nested="${id}"]`));
     },
 
+    // The page takes its new width once and then slides there, which stays smooth however long the page is.
     toggle() {
+      if (!wide.matches) return;
+      const main = document.getElementById('ft-main-area');
+      const before = main?.getBoundingClientRect().left;
       this.collapsed = !this.collapsed;
       this.flyout = '';
       this.query = '';
+      this.showTip(null);
       write('ft_sidebar', this.collapsed ? 'collapsed' : 'expanded');
-      this.syncMain();
+      document.documentElement.classList.toggle('ft-rail', this.collapsed);
+      if (!main || !main.animate || still.matches) return;
+      document.body.style.overflowX = 'clip';
+      const slide = main.animate([{ transform: `translateX(${before - main.getBoundingClientRect().left}px)` }, { transform: 'none' }],
+        { duration: 200, easing: 'cubic-bezier(.2, 0, 0, 1)' });
+      slide.onfinish = slide.oncancel = () => { document.body.style.overflowX = ''; };
     },
-    syncMain() {
-      const main = document.getElementById('ft-main-area');
-      if (main) main.classList.toggle('sidebar-collapsed', this.collapsed);
+    onShortcut(event) {
+      // The focus reaches the drawer a moment after it opens; Escape has to work before that too.
+      if (event.key === 'Escape' && this.mobileOpen && !event.target.closest?.('#ft-sidebar-aside')) { this.closeDrawer(); return; }
+      if (event.key?.toLowerCase() !== 'b' || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
+      if (event.target.isContentEditable || !wide.matches) return;
+      event.preventDefault();
+      this.toggle();
     },
 
     toggleDrawer() { if (this.mobileOpen) this.closeDrawer(); else this.openDrawer(); },
     openDrawer() {
       this.returnFocus = document.activeElement;
-      this.collapsed = false;
       this.mobileOpen = true;
       document.body.style.overflow = 'hidden';
       this.$nextTick(() => this.focusFirst());
@@ -159,7 +230,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     visibleItems() {
-      return Array.from(this.$root.querySelectorAll('#ft-sidebar-nav [data-nav-item]')).filter((el) => el.offsetParent !== null);
+      return Array.from(this.$root.querySelectorAll('#ft-sidebar-nav [data-nav-item]')).filter((el) => el.offsetParent !== null && getComputedStyle(el).visibility !== 'hidden');
     },
     focusItem(el) {
       if (!el) return;
@@ -175,6 +246,8 @@ document.addEventListener('alpine:init', () => {
           const trigger = this.$root.querySelector('[aria-controls="submenu-' + this.flyout + '"]');
           this.flyout = '';
           this.focusItem(trigger);
+        } else if (this.query) {
+          this.query = '';
         } else { this.closeDrawer(); }
         return;
       }
@@ -211,8 +284,7 @@ document.addEventListener('alpine:init', () => {
     },
 
     togglePin(button) {
-      const nav = document.getElementById('ft-sidebar-nav');
-      if (nav) sessionStorage.setItem('ft_sidebar_scroll', nav.scrollTop);
+      this.keepScroll();
       const url = button.dataset.pinned === '1' ? this.$root.dataset.unpinUrl : this.$root.dataset.pinUrl;
       htmx.ajax('POST', url, { values: { menu_key: button.dataset.pin }, target: '#ft-sidebar', swap: 'outerHTML' });
     }

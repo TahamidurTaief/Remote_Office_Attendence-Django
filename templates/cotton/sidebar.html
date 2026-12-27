@@ -7,38 +7,38 @@
 {% endcomment %}
 {% sidebar_navigation shell_type as nav %}
 <div id="ft-sidebar" data-pin-url="{% url 'audit:pin_menu' %}" data-unpin-url="{% url 'audit:unpin_menu' %}" x-data="ftSidebar({{ nav.items|active_groups }})"
-     @toggle-sidebar.window="toggle()" @toggle-mobile-sidebar.window="toggleDrawer()">
+     @toggle-sidebar.window="toggle()" @toggle-mobile-sidebar.window="toggleDrawer()" @keydown.window="onShortcut($event)">
 
-  <div x-show="mobileOpen" x-transition.opacity.duration.150ms @click="closeDrawer()"
+  <div x-show="mobileOpen" x-transition.opacity.duration.200ms @click="closeDrawer()"
        class="ft-mobile-overlay lg:hidden" x-cloak></div>
 
-  <aside id="ft-sidebar-aside" class="ft-sidebar" :class="{ 'collapsed': collapsed, 'mobile-open': mobileOpen }"
+  <aside id="ft-sidebar-aside" class="ft-sidebar" :class="{ 'mobile-open': mobileOpen }"
          aria-label="Main navigation" @keydown="onKeydown($event)">
 
-    <div class="h-12 flex items-center justify-between px-3 border-b border-border shrink-0">
-      <div class="flex items-center gap-2 min-w-0" x-show="!collapsed">
+    <div class="ft-side-head">
+      <div class="ft-side-wide flex items-center gap-2">
         <img src="{% static 'main_logo.jpg' %}" alt="FieldTrack" class="h-6 w-auto object-contain">
         {% if shell_type == 'staff' %}<c-badge variant="success" size="sm" label="Staff"></c-badge>{% endif %}
       </div>
-      <button type="button" @click="toggle()" class="hidden lg:flex ft-btn ft-btn-ghost ft-btn-sm w-8 h-8 p-0 items-center justify-center"
-              :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'" :title="collapsed ? 'Expand sidebar' : 'Collapse sidebar'">
-        <span x-show="!collapsed" class="inline-flex"><i data-lucide="panel-left-close" class="w-4 h-4"></i></span>
-        <span x-show="collapsed" class="inline-flex" x-cloak><i data-lucide="panel-left-open" class="w-4 h-4"></i></span>
+      <button type="button" @click="toggle()" class="ft-side-button ft-side-toggle hidden lg:flex" aria-keyshortcuts="Control+B" :aria-expanded="(!collapsed).toString()"
+              aria-label="Sidebar" :title="(collapsed ? 'Expand' : 'Collapse') + ' sidebar (Ctrl+B)'">
+        <i data-lucide="panel-left"></i>
       </button>
-      <button type="button" @click="closeDrawer()" class="flex lg:hidden ft-btn ft-btn-ghost w-11 h-11 p-0 items-center justify-center" aria-label="Close menu">
-        <i data-lucide="x" class="w-4 h-4"></i>
+      <button type="button" @click="closeDrawer()" class="ft-side-button flex lg:hidden" aria-label="Close menu">
+        <i data-lucide="x"></i>
       </button>
     </div>
 
-    <div x-show="!collapsed" class="px-2 py-1.5 shrink-0 relative">
-      <i data-lucide="search" class="absolute left-4 top-1/2 -translate-y-1/2 w-3.5 h-3.5 pointer-events-none text-slate-400"></i>
-      <input type="search" x-model="query" placeholder="Search menu…" aria-label="Search menu"
-             class="ft-search-input w-full text-[12px] pl-7" @keydown.arrow-down.prevent="focusFirst()">
+    <div class="ft-side-search">
+      <i data-lucide="search"></i>
+      <input type="search" x-ref="search" x-model="query" placeholder="Search menu" aria-label="Search menu" autocomplete="off"
+             :tabindex="collapsed ? -1 : 0" @keydown.arrow-down.prevent="focusFirst()" @keydown.enter.prevent="openFirst()">
+      <button type="button" x-show="collapsed" x-cloak @click="searchFromRail()" aria-label="Search menu" data-tip="Search menu"></button>
     </div>
 
-    <nav id="ft-sidebar-nav" class="flex-1 py-1 overflow-y-auto scrollbar-hide" aria-label="Pages">
+    <nav id="ft-sidebar-nav" class="ft-side-nav scrollbar-hide" aria-label="Pages">
       {% if nav.pins %}
-      <div data-pinned-section><c-sidebar-section label="Pinned" icon="pin">
+      <div data-pinned-section><c-sidebar-section label="Pinned">
         {% for pin in nav.pins %}
         <c-sidebar-link href="{{ pin.url }}" label="{{ pin.label }}" icon="{{ pin.icon }}" key="{{ pin.key }}" :pinned="True" pinnable="1"></c-sidebar-link>
         {% endfor %}
@@ -46,8 +46,9 @@
       {% endif %}
 
       {% for item in nav.items %}
+        {% ifchanged item.section %}{% if item.section %}<c-sidebar-section label="{{ item.section }}"></c-sidebar-section>{% endif %}{% endifchanged %}
         {% if item.children %}
-        <c-sidebar-dropdown id="{{ item.key }}" label="{{ item.label }}" icon="{{ item.icon }}" :is_active="item.active" :badge="item.badge" search="{{ item.search }}">
+        <c-sidebar-dropdown id="{{ item.key }}" label="{{ item.label }}" icon="{{ item.icon }}" tone="{{ item.tone }}" :is_active="item.active" :badge="item.badge" search="{{ item.search }}">
           {% for child in item.children %}
             {% if child.children %}
             <c-sidebar-submenu id="{{ child.key }}" label="{{ child.label }}" icon="{{ child.icon }}" :is_active="child.active" :badge="child.badge" search="{{ child.search }} {{ item.label }}">
@@ -61,24 +62,25 @@
           {% endfor %}
         </c-sidebar-dropdown>
         {% else %}
-        <c-sidebar-link level="1" href="{{ item.url }}" label="{{ item.label }}" icon="{{ item.icon }}" key="{{ item.key }}" :is_active="item.active" :badge="item.badge" search="{{ item.search }}"></c-sidebar-link>
+        <c-sidebar-link level="1" href="{{ item.url }}" label="{{ item.label }}" icon="{{ item.icon }}" tone="{{ item.tone }}" key="{{ item.key }}" :is_active="item.active" :badge="item.badge" search="{{ item.search }}"></c-sidebar-link>
         {% endif %}
       {% endfor %}
-      <p x-show="query && !hasResults" x-cloak class="px-3 py-4 text-[12px] text-slate-500">No page matches “<span x-text="query"></span>”.</p>
+      <p x-show="noResults" x-cloak class="px-3 py-4 text-[12px]" style="color:var(--text-muted)">No page matches “<span x-text="query"></span>”.</p>
     </nav>
 
-    <div class="border-t border-border p-2.5 shrink-0 flex items-center gap-2" :class="collapsed && 'justify-center'">
-      <div class="w-7 h-7 rounded-full bg-primary flex items-center justify-center text-white text-[12px] font-semibold shrink-0" aria-hidden="true">
-        {{ request.user.display_name|default:"U"|make_list|first|upper }}
-      </div>
-      <a href="{% if shell_type == 'staff' %}{% url 'staff:profile' %}{% else %}{% url 'settings:personal' %}{% endif %}" class="flex-1 min-w-0" x-show="!collapsed" title="Your account">
-        <p class="text-[12px] font-medium truncate text-slate-800 dark:text-slate-100">{{ request.user.display_name|default:"Employee" }}</p>
-        <p class="text-[12px] truncate text-slate-500">{% if shell_type == 'staff' %}Staff{% else %}{{ request.user.get_role_display|default:"Admin" }}{% endif %}</p>
+    <div class="ft-side-foot">
+      <a href="{% if shell_type == 'staff' %}{% url 'staff:profile' %}{% else %}{% url 'settings:personal' %}{% endif %}" class="ft-side-user" data-tip="Your account">
+        <span class="ft-side-avatar" aria-hidden="true">{{ request.user.display_name|default:"U"|make_list|first|upper }}</span>
+        <span class="ft-side-wide">
+          <b>{{ request.user.display_name|default:"Employee" }}</b>
+          <small>{% if shell_type == 'staff' %}Staff{% else %}{{ request.user.get_role_display|default:"Admin" }}{% endif %}</small>
+        </span>
       </a>
       <span class="md:hidden"><c-theme-toggle></c-theme-toggle></span>
-      <a href="{% url 'accounts:logout' %}" x-show="!collapsed" class="ft-btn ft-btn-ghost ft-btn-sm w-8 h-8 p-0 flex items-center justify-center" aria-label="Log out" title="Log out">
-        <i data-lucide="log-out" class="w-3.5 h-3.5"></i>
+      <a href="{% url 'accounts:logout' %}" class="ft-side-button ft-side-logout" aria-label="Log out" title="Log out">
+        <i data-lucide="log-out"></i>
       </a>
     </div>
   </aside>
+  <div class="ft-side-tip" x-ref="tip" aria-hidden="true"></div>
 </div>

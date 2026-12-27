@@ -1,19 +1,4 @@
-{% load static %}
-    <!-- Header -->
-    <div class="p-4 rounded-xl bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border border-primary/10 flex items-center justify-between">
-      <div>
-        <h2 class="text-xl font-bold text-slate-800 dark:text-white">
-          System Overview & HR Analytics
-        </h2>
-        <p class="text-xs text-slate-500 mt-1">Full executive oversight across workforce, operations, and system security.</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <a href="{% url 'admin_panel:security_dashboard' %}" class="ft-btn ft-btn-primary ft-btn-sm">
-          Security Center
-        </a>
-      </div>
-    </div>
-
+{% load static ui_tags %}
     <!-- Daily Attendance Job & Coverage Status Alert -->
     {% if daily_job_status == 'failed' %}
       <c-alert variant="danger" title="Daily Attendance Jobs — Coverage Missing Days Warning">
@@ -35,28 +20,27 @@
           {% endif %}
         </p>
       </c-alert>
-    {% else %}
-      <c-alert variant="success" title="Daily Attendance Jobs">
-        <p class="text-[11px] leading-relaxed">
-          Last run: {{ daily_job_last_run_display }}, {{ coverage_missing_days }} missing day{{ coverage_missing_days|pluralize }}.
-        </p>
-      </c-alert>
     {% endif %}
 
     <!-- Admin Executive KPI Row -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <c-kpi-widget title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">
+      {% nav_url 'employee_directory' as page %}<c-kpi-widget href="{{ page }}" title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Today Present" value="{{ today_attendance_count }}" label="Late: {{ today_late_count }}" icon="user-check" color="success">
+      {% nav_url 'live_attendance' as page %}<c-kpi-widget href="{{ page }}" title="Today Present" value="{{ today_attendance_count }}" label="Late: {{ today_late_count }}" icon="user-check" color="success">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Active Sessions" value="{{ active_sessions_count }}" label="Single Device Monitored" icon="monitor" color="sky">
+      <c-kpi-widget href="{% url 'admin_panel:security_dashboard' %}" title="Active Sessions" value="{{ active_sessions_count }}" label="Signed-in devices" icon="monitor" color="sky">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Pending Approvals" value="{{ pending_approvals_count }}" label="Needs Action" icon="clipboard-check" color="rose">
+      <c-kpi-widget title="Pending Approvals" value="{{ pending_approvals_count }}" label="All request types" icon="clipboard-check" color="rose">
       </c-kpi-widget>
     </div>
+
+    {% include 'crm/_dashboard_row.html' %}
+
+    <!-- Cohesive Attendance Analytics Section -->
+    {% include "dashboard/widgets/widget_attendance_analytics.html" %}
 
     <!-- Administrative Operations & Analytics Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -68,7 +52,7 @@
           </div>
           <div>
             <h3 class="font-bold text-sm text-slate-800 dark:text-white">Sync & Quality Control</h3>
-            <p class="text-2xs text-slate-500">Location quality and failed uploads</p>
+            <p class="text-[11px] text-slate-500">Location quality and failed uploads</p>
           </div>
         </div>
         <div class="space-y-3.5 mt-4">
@@ -84,7 +68,7 @@
               <i data-lucide="refresh-cw" class="w-4 h-4 text-rose-500"></i>
               <span class="text-xs text-slate-600 dark:text-slate-400">Sync Failures</span>
             </div>
-            <span class="text-sm font-bold text-rose-600 dark:text-rose-450">{{ sync_failed_count }}</span>
+            <span class="text-sm font-bold text-rose-600 dark:text-rose-400">{{ sync_failed_count }}</span>
           </div>
           <div class="flex items-center justify-between p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
             <div class="flex items-center gap-2">
@@ -93,6 +77,7 @@
             </div>
             <span class="text-sm font-bold text-indigo-600 dark:text-indigo-400">{{ late_percentage }}%</span>
           </div>
+          <p class="text-[12px]" style="color:var(--text-muted)">Daily attendance jobs. Last run: {{ daily_job_last_run_display }}, {{ coverage_missing_days }} missing day{{ coverage_missing_days|pluralize }}.</p>
         </div>
       </c-card>
 
@@ -104,16 +89,16 @@
           </div>
           <div>
             <h3 class="font-bold text-sm text-slate-800 dark:text-white">Expense Claims Breakdown</h3>
-            <p class="text-2xs text-slate-500">Approved and pending claims by category</p>
+            <p class="text-[11px] text-slate-500">Approved and pending claims by category</p>
           </div>
         </div>
         <div class="grid grid-cols-2 gap-4 mb-3">
           <div class="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
-            <span class="text-[10px] text-slate-500 block uppercase font-semibold">Approved BDT</span>
+            <span class="text-[10px] text-slate-500 block uppercase font-semibold">Approved</span>
             <span class="text-lg font-extrabold text-slate-800 dark:text-slate-200">{{ total_approved_expenses|money }}</span>
           </div>
           <div class="p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
-            <span class="text-[10px] text-slate-500 block uppercase font-semibold">Pending BDT</span>
+            <span class="text-[10px] text-slate-500 block uppercase font-semibold">Pending</span>
             <span class="text-lg font-extrabold text-amber-600 dark:text-amber-500">{{ total_pending_expenses|money }}</span>
           </div>
         </div>
@@ -130,21 +115,21 @@
           </div>
           <div>
             <h3 class="font-bold text-sm text-slate-800 dark:text-white">Top Overtime Performers</h3>
-            <p class="text-2xs text-slate-500">Highest overtime registered today</p>
+            <p class="text-[11px] text-slate-500">Highest overtime registered today</p>
           </div>
         </div>
         {% if top_ot_employees %}
           <div class="overflow-x-auto">
             <table class="w-full text-left text-xs border-collapse">
               <thead>
-                <tr class="border-b border-slate-100 dark:border-slate-800 text-slate-400 uppercase tracking-wider text-3xs font-bold">
+                <tr class="border-b border-slate-100 dark:border-slate-800 text-slate-400 uppercase tracking-wider text-[11px] font-bold">
                   <th class="py-2 px-1">Employee</th>
                   <th class="py-2 px-1">Branch</th>
                   <th class="py-2 px-1">Overtime Minutes</th>
                   <th class="py-2 px-1">Date</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-50 dark:divide-slate-850">
+              <tbody class="divide-y divide-slate-50 dark:divide-slate-800">
                 {% for att in top_ot_employees %}
                   <tr class="text-slate-700 dark:text-slate-300">
                     <td class="py-2 px-1 font-semibold">{{ att.employee.full_name }}</td>
@@ -163,9 +148,6 @@
         {% endif %}
       </c-card>
     </div>
-
-    <!-- Cohesive Attendance Analytics Section -->
-    {% include "dashboard/widgets/widget_attendance_analytics.html" %}
 
     {{ expense_category_labels|json_script:'expense-labels' }}{{ expense_category_values|json_script:'expense-values' }}
     <script src="{% static 'js/expense_chart.js' %}"></script>

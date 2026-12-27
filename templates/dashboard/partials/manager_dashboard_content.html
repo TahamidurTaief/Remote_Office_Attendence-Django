@@ -1,38 +1,26 @@
-    <!-- Header -->
-    <div class="p-4 rounded-xl bg-gradient-to-r from-blue-500/10 via-blue-500/5 to-transparent border border-blue-500/10 flex items-center justify-between">
-      <div>
-        <h2 class="text-xl font-bold text-slate-800 dark:text-white">
-          Team Overview & Approvals
-        </h2>
-        <p class="text-xs text-slate-500 mt-1">Managing {{ team_count }} direct report employee{{ team_count|pluralize }}.</p>
-      </div>
-      <div>
-        <a href="{% url 'dashboard' %}?role_view=employee" class="ft-btn ft-btn-ghost ft-btn-xs text-xs">
-          View My Self Dashboard →
-        </a>
-      </div>
-    </div>
-
+{% load ui_tags %}
     <!-- Manager KPI Row -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <c-kpi-widget title="Direct Reports" value="{{ subordinate_count_direct }}" label="Direct Team" icon="users" color="blue">
+      {% nav_url 'org_chart' as page %}<c-kpi-widget href="{{ page }}" title="Direct Reports" value="{{ subordinate_count_direct|default:0 }}" label="Direct Team" icon="users" color="blue">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Total Subordinates" value="{{ subordinate_count_all }}" label="All Levels" icon="users" color="indigo">
+      <c-kpi-widget title="Total Subordinates" value="{{ subordinate_count_all|default:0 }}" label="All Levels" icon="users" color="indigo">
       </c-kpi-widget>
 
       <c-kpi-widget title="Pending Approvals" value="{{ pending_leave_approvals|length|add:pending_expense_approvals|length }}" label="Action Required" icon="clipboard-check" color="purple">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Managed Projects" value="{{ managed_projects|length }}" label="Active Projects" icon="folder" color="teal">
+      {% nav_url 'all_projects' as page %}<c-kpi-widget href="{{ page }}" title="Managed Projects" value="{{ managed_projects|length }}" label="Active Projects" icon="folder" color="teal">
       </c-kpi-widget>
     </div>
 
+    {% include 'crm/_dashboard_row.html' %}
+
     <!-- Org Chart Link Banner -->
-    <div class="p-4 bg-white rounded-xl border border-gray-150 flex justify-between items-center shadow-sm">
+    <div class="p-4 bg-white rounded-xl border border-gray-200 flex justify-between items-center shadow-sm">
       <div class="flex items-center space-x-3">
-        <div class="p-2 rounded-lg bg-indigo-50 text-indigo-650">
-          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
+        <div class="p-2 rounded-lg bg-indigo-50 text-indigo-600">
+          <i data-lucide="network" class="w-6 h-6"></i>
         </div>
         <div>
           <h3 class="text-sm font-bold text-gray-800">Visual Team Hierarchy</h3>

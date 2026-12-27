@@ -1,4 +1,6 @@
 """The sidebar, pins and RBAC registry must all describe the same pages."""
+import re
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import SimpleTestCase, TestCase
@@ -118,6 +120,32 @@ class SidebarPerRoleTests(TestCase):
             for key, url in walk(build_navigation(self.users[role], shell)):
                 with self.subTest(role=role, page=key):
                     self.assertIn(self.client.get(url).status_code, (200, 302))
+
+
+class DashboardHeaderTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        call_command('bootstrap_rbac', verbosity=0)
+        User = get_user_model()
+        cls.owner = User.objects.create_superuser(email='owner@example.com', password='x-Unit-7788')
+        cls.manager = User.objects.create_user(email='manager@example.com', password='x-Unit-7788', role='manager')
+        UserRoleAssignment.objects.get_or_create(user=cls.manager, role=Role.objects.get(code='manager'))
+
+    def test_only_those_who_can_switch_the_view_see_the_switch(self):
+        self.client.force_login(self.owner)
+        for view in ('admin', 'hr', 'manager', 'employee'):
+            self.assertContains(self.client.get(reverse('dashboard'), {'role_view': view}), 'aria-label="View the dashboard as"')
+        self.client.force_login(self.manager)
+        self.assertNotContains(self.client.get(reverse('dashboard')), 'aria-label="View the dashboard as"')
+
+    def test_shortcuts_are_pages_the_user_may_open(self):
+        self.client.force_login(self.manager)
+        html = self.client.get(reverse('dashboard')).content.decode()
+        shortcuts = html.split('aria-label="Shortcuts"')[1].split('</nav>')[0]
+        links = re.findall(r'href="([^"]+)"', shortcuts)
+        self.assertTrue(links)
+        for url in links:
+            self.assertIn(self.client.get(url).status_code, (200, 302), url)
 
 
 class PinTests(TestCase):

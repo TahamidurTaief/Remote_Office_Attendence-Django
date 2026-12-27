@@ -15,7 +15,7 @@
   </div>
 
   {% if incomplete_profiles %}
-    <div class="divide-y divide-slate-100 dark:divide-slate-850">
+    <div class="divide-y divide-slate-100 dark:divide-slate-800">
       {% for emp in incomplete_profiles %}
         <div class="py-2.5 flex items-center justify-between gap-4">
           <div class="min-w-0">
@@ -27,14 +27,14 @@
           <div class="flex items-center gap-3 shrink-0">
             {% with pct=emp.get_completion_percentage %}
             <div class="flex items-center gap-1.5">
-              <div class="w-12 bg-slate-150 dark:bg-slate-750 h-1.5 rounded-full overflow-hidden">
+              <div class="w-12 bg-slate-200 dark:bg-slate-700 h-1.5 rounded-full overflow-hidden">
                 <div class="bg-amber-500 h-full rounded-full" style="width: {{ pct }}%"></div>
               </div>
               <span class="text-xs font-semibold text-slate-600 font-mono">{{ pct }}%</span>
             </div>
             {% endwith %}
             <a href="{% url 'employees:employee_wizard_step' uuid=emp.uuid step=emp.get_next_wizard_step %}" 
-               class="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold rounded-lg shadow-2xs transition-colors text-decoration-none">
+               class="px-2 py-1 bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold rounded-lg shadow-sm transition-colors text-decoration-none">
               Resume
             </a>
           </div>

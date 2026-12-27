@@ -8,51 +8,18 @@
      }">
   <c-card>
     <!-- Header & Unified Panel Tabs -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3 mb-4">
+    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-3 mb-2">
       <div class="flex items-center gap-2">
         <div class="p-2 rounded-lg bg-sky-500/10 text-sky-600">
           <i data-lucide="bar-chart-2" class="w-5 h-5"></i>
         </div>
         <div>
-          <h3 class="font-bold text-sm text-slate-800 dark:text-white">Unified Analytics</h3>
-          <p class="text-2xs text-slate-500">
+          <h3 class="font-bold text-sm text-slate-800 dark:text-white">Analytics</h3>
+          <p class="text-[11px] text-slate-500">
             {{ analytics_start_date|ft_date }} – {{ analytics_end_date|ft_date }}
-            ({{ analytics_num_days }} day{{ analytics_num_days|pluralize }}, {{ analytics_employee_count }} scoped employee{{ analytics_employee_count|pluralize }})
+            ({{ analytics_num_days }} day{{ analytics_num_days|pluralize }}, {{ analytics_employee_count }} employee{{ analytics_employee_count|pluralize }})
           </p>
         </div>
-      </div>
-
-      <div class="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Analytics Panels">
-        <button type="button" role="tab" :aria-selected="activeTab === 'attendance'"
-                @click="activeTab = 'attendance'"
-                :class="activeTab === 'attendance' ? 'ft-btn-primary' : 'ft-btn-ghost'"
-                class="ft-btn ft-btn-xs text-xs">Attendance</button>
-        <button type="button" role="tab" :aria-selected="activeTab === 'people_leave'"
-                @click="activeTab = 'people_leave'"
-                hx-get="{% url 'dashboard' %}?widget=analytics_people_leave&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
-                hx-target="#analytics-panel-people-leave-host"
-                hx-swap="innerHTML"
-                hx-trigger="click once"
-                :class="activeTab === 'people_leave' ? 'ft-btn-primary' : 'ft-btn-ghost'"
-                class="ft-btn ft-btn-xs text-xs">People &amp; Leave</button>
-        <button type="button" role="tab" :aria-selected="activeTab === 'work'"
-                @click="activeTab = 'work'"
-                hx-get="{% url 'dashboard' %}?widget=analytics_work&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
-                hx-target="#analytics-panel-work-host"
-                hx-swap="innerHTML"
-                hx-trigger="click once"
-                :class="activeTab === 'work' ? 'ft-btn-primary' : 'ft-btn-ghost'"
-                class="ft-btn ft-btn-xs text-xs">Work</button>
-        {% if analytics_can_view_finance %}
-          <button type="button" role="tab" :aria-selected="activeTab === 'finance'"
-                  @click="activeTab = 'finance'"
-                  hx-get="{% url 'dashboard' %}?widget=analytics_finance&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
-                  hx-target="#analytics-panel-finance-host"
-                  hx-swap="innerHTML"
-                  hx-trigger="click once"
-                  :class="activeTab === 'finance' ? 'ft-btn-primary' : 'ft-btn-ghost'"
-                  class="ft-btn ft-btn-xs text-xs">Finance</button>
-        {% endif %}
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
@@ -69,9 +36,38 @@
         <button type="button"
                 @click="showTables = !showTables"
                 class="ft-btn ft-btn-ghost ft-btn-xs text-xs">
-          <span x-text="showTables ? 'Hide Chart Tables' : 'Accessible Data Tables'">Accessible Data Tables</span>
+          <span x-text="showTables ? 'Hide data table' : 'Show data table'">Show data table</span>
         </button>
       </div>
+    </div>
+
+    <div class="flex overflow-x-auto scrollbar-hide mb-4 border-b border-slate-100 dark:border-slate-800" role="tablist" aria-label="Analytics Panels">
+      <button type="button" role="tab" :aria-selected="activeTab === 'attendance'"
+              @click="activeTab = 'attendance'"
+              class="ft-tab">Attendance</button>
+      <button type="button" role="tab" :aria-selected="activeTab === 'people_leave'"
+              @click="activeTab = 'people_leave'"
+              hx-get="{% url 'dashboard' %}?widget=analytics_people_leave&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
+              hx-target="#analytics-panel-people-leave-host"
+              hx-swap="innerHTML"
+              hx-trigger="click once"
+              class="ft-tab">People &amp; Leave</button>
+      <button type="button" role="tab" :aria-selected="activeTab === 'work'"
+              @click="activeTab = 'work'"
+              hx-get="{% url 'dashboard' %}?widget=analytics_work&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
+              hx-target="#analytics-panel-work-host"
+              hx-swap="innerHTML"
+              hx-trigger="click once"
+              class="ft-tab">Work</button>
+      {% if analytics_can_view_finance %}
+        <button type="button" role="tab" :aria-selected="activeTab === 'finance'"
+                @click="activeTab = 'finance'"
+                hx-get="{% url 'dashboard' %}?widget=analytics_finance&range={{ analytics_range }}&start_date={{ analytics_start_date|date:'Y-m-d' }}&end_date={{ analytics_end_date|date:'Y-m-d' }}&branch={{ analytics_selected_branch|urlencode }}&department={{ analytics_selected_dept|urlencode }}{% if request.GET.role_view %}&role_view={{ request.GET.role_view|urlencode }}{% endif %}"
+                hx-target="#analytics-panel-finance-host"
+                hx-swap="innerHTML"
+                hx-trigger="click once"
+                class="ft-tab">Finance</button>
+      {% endif %}
     </div>
 
     <!-- Filters Form (HTMX) -->
@@ -87,7 +83,7 @@
       {% endif %}
 
       <div>
-        <label for="analytics-range" class="block text-3xs font-bold uppercase text-slate-500 mb-1">Period</label>
+        <label for="analytics-range" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Period</label>
         <select id="analytics-range"
                 name="range"
                 x-model="range"
@@ -100,7 +96,7 @@
       </div>
 
       <div x-show="range === 'custom'" x-cloak>
-        <label for="analytics-start-date" class="block text-3xs font-bold uppercase text-slate-500 mb-1">From</label>
+        <label for="analytics-start-date" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">From</label>
         <input id="analytics-start-date"
                type="date"
                name="start_date"
@@ -109,7 +105,7 @@
       </div>
 
       <div x-show="range === 'custom'" x-cloak>
-        <label for="analytics-end-date" class="block text-3xs font-bold uppercase text-slate-500 mb-1">To</label>
+        <label for="analytics-end-date" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">To</label>
         <input id="analytics-end-date"
                type="date"
                name="end_date"
@@ -118,11 +114,11 @@
       </div>
 
       <div>
-        <label for="analytics-branch" class="block text-3xs font-bold uppercase text-slate-500 mb-1">Branch</label>
+        <label for="analytics-branch" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Branch</label>
         <select id="analytics-branch"
                 name="branch"
                 class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5">
-          <option value="">All Scoped Branches</option>
+          <option value="">All branches</option>
           {% for b_id, b_name in analytics_branch_options %}
             <option value="{{ b_id }}" {% if analytics_selected_branch == b_id %}selected{% endif %}>{{ b_name }}</option>
           {% endfor %}
@@ -130,11 +126,11 @@
       </div>
 
       <div>
-        <label for="analytics-department" class="block text-3xs font-bold uppercase text-slate-500 mb-1">Department</label>
+        <label for="analytics-department" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Department</label>
         <select id="analytics-department"
                 name="department"
                 class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5">
-          <option value="">All Scoped Depts</option>
+          <option value="">All departments</option>
           {% for d_key, d_name in analytics_dept_options %}
             <option value="{{ d_key }}" {% if analytics_selected_dept == d_key %}selected{% endif %}>{{ d_name }}</option>
           {% endfor %}
@@ -143,7 +139,7 @@
 
       <div class="flex items-center gap-2">
         <div class="flex-1">
-          <label for="analytics-group-by" class="block text-3xs font-bold uppercase text-slate-500 mb-1">Rate By</label>
+          <label for="analytics-group-by" class="block text-[11px] font-bold uppercase text-slate-500 mb-1">Rate By</label>
           <select id="analytics-group-by"
                   name="group_by"
                   class="w-full text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5">
@@ -179,7 +175,7 @@
       <!-- Summary KPI Strip with Clear Denominators -->
     <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mb-5">
       <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/50 border border-slate-100 dark:border-slate-800">
-        <span class="text-3xs uppercase font-bold text-slate-500 block">Attendance Rate</span>
+        <span class="text-[11px] uppercase font-bold text-slate-500 block">Attendance Rate</span>
         {% if analytics_summary.attendance_rate is not None %}
           <span class="text-lg font-extrabold text-slate-800 dark:text-white">{{ analytics_summary.attendance_rate }}%</span>
           <span class="block text-[10px] text-slate-500">
@@ -199,33 +195,33 @@
       </div>
 
       <div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-        <span class="text-3xs uppercase font-bold text-emerald-700 block">Present Days</span>
+        <span class="text-[11px] uppercase font-bold text-emerald-700 dark:text-emerald-300 block">Present Days</span>
         <span class="text-lg font-extrabold text-emerald-700 dark:text-emerald-400">{{ analytics_summary.total_present }}</span>
-        <span class="block text-[10px] text-emerald-700/80">1 per employee-day</span>
+        <span class="block text-[10px] text-emerald-700/80 dark:text-emerald-300">1 per employee-day</span>
       </div>
 
       <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20">
-        <span class="text-3xs uppercase font-bold text-amber-700 block">Late (Subset)</span>
+        <span class="text-[11px] uppercase font-bold text-amber-700 dark:text-amber-300 block">Late (Subset)</span>
         <span class="text-lg font-extrabold text-amber-700 dark:text-amber-400">{{ analytics_summary.total_late }}</span>
-        <span class="block text-[10px] text-amber-700/80">Included in Present</span>
+        <span class="block text-[10px] text-amber-700/80 dark:text-amber-300">Included in Present</span>
       </div>
 
       <div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20">
-        <span class="text-3xs uppercase font-bold text-rose-700 block">Absent (Finalized)</span>
+        <span class="text-[11px] uppercase font-bold text-rose-700 dark:text-rose-300 block">Absent (Finalized)</span>
         <span class="text-lg font-extrabold text-rose-700 dark:text-rose-400">{{ analytics_summary.total_absent }}</span>
-        <span class="block text-[10px] text-rose-700/80">Pending today: {{ analytics_summary.total_pending }}</span>
+        <span class="block text-[10px] text-rose-700/80 dark:text-rose-300">Pending today: {{ analytics_summary.total_pending }}</span>
       </div>
 
       <div class="p-3 rounded-xl bg-blue-500/10 border border-blue-500/20">
-        <span class="text-3xs uppercase font-bold text-blue-700 block">On Leave</span>
+        <span class="text-[11px] uppercase font-bold text-blue-700 dark:text-blue-300 block">On Leave</span>
         <span class="text-lg font-extrabold text-blue-700 dark:text-blue-400">{{ analytics_summary.total_on_leave }}</span>
-        <span class="block text-[10px] text-blue-700/80">Conflicts: {{ analytics_summary.total_leave_conflicts }}</span>
+        <span class="block text-[10px] text-blue-700/80 dark:text-blue-300">Conflicts: {{ analytics_summary.total_leave_conflicts }}</span>
       </div>
 
       <div class="p-3 rounded-xl bg-orange-500/10 border border-orange-500/20">
-        <span class="text-3xs uppercase font-bold text-orange-700 block">Missing Checkout</span>
+        <span class="text-[11px] uppercase font-bold text-orange-700 dark:text-orange-300 block">Missing Checkout</span>
         <span class="text-lg font-extrabold text-orange-700 dark:text-orange-400">{{ analytics_summary.total_missing_checkout }}</span>
-        <span class="block text-[10px] text-orange-700/80">Overlaps Present (past)</span>
+        <span class="block text-[10px] text-orange-700/80 dark:text-orange-300">Overlaps Present (past)</span>
       </div>
     </div>
 
