@@ -8,10 +8,11 @@
    - trend_type: up | down | neutral (default: up)
    - color: primary | accent | warning | danger | neutral (default: primary)
    - count_key: name in the ft:counts event that updates the value
+   - href: page behind the figure; makes the whole tile a link
    - extra_class: custom styling overrides
 {% endcomment %}
 
-<div class="ft-kpi {{ extra_class }}">
+{% if href %}<a href="{{ href }}" class="ft-kpi {{ extra_class }}">{% else %}<div class="ft-kpi {{ extra_class }}">{% endif %}
   {% if icon %}
   <div class="ft-kpi-icon 
     {% if color == 'accent' or color == 'success' %}bg-accent-50 text-accent-600 dark:bg-accent-950 dark:text-accent-400
@@ -41,4 +42,4 @@
     </div>
     {% if title and label %}<p class="text-[11px] mt-1 truncate" style="color:var(--text-muted)">{{ label }}</p>{% endif %}
   </div>
-</div>
+{% if href %}</a>{% else %}</div>{% endif %}

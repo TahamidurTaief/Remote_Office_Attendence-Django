@@ -1,8 +1,4 @@
-<c-vars label="" icon=""></c-vars>
-<div class="mb-1.5" x-show="!collapsed && !query" x-cloak>
-  <div class="ft-group-header">
-    {% if icon %}<i data-lucide="{{ icon }}" class="w-3.5 h-3.5 shrink-0"></i>{% endif %}
-    <span>{{ label }}</span>
-  </div>
-  <div class="ft-submenu">{{ slot }}</div>
-</div>
+<c-vars label=""></c-vars>
+{% comment %} c-sidebar-section — heading over a run of entries; the narrow sidebar shows a line in its place. {% endcomment %}
+<p class="ft-nav-heading"><span>{{ label }}</span></p>
+{{ slot }}

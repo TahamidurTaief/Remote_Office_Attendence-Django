@@ -1,28 +1,12 @@
 {% load static %}
-<c-app-shell page_title="Admin Executive Dashboard | FieldTrack" active_href="{% url 'dashboard' %}">
+<c-app-shell page_title="Dashboard | FieldTrack" active_href="{% url 'dashboard' %}">
 
   <script defer src="{% static 'vendor/chart.min.js' %}"></script>
   <script defer src="{% static 'js/dashboard_attendance_analytics.js' %}"></script>
 
-    <div class="p-4 max-w-7xl mx-auto space-y-4">
-    <c-page-header title="Executive Control Panel">
-      <c-slot name="actions">
-        <div class="flex items-center gap-2">
-          <div class="flex items-center gap-2">
-          <!-- Role View Switcher for Superusers/Admins -->
-          <div class="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-lg text-xs font-semibold">
-          <span class="text-slate-400 px-1">View As:</span>
-          <a href="{% url 'dashboard' %}?role_view=admin" class="ft-tap px-2 py-0.5 rounded {% if role_variant == 'admin' %}bg-white dark:bg-slate-700 text-primary shadow-xs{% else %}text-slate-600 dark:text-slate-300{% endif %}">Admin</a>
-          <a href="{% url 'dashboard' %}?role_view=hr" class="ft-tap px-2 py-0.5 rounded {% if role_variant == 'hr' %}bg-white dark:bg-slate-700 text-primary shadow-xs{% else %}text-slate-600 dark:text-slate-300{% endif %}">HR</a>
-          <a href="{% url 'dashboard' %}?role_view=manager" class="ft-tap px-2 py-0.5 rounded {% if role_variant == 'manager' %}bg-white dark:bg-slate-700 text-primary shadow-xs{% else %}text-slate-600 dark:text-slate-300{% endif %}">Manager</a>
-          <a href="{% url 'dashboard' %}?role_view=employee" class="ft-tap px-2 py-0.5 rounded {% if role_variant == 'employee' %}bg-white dark:bg-slate-700 text-primary shadow-xs{% else %}text-slate-600 dark:text-slate-300{% endif %}">Employee</a>
-          </div>
-          </div>
-        </div>
-      </c-slot>
-    </c-page-header>
+    <div class="ft-dash">
+    {% include "dashboard/partials/_header.html" with subtitle="People, attendance and money across the company" %}
 
-    {% include 'crm/_dashboard_row.html' %}
     <div id="dashboard-content" class="space-y-4">
     {% include "dashboard/partials/admin_dashboard_content.html" %}
   </div>

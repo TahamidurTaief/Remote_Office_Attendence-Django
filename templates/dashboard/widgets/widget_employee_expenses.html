@@ -13,12 +13,7 @@
       <a href="{% url 'expense:staff_expense_create' %}" class="ft-btn ft-btn-ghost ft-btn-xs text-primary font-semibold">
         + Claim
       </a>
-      <button hx-get="{% url 'dashboard' %}?widget=employee_expenses"
-              hx-target="#widget-employee-expenses"
-              hx-swap="outerHTML"
-              class="ft-tap p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
-        <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-      </button>
+      {% include "dashboard/partials/_refresh.html" with widget="employee_expenses" %}
     </div>
   </div>
 

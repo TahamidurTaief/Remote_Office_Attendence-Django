@@ -1,20 +1,19 @@
-{% load ui_tags %}<c-vars id="" label="" icon="" is_active="" badge="" search=""></c-vars>
-{% comment %} c-sidebar-dropdown — top-level group. Opens in place, or as a flyout when the sidebar is collapsed. {% endcomment %}
-<div class="mb-0.5" data-search="{{ search|default:label }}" data-nav-group="{{ id }}">
-  <button type="button" data-nav-item tabindex="-1" @click="toggleGroup('{{ id }}', $el)"
-          class="ft-nav-item w-[calc(100%-8px)] {% if is_active %}has-active{% endif %}"
-          :aria-expanded="isOpen('{{ id }}').toString()" aria-controls="submenu-{{ id }}"
-          :title="collapsed ? $el.querySelector('.ft-nav-label').textContent : null">
+{% load ui_tags %}<c-vars id="" label="" icon="" tone="" is_active="" badge="" search=""></c-vars>
+{% comment %} c-sidebar-dropdown — top-level group. Opens in place, or as a flyout next to the narrow sidebar. {% endcomment %}
+<div class="ft-group{% if is_active %} is-open{% endif %}" data-search="{{ search|default:label }}" data-nav-group="{{ id }}"
+     :class="{ 'is-open': openGroup === '{{ id }}', 'is-flyout': flyout === '{{ id }}' }" @click.outside="closeFlyout('{{ id }}')">
+  <button type="button" data-nav-item tabindex="-1" @click="toggleGroup('{{ id }}')" data-tone="{{ tone }}"
+          class="ft-nav-item{% if is_active %} has-active{% endif %}"
+          :aria-expanded="isOpen('{{ id }}').toString()" aria-controls="submenu-{{ id }}">
     <i data-lucide="{{ icon }}" class="ft-icon"></i>
-    <span class="ft-nav-label" x-show="!collapsed">{{ label }}</span>
-    {% if badge %}<span class="ft-badge-pill" x-show="!collapsed">{{ badge|cap_badge }}</span>{% endif %}
-    <span class="inline-flex shrink-0" x-show="!collapsed" :class="isOpen('{{ id }}') && 'rotate-180'">
-      <i data-lucide="chevron-down" class="w-4 h-4"></i>
-    </span>
+    <span class="ft-nav-label">{{ label }}</span>
+    {% if badge %}<span class="ft-badge-pill">{{ badge|cap_badge }}</span>{% endif %}
+    <span class="ft-chevron"><i data-lucide="chevron-down"></i></span>
   </button>
-  <div id="submenu-{{ id }}" x-show="isOpen('{{ id }}')" x-cloak role="group" aria-label="{{ label }}"
-       class="ft-submenu" :class="collapsed && 'ft-flyout'" @click.outside="closeFlyout('{{ id }}')">
-    <p class="ft-flyout-title">{{ label }}</p>
-    {{ slot }}
+  <div id="submenu-{{ id }}" class="ft-fold" role="group" aria-label="{{ label }}">
+    <div class="ft-submenu">
+      <p class="ft-flyout-title">{{ label }}</p>
+      {{ slot }}
+    </div>
   </div>
 </div>

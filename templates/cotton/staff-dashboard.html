@@ -100,7 +100,7 @@ Props:
           <i data-lucide="clipboard-list" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Pending Tasks</p>
-        <p class="text-xl font-bold text-[#1877F2] leading-tight tabular-nums">{{ pending_tasks_count }}</p>
+        <p class="text-xl font-bold text-[#1877F2] leading-tight tabular-nums">{% if pending_tasks_count == '' %}–{% else %}{{ pending_tasks_count }}{% endif %}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -126,7 +126,7 @@ Props:
           <i data-lucide="bar-chart-2" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">This Month</p>
-        <p class="text-xl font-bold text-[#F97316] leading-tight tabular-nums">{{ month_days_count }}d</p>
+        <p class="text-xl font-bold text-[#F97316] leading-tight tabular-nums">{% if month_days_count == '' %}–{% else %}{{ month_days_count }}d{% endif %}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>
@@ -139,7 +139,7 @@ Props:
           <i data-lucide="wallet" class="w-4 h-4"></i>
         </div>
         <p class="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">Expenses</p>
-        <p class="text-xl font-bold text-[#9333EA] leading-tight tabular-nums">{{ total_expenses|money }}</p>
+        <p class="text-xl font-bold text-[#9333EA] leading-tight tabular-nums">{% if total_expenses == '' %}–{% else %}{{ total_expenses|money }}{% endif %}</p>
       </div>
       <i data-lucide="chevron-right" class="w-4 h-4 text-slate-300 dark:text-slate-600 shrink-0"></i>
     </a>

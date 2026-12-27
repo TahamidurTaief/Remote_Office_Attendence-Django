@@ -198,6 +198,55 @@ class NavigationTests(BrowserTests):
         self.assertEqual(page.locator('#ft-sidebar').count(), 1)
         self.assertEqual(self.problems, [])
 
+    def test_narrow_sidebar_is_kept_and_opens_menus_beside_it(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'employees:employee_list')
+        left = "document.querySelector('#ft-main-area').getBoundingClientRect().left"
+        page.keyboard.press('Control+b')
+        page.wait_for_function(f"{left} === 64 && document.querySelector('#ft-sidebar-aside').offsetWidth === 64")
+        page.reload()
+        self.assertEqual(page.evaluate(left), 64)
+        page.locator('[data-nav-group=finance] > button').click()
+        page.locator('#submenu-finance a[href="/payroll/my-payslips/"]').click()
+        page.wait_for_url(re.compile('/payroll/my-payslips/$'))
+        page.wait_for_function("!document.querySelector('.is-flyout')")
+        page.keyboard.press('Control+b')
+        page.wait_for_function(f"{left} === 268")
+        self.assertEqual(self.problems, [])
+
+    def test_menu_search_opens_the_first_page_it_finds(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'employees:employee_list')
+        search = page.locator('#ft-sidebar input[type=search]')
+        search.fill('trash')
+        self.assertEqual(page.locator('#ft-sidebar-nav a:visible').evaluate_all('(links) => links.map((link) => link.pathname)'), [reverse('audit:trash_list')])
+        search.fill('no such page')
+        page.get_by_text('No page matches').wait_for()
+        search.fill('trash')
+        search.press('Enter')
+        page.wait_for_url(re.compile('/trash/$'))
+        self.assertEqual(search.input_value(), '')
+
+    def test_closed_drawer_is_out_of_reach_of_the_keyboard(self):
+        page = self.sign_in(self.boss, width=390)
+        self.open(page, 'admin_panel:dashboard')
+        seen = "getComputedStyle(document.querySelector('#ft-sidebar-aside')).visibility"
+        self.assertEqual(page.evaluate(seen), 'hidden')
+        page.locator('#ft-mobile-app-header [aria-label=Menu]').click()
+        self.assertEqual(page.evaluate(seen), 'visible')
+        page.keyboard.press('Escape')
+        page.wait_for_function(f"{seen} === 'hidden'")
+
+    def test_dashboard_cards_refresh_more_than_once(self):
+        page = self.sign_in(self.boss)
+        self.open(page, 'admin_panel:dashboard')
+        for _ in range(2):
+            with page.expect_response(lambda answer: 'widget=hr_headcount' in answer.url):
+                page.locator('#widget-hr-headcount [aria-label=Refresh]').click()
+            page.locator('#widget-hr-headcount [aria-label=Refresh] svg').wait_for()
+        self.assertEqual(page.locator('#widget-hr-headcount .ft-card').count(), 1)
+        self.assertEqual(self.problems, [])
+
     def test_double_click_moves_once(self):
         page = self.sign_in(self.boss)
         self.open(page, 'crm:overview')

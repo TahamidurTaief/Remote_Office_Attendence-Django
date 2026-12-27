@@ -11,6 +11,8 @@ Sidebar, pinned menus and active-page detection are all derived from
   with scope OWN is self-service and does not open them.
 * ``rbac`` names the menu code in ``HIERARCHY_DEFINITION`` when it differs from
   ``key``.
+* ``section`` is the heading a top-level entry stands under and ``tone`` the
+  colour of its icon (``.ft-sidebar [data-tone]`` in source.css).
 """
 from dataclasses import dataclass, replace
 from typing import Optional, Tuple
@@ -38,6 +40,8 @@ class NavItem:
     rbac: str = ''
     pinnable: bool = True
     manage: bool = False
+    section: str = ''
+    tone: str = 'blue'
 
     @property
     def rbac_key(self):
@@ -53,10 +57,10 @@ def _g(key, label, icon, *children, **extra):
 
 
 ADMIN_NAV = (
-    _i('dashboard', 'Home', 'layout-dashboard', 'admin_panel:dashboard', 'dashboard.view', 'dashboard',
+    _i('dashboard', 'Home', 'house', 'admin_panel:dashboard', 'dashboard.view', 'dashboard',
        rbac='executive_dashboard', search='dashboard overview'),
-    _g('crm', 'CRM', 'target',
-       _i('crm_overview', 'Overview', 'layout-dashboard', 'crm:overview', 'crm.view', search='crm sales today'),
+    _g('crm', 'CRM', 'handshake',
+       _i('crm_overview', 'Overview', 'gauge', 'crm:overview', 'crm.view', search='crm sales today'),
        _i('crm_leads', 'Leads', 'user-plus', 'crm:lead_list', 'crm.view', 'crm:lead_', badge='crm_leads',
           search='enquiry prospect'),
        _i('crm_pipeline', 'Pipeline', 'kanban', 'crm:pipeline', 'crm.view', 'crm:opportunity_', search='deals opportunities board'),
@@ -71,24 +75,26 @@ ADMIN_NAV = (
        _i('crm_products', 'Products', 'package', 'crm:product_list', 'crm_crm_products.view', 'crm:product_',
           search='catalogue price model'),
        _i('crm_reports', 'CRM Reports', 'bar-chart-3', 'crm:reports', 'crm_crm_reports.view', 'crm:report',
-          search='funnel forecast win loss')),
-    _g('people', 'People', 'users',
+          search='funnel forecast win loss'),
+       section='Work', tone='orange'),
+    _g('people', 'People', 'users-round',
        _i('employee_directory', 'Employee Directory', 'users', 'employees:employee_list', 'employees.view', 'employees:'),
        _i('new_employee', 'New Employee', 'user-plus', 'employees:employee_add', 'employees.add',
           'employees:employee_wizard', rbac='employee_add', search='add onboard wizard'),
        _i('departments', 'Departments', 'building', 'employees:department_list', 'employees.view', 'employees:department_'),
-       _i('designations', 'Designations', 'shield', 'employees:designation_list', 'employees.view', 'employees:designation_'),
+       _i('designations', 'Designations', 'id-card', 'employees:designation_list', 'employees.view', 'employees:designation_'),
        _i('branches', 'Branches', 'map-pin', 'branches:branch_list', 'branches.view', 'branches:branch_',
           rbac='branch_list', search='office location geofence'),
-       _i('org_chart', 'Org Chart', 'git-branch', 'employees:org_chart', 'employees.view',
+       _i('org_chart', 'Org Chart', 'network', 'employees:org_chart', 'employees.view',
           'employees:delegation_', search='hierarchy delegation'),
-       _i('assets', 'Assets', 'monitor', 'employees:asset_list', 'employees.view', 'employees:asset_',
-          rbac='hardware_assets', search='hardware laptop')),
-    _g('attendance', 'Attendance & Leave', 'clock',
+       _i('assets', 'Assets', 'laptop', 'employees:asset_list', 'employees.view', 'employees:asset_',
+          rbac='hardware_assets', search='hardware laptop'),
+       section='Work', tone='violet'),
+    _g('attendance', 'Attendance & Leave', 'calendar-clock',
        _i('live_attendance', 'Live Attendance', 'radio', 'admin_panel:live_attendance', 'attendance.view'),
        _i('attendance_logs', 'Attendance Logs', 'file-text', 'admin_panel:attendance_list', 'attendance.view',
           'admin_panel:attendance_', 'admin_panel:expired_data'),
-       _i('manual_attendance', 'Manual Entry', 'edit-3', 'admin_panel:manual_entry', 'attendance.add', manage=True),
+       _i('manual_attendance', 'Manual Entry', 'square-pen', 'admin_panel:manual_entry', 'attendance.add', manage=True),
        _i('attendance_requests', 'Correction Requests', 'clipboard-check', 'attendance:admin_requests', 'attendance.view',
           'attendance:admin_', search='forgot checkout correction'),
        _g('attendance_reports', 'Attendance Reports', 'bar-chart-2',
@@ -106,8 +112,9 @@ ADMIN_NAV = (
           _i('calendar', 'Calendar', 'calendar', 'schedule:month_view', 'schedule.view', 'schedule:', rbac='calendar_view'),
           _i('shift_schedule', 'Shifts', 'clock', 'schedule:shift_schedule', 'schedule.view', 'schedule:shift_'),
           _i('holidays', 'Holidays', 'sun', 'branches:holiday_list', 'branches.view', 'branches:holiday_',
-             rbac='holiday_calendar'))),
-    _g('projects', 'Projects & Tasks', 'briefcase',
+             rbac='holiday_calendar')),
+       section='Work', tone='teal'),
+    _g('projects', 'Projects & Tasks', 'folder-kanban',
        _i('all_projects', 'Projects', 'briefcase', 'projects:project_list', 'projects.view', 'projects:'),
        _i('team_tasks', 'Team Tasks', 'list-checks', 'projects:global_task_list', 'projects.view',
           'projects:global_task_', rbac='global_task_list'),
@@ -117,11 +124,12 @@ ADMIN_NAV = (
        _i('task_templates', 'Task Templates', 'clipboard-list', 'projects:template_list', 'projects.view',
           'projects:template_'),
        _i('project_types', 'Project Types', 'tag', 'projects:project_type_list', 'projects.view',
-          'projects:project_type_')),
+          'projects:project_type_'),
+       section='Work', tone='indigo'),
     _g('finance', 'Finance', 'wallet',
        _i('payroll_runs', 'Payroll Runs', 'credit-card', 'payroll:payroll_run_list', 'payroll.view', 'payroll:'),
-       _g('salary', 'Salary Setup', 'layers',
-          _i('salary_components', 'Components', 'settings', 'payroll:salary_components', 'payroll.view',
+       _g('salary', 'Salary Setup', 'sliders-horizontal',
+          _i('salary_components', 'Components', 'blocks', 'payroll:salary_components', 'payroll.view',
              'payroll:salary_component'),
           _i('salary_structures', 'Structures', 'layers', 'payroll:salary_structures', 'payroll.view',
              'payroll:salary_structure'),
@@ -132,15 +140,17 @@ ADMIN_NAV = (
           badge='pending_expense', rbac='admin_expenses'),
        _i('payroll_reports', 'Payroll Reports', 'file-bar-chart', 'payroll:reports_hub', 'payroll.view',
           'payroll:bank_report', 'payroll:cash_report', 'payroll:payroll_register', rbac='payroll_register'),
-       _i('my_payslips', 'My Payslips', 'file-text', 'payroll:my_payslips', AUTHENTICATED)),
-    _i('reports_hub', 'Reports & Analytics', 'bar-chart-2', 'admin_panel:reports_main', 'reports.view',
-       'admin_panel:reports_', 'employees:reports', rbac='analytics_hub'),
+       _i('my_payslips', 'My Payslips', 'file-text', 'payroll:my_payslips', AUTHENTICATED),
+       section='Work', tone='green'),
+    _i('reports_hub', 'Reports & Analytics', 'chart-pie', 'admin_panel:reports_main', 'reports.view',
+       'admin_panel:reports_', 'employees:reports', rbac='analytics_hub', section='Insights', tone='amber'),
     _g('ai_workspace', 'AI Workspace', 'sparkles',
        _i('ai_assistant', 'Assistant', 'message-square', 'admin_panel:ai_assistant', 'dashboard.view'),
        _i('ai_attendance_insights', 'Attendance Insights', 'clock', 'admin_panel:ai_attendance_insights', 'dashboard.view'),
        _i('ai_project_insights', 'Project Insights', 'briefcase', 'admin_panel:ai_project_insights', 'dashboard.view'),
        _i('ai_payroll_insights', 'Payroll Insights', 'wallet', 'admin_panel:ai_payroll_insights', 'dashboard.view'),
-       _i('ai_smart_reports', 'Smart Reports', 'file-bar-chart', 'admin_panel:ai_smart_reports', 'dashboard.view')),
+       _i('ai_smart_reports', 'Smart Reports', 'file-bar-chart', 'admin_panel:ai_smart_reports', 'dashboard.view'),
+       section='Insights', tone='pink'),
     _g('settings', 'Settings', 'settings',
        _i('company_settings', 'Company Profile', 'building-2', 'settings:company', 'settings.view', 'tenants:',
           'settings:home', search='logo address currency date format tin bin'),
@@ -169,22 +179,30 @@ ADMIN_NAV = (
           _i('scheduled_jobs', 'Scheduled Jobs', 'clock', 'settings:jobs', 'settings.view', 'settings:jobs',
              rbac='company_settings', search='cron scheduler'),
           _i('activity_logs', 'Activity Log', 'history', 'audit:activity_list', 'audit.view', 'audit:'),
-          _i('trash', 'Trash', 'trash-2', 'audit:trash_list', 'audit.view', 'audit:trash_', rbac='trash_bin'))),
+          _i('trash', 'Trash', 'trash-2', 'audit:trash_list', 'audit.view', 'audit:trash_', rbac='trash_bin')),
+       section='System', tone='slate'),
 )
 
 STAFF_NAV = (
-    _i('staff_home', 'Home', 'home', 'staff:home', AUTHENTICATED, search='dashboard'),
-    _i('staff_check_in', 'Check In / Out', 'clock', 'staff:check_in', AUTHENTICATED),
-    _i('staff_attendance', 'Attendance History', 'calendar-check', 'staff:attendance', AUTHENTICATED),
-    _i('staff_field_visit', 'Field Visit', 'map-pin', 'staff:field_visit', AUTHENTICATED),
-    _i('staff_tasks', 'My Tasks', 'check-square', 'staff:my_tasks', AUTHENTICATED, badge='pending_tasks'),
+    _i('staff_home', 'Home', 'house', 'staff:home', AUTHENTICATED, search='dashboard'),
+    _i('staff_check_in', 'Check In / Out', 'clock', 'staff:check_in', AUTHENTICATED, section='My day', tone='teal'),
+    _i('staff_attendance', 'Attendance History', 'calendar-check', 'staff:attendance', AUTHENTICATED,
+       section='My day', tone='violet'),
+    _i('staff_field_visit', 'Field Visit', 'map-pin', 'staff:field_visit', AUTHENTICATED, section='My day', tone='orange'),
+    _i('staff_tasks', 'My Tasks', 'check-square', 'staff:my_tasks', AUTHENTICATED, badge='pending_tasks',
+       section='My day', tone='indigo'),
     *(item for item in ADMIN_NAV if item.key == 'crm'),  # sales people and engineers work in the staff shell
-    _i('staff_projects', 'My Projects', 'briefcase', 'staff:my_projects', MY_PROJECTS, 'staff:my_project'),
-    _i('staff_leave', 'My Leaves', 'calendar-off', 'leave:staff_dashboard', 'leave.view', 'leave:staff_'),
-    _i('staff_expenses', 'Expenses', 'receipt', 'expense:staff_expense_list', 'expense.view', 'expense:staff_'),
-    _i('staff_payslips', 'My Payslips', 'file-text', 'payroll:my_payslips', AUTHENTICATED, search='salary'),
-    _i('staff_profile', 'My Profile', 'user', 'staff:profile', AUTHENTICATED),
-    _i('staff_security', 'Security', 'shield', 'accounts:security_settings', AUTHENTICATED, search='password mfa pin'),
+    _i('staff_projects', 'My Projects', 'folder-kanban', 'staff:my_projects', MY_PROJECTS, 'staff:my_project',
+       section='Work', tone='indigo'),
+    _i('staff_leave', 'My Leaves', 'calendar-off', 'leave:staff_dashboard', 'leave.view', 'leave:staff_',
+       section='Requests & pay', tone='pink'),
+    _i('staff_expenses', 'Expenses', 'receipt', 'expense:staff_expense_list', 'expense.view', 'expense:staff_',
+       section='Requests & pay', tone='amber'),
+    _i('staff_payslips', 'My Payslips', 'file-text', 'payroll:my_payslips', AUTHENTICATED, search='salary',
+       section='Requests & pay', tone='green'),
+    _i('staff_profile', 'My Profile', 'user', 'staff:profile', AUTHENTICATED, section='Account', tone='slate'),
+    _i('staff_security', 'Security', 'shield', 'accounts:security_settings', AUTHENTICATED, search='password mfa pin',
+       section='Account', tone='slate'),
 )
 
 # Filtered shortcuts that can be pinned but are not separate sidebar pages.
@@ -272,7 +290,7 @@ def build_navigation(user, shell='admin', view_name='', badges=None, pinned=()):
             'children': children,
             'active': item.key == current or any(child['active'] for child in children),
             'badge': (badges.get(item.badge) or 0) + sum(child['badge'] for child in children),
-            'search': item.search,
+            'search': item.search, 'section': item.section, 'tone': item.tone,
             'pinned': item.key in pinned,
             'pinnable': item.pinnable and shell == 'admin' and not item.children,
         }
@@ -296,7 +314,7 @@ def _visible_for(user, shell):
     from django.conf import settings
     from django.core.cache import cache
 
-    key = f'nav:v2:{shell}:{user.pk}:{getattr(user, "rbac_version", 0)}'
+    key = f'nav:v3:{shell}:{user.pk}:{getattr(user, "rbac_version", 0)}'
     items = cache.get(key)
     if items is None:
         items = visible_items(nav_for_shell(shell), user)

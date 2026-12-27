@@ -177,6 +177,27 @@ def sidebar_navigation(context, shell='admin'):
     return _navigation(request, shell)
 
 
+def _pages(items):
+    for item in items:
+        if item['url']:
+            yield item
+        yield from _pages(item['children'])
+
+
+@register.simple_tag(takes_context=True)
+def nav_links(context, *keys):
+    """Entries of the admin sidebar by key, in this order, without those the user may not open."""
+    pages = {page['key']: page for page in _pages(_navigation(context['request'], 'admin')['items'])}
+    return [pages[key] for key in keys if key in pages]
+
+
+@register.simple_tag(takes_context=True)
+def nav_url(context, key):
+    """Address of one sidebar entry, empty when the user may not open it."""
+    links = nav_links(context, key)
+    return links[0]['url'] if links else ''
+
+
 @register.filter
 def styled(field):
     """Render a bound form field with the design-system class and its error/help wiring."""

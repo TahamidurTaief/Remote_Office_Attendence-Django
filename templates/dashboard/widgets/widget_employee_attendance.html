@@ -1,20 +1,15 @@
 <c-card>
-  <div class="flex items-center justify-between mb-4" id="widget-employee-attendance">
+  <div class="flex items-center justify-between mb-4">
     <div class="flex items-center gap-2">
       <div class="p-2 rounded-lg bg-indigo-500/10 text-indigo-500">
         <i data-lucide="clock" class="w-5 h-5"></i>
       </div>
       <div>
         <h3 class="font-bold text-sm text-slate-800 dark:text-white">Attendance Control Centre</h3>
-        <p class="text-2xs text-slate-500">Manage sessions & sync status</p>
+        <p class="text-[11px] text-slate-500">Manage sessions & sync status</p>
       </div>
     </div>
-    <button hx-get="{% url 'dashboard' %}?widget=employee_attendance"
-            hx-target="#widget-employee-attendance"
-            hx-swap="outerHTML"
-            class="ft-tap p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
-      <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-    </button>
+    {% include "dashboard/partials/_refresh.html" with widget="employee_attendance" %}
   </div>
 
   <div class="space-y-4" x-data="{
@@ -53,10 +48,10 @@
     }
   }">
     <!-- Primary Info Card -->
-    <div class="relative overflow-hidden rounded-2xl border p-4 shadow-sm transition-all bg-gradient-to-br {% if active_session %}from-emerald-50 to-teal-50/50 border-emerald-200 dark:from-emerald-950/20 dark:to-teal-950/10 dark:border-emerald-800/30{% else %}from-slate-50 to-slate-100/50 border-slate-200 dark:from-slate-900 dark:to-slate-800/50 dark:border-slate-850{% endif %}">
+    <div class="relative overflow-hidden rounded-2xl border p-4 shadow-sm transition-all bg-gradient-to-br {% if active_session %}from-emerald-50 to-teal-50/50 border-emerald-200 dark:from-emerald-950/20 dark:to-teal-950/10 dark:border-emerald-800/30{% else %}from-slate-50 to-slate-100/50 border-slate-200 dark:from-slate-900 dark:to-slate-800/50 dark:border-slate-800{% endif %}">
       <div class="flex items-center justify-between gap-3">
         <div>
-          <span class="text-2xs font-bold uppercase tracking-wider text-slate-400">Current Status</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Current Status</span>
           <h4 class="text-lg font-bold mt-0.5 {% if active_session %}text-emerald-700 dark:text-emerald-400{% else %}text-slate-700 dark:text-slate-350{% endif %}">
             {% if active_session %}Checked In{% else %}Checked Out / Offline{% endif %}
           </h4>
@@ -87,20 +82,20 @@
       {% if active_session %}
       <div class="mt-4 flex items-center justify-between bg-white dark:bg-slate-900 border border-emerald-100 dark:border-emerald-900/30 rounded-xl px-4 py-2.5">
         <div>
-          <span class="text-3xs uppercase font-bold text-emerald-600 dark:text-emerald-400 block tracking-wider">Worked time today</span>
+          <span class="text-[11px] uppercase font-bold text-emerald-600 dark:text-emerald-400 block tracking-wider">Worked time today</span>
           <span class="font-mono text-base font-bold text-emerald-700 dark:text-emerald-400" x-text="formatElapsed()">00:00:00</span>
         </div>
-        <button id="checkout-btn-widget" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all inline-flex items-center gap-1">
+        <button id="checkout-btn-widget" class="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all inline-flex items-center gap-1">
           <i data-lucide="log-out" class="w-3.5 h-3.5"></i> Check Out
         </button>
       </div>
       {% else %}
-      <div class="mt-4 flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-850 rounded-xl px-4 py-2.5">
+      <div class="mt-4 flex items-center justify-between bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-xl px-4 py-2.5">
         <div>
-          <span class="text-3xs uppercase font-bold text-slate-500 block tracking-wider">Assigned Shift</span>
+          <span class="text-[11px] uppercase font-bold text-slate-500 block tracking-wider">Assigned Shift</span>
           <span class="text-xs font-bold text-slate-700 dark:text-slate-300">{{ shift_info }}</span>
         </div>
-        <a href="{% url 'staff:check_in' %}" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-xs transition-all inline-flex items-center gap-1">
+        <a href="{% url 'staff:check_in' %}" class="px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs rounded-xl shadow-sm transition-all inline-flex items-center gap-1">
           <i data-lucide="play" class="w-3.5 h-3.5"></i> Check In
         </a>
       </div>
@@ -109,30 +104,30 @@
 
     <!-- Quick Stats Grid -->
     <div class="grid grid-cols-3 gap-2 text-center">
-      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-850 bg-slate-50/50 dark:bg-slate-900/40">
-        <span class="text-3xs uppercase font-bold text-slate-400 block tracking-wider">Sessions</span>
+      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
+        <span class="text-[11px] uppercase font-bold text-slate-400 block tracking-wider">Sessions</span>
         <span class="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1 block">{{ today_sessions_count }}</span>
       </div>
-      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-850 bg-slate-50/50 dark:bg-slate-900/40">
-        <span class="text-3xs uppercase font-bold text-slate-400 block tracking-wider">Corrections</span>
+      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
+        <span class="text-[11px] uppercase font-bold text-slate-400 block tracking-wider">Corrections</span>
         <span class="text-sm font-bold text-slate-800 dark:text-slate-200 mt-1 block">{{ pending_correction_count }}</span>
       </div>
-      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-850 bg-slate-50/50 dark:bg-slate-900/40">
-        <span class="text-3xs uppercase font-bold text-slate-400 block tracking-wider">Unsynced Queue</span>
+      <div class="p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40">
+        <span class="text-[11px] uppercase font-bold text-slate-400 block tracking-wider">Unsynced Queue</span>
         <span class="text-sm font-bold text-indigo-600 dark:text-indigo-400 mt-1 block" x-text="pendingSyncCount">0</span>
       </div>
     </div>
 
     <!-- Today's Sessions and Daily Total Hours -->
     {% if today_sessions %}
-    <div class="border-t border-slate-100 dark:border-slate-850 pt-3">
+    <div class="border-t border-slate-100 dark:border-slate-800 pt-3">
       <div class="flex items-center justify-between mb-2">
-        <span class="text-2xs font-bold text-slate-400 uppercase tracking-wider block">Today's Sessions</span>
+        <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Today's Sessions</span>
         <span class="text-xs font-bold text-indigo-600 dark:text-indigo-400">Total: {{ today_total_hours|default:"0.00" }} hrs</span>
       </div>
       <div class="space-y-1.5">
         {% for s in today_sessions %}
-        <div class="flex items-center justify-between text-2xs p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-850">
+        <div class="flex items-center justify-between text-[11px] p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
           <div class="flex items-center gap-1.5">
             <span class="w-1.5 h-1.5 rounded-full {% if s.check_out_time %}bg-slate-400{% else %}bg-green-500 animate-pulse{% endif %}"></span>
             <span class="text-slate-600 dark:text-slate-400">In: {{ s.check_in_time|ft_time }}</span>
@@ -169,7 +164,7 @@
     {% endif %}
 
     <!-- Extra meta information -->
-    <div class="flex items-center justify-between text-2xs text-slate-500 border-t pt-3 border-slate-100 dark:border-slate-850">
+    <div class="flex items-center justify-between text-[11px] text-slate-500 border-t pt-3 border-slate-100 dark:border-slate-800">
       <span class="flex items-center gap-1">
         <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
         Next Holiday: 
@@ -181,11 +176,11 @@
 
     <!-- Recent Attendance History Section -->
     {% if recent_attendance %}
-    <div class="border-t border-slate-100 dark:border-slate-850 pt-3">
-      <span class="text-2xs font-bold text-slate-400 uppercase tracking-wider block mb-2">Recent Attendance Sessions</span>
+    <div class="border-t border-slate-100 dark:border-slate-800 pt-3">
+      <span class="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-2">Recent Attendance Sessions</span>
       <div class="space-y-1.5">
         {% for att in recent_attendance %}
-        <div class="flex items-center justify-between text-2xs p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-850">
+        <div class="flex items-center justify-between text-[11px] p-2 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-100 dark:border-slate-800">
           <div class="flex items-center gap-1.5">
             <span class="w-1.5 h-1.5 rounded-full {% if att.status == 'on_time' %}bg-green-500{% elif att.status == 'late' %}bg-amber-500{% else %}bg-slate-400{% endif %}"></span>
             <span class="font-medium text-slate-700 dark:text-slate-300">{{ att.date|date:"b d" }}</span>

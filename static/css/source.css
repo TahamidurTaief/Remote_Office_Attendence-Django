@@ -111,8 +111,8 @@ html:not(.dark) {
     --secondary-btn-hover-bg: rgba(24, 119, 242, 0.04);
 
     /* Layout Dimensions */
-    --sidebar-w: 248px;
-    --sidebar-w-collapsed: 52px;
+    --sidebar-w: 268px;
+    --sidebar-w-collapsed: 64px;
     --topbar-h: 56px;
 
     /* ── PART 1: NEW TOKENS ─────────────────────────────────────────────── */
@@ -351,32 +351,179 @@ html.dark {
         min-height: 100vh;
     }
 
-    /* ── Sidebar ─────────────────────────────────────────────────────────── */
+    /* ── Sidebar ───────────────────────────────────────────────────────────
+       html.ft-rail is the narrow version, set before the first paint (app-shell.html) and by sidebar.js.
+       Icons keep their place in both widths, so only the text moves. */
     .ft-sidebar {
         position: fixed;
-        top: 0;
-        left: 0;
-        height: 100vh;
+        inset: 0 auto 0 0;
         width: var(--sidebar-w);
-        background: var(--surface);
-        border-right: 1px solid var(--border);
         z-index: var(--z-sidebar);
         display: flex;
         flex-direction: column;
-        overflow: visible;
-        transition: width var(--transition-fast), background-color var(--transition-fast);
-        box-shadow: var(--shadow-sm);
+        overflow: hidden;
+        background: var(--surface);
+        border-right: 1px solid var(--border);
+    }
+    .ft-sidebar [hidden] { display: none !important; }
+
+    .ft-sidebar :focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+
+    .ft-side-head { position: relative; display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; height: var(--topbar-h); padding: 0 14px 0 18px; }
+    html.dark .ft-side-head img { height: 30px; padding: 4px 6px; border-radius: 6px; background: #fff; }  /* the logo file has a white ground */
+    .ft-side-button { align-items: center; justify-content: center; flex-shrink: 0; width: 36px; height: 36px; border-radius: 8px; color: var(--text-secondary); transition: background-color .12s, color .12s; }
+    .ft-side-button > :is(i, svg) { width: 18px; height: 18px; }
+    .ft-side-button:hover { background: var(--hover-overlay); color: var(--text); }
+    .ft-side-toggle { position: absolute; right: 13px; }
+    .ft-side-logout { display: flex; }
+    .ft-side-logout:hover { background: var(--danger-light); color: var(--danger); }
+
+    .ft-side-search { position: relative; flex-shrink: 0; height: 36px; margin: 0 8px 4px; border-radius: 8px; background: var(--surface-2); }
+    .ft-side-search > :is(i, svg) { position: absolute; left: 15px; top: 9px; width: 18px; height: 18px; color: var(--text-muted); pointer-events: none; }
+    .ft-side-search input { width: 100%; height: 100%; padding: 0 10px 0 44px; border: 0; border-radius: inherit; background: transparent; color: var(--text); font-size: 13px; }
+    .ft-side-search input:focus { box-shadow: inset 0 0 0 2px var(--primary); outline: 0; }
+    .ft-side-search input::placeholder { color: var(--text-muted); }
+    .ft-side-search button { position: absolute; inset: 0; border-radius: inherit; }
+
+    .ft-side-nav { flex: 1; min-height: 0; padding: 4px 8px 16px; overflow: hidden auto; overscroll-behavior: contain; }
+
+    .ft-nav-heading { position: relative; display: flex; align-items: flex-end; height: 34px; padding: 0 14px 6px; font-size: 12px; font-weight: 500; white-space: nowrap; color: var(--text-muted); }
+
+    .ft-nav-item, .ft-submenu-link { display: flex; align-items: center; width: 100%; min-width: 0; text-align: left; text-decoration: none; user-select: none; }
+    .ft-nav-item {
+        position: relative;
+        gap: 10px;
+        height: 38px;
+        margin-bottom: 1px;
+        padding: 0 10px 0 14px;
+        border-radius: 8px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--text);
+        transition: background-color .12s;
+    }
+    .ft-nav-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Each area keeps one colour, so it is found by eye before the label is read. */
+    .ft-nav-item .ft-icon { flex-shrink: 0; width: 20px; height: 20px; color: var(--tone); fill: currentColor; fill-opacity: .16; stroke-width: 1.75; }
+    .ft-sidebar [data-tone=blue] { --tone: #1877F2; }
+    .ft-sidebar [data-tone=orange] { --tone: #D9610C; }
+    .ft-sidebar [data-tone=violet] { --tone: #7A4FD8; }
+    .ft-sidebar [data-tone=teal] { --tone: #0A8577; }
+    .ft-sidebar [data-tone=indigo] { --tone: #4457D6; }
+    .ft-sidebar [data-tone=green] { --tone: #2B8E42; }
+    .ft-sidebar [data-tone=amber] { --tone: #B07400; }
+    .ft-sidebar [data-tone=pink] { --tone: #C03A92; }
+    .ft-sidebar [data-tone=slate] { --tone: #5B6B7F; }
+    html.dark .ft-sidebar [data-tone=blue] { --tone: #6CB0FF; }
+    html.dark .ft-sidebar [data-tone=orange] { --tone: #FF9F5A; }
+    html.dark .ft-sidebar [data-tone=violet] { --tone: #B79BFF; }
+    html.dark .ft-sidebar [data-tone=teal] { --tone: #4CCFBF; }
+    html.dark .ft-sidebar [data-tone=indigo] { --tone: #96A3FF; }
+    html.dark .ft-sidebar [data-tone=green] { --tone: #6FD389; }
+    html.dark .ft-sidebar [data-tone=amber] { --tone: #F2C04D; }
+    html.dark .ft-sidebar [data-tone=pink] { --tone: #F58CCB; }
+    html.dark .ft-sidebar [data-tone=slate] { --tone: #A9B6C6; }
+
+    .ft-submenu { min-height: 0; overflow: hidden; margin-left: 23px; padding-left: 9px; border-left: 1px solid var(--border); }
+    .ft-submenu .ft-submenu { margin-left: 15px; }
+    .ft-submenu-item { display: flex; align-items: center; height: 34px; border-radius: 6px; font-size: 13px; color: var(--text-secondary); transition: background-color .12s, color .12s; }
+    .ft-submenu-link { flex: 1; gap: 9px; height: 100%; padding: 0 8px; color: inherit; border-radius: inherit; }
+    .ft-submenu-item.ft-submenu-link { flex: none; height: 34px; }
+    .ft-submenu-link > :is(i, svg) { flex-shrink: 0; width: 16px; height: 16px; opacity: .75; }
+    .ft-flyout-title { display: none; }
+
+    .ft-nav-item:hover, .ft-submenu-item:hover { background: var(--hover-overlay); color: var(--text); }
+    .ft-nav-item:active, .ft-submenu-item:active { background: var(--press-overlay); }
+    .has-active { color: var(--text); font-weight: 600; }
+    .ft-nav-item.active, .ft-submenu-item.active { background: var(--primary-light); color: #1455B0; font-weight: 600; }
+    html.dark :is(.ft-nav-item, .ft-submenu-item).active { color: #A8D1FF; }
+
+    .ft-chevron { display: inline-flex; flex-shrink: 0; color: var(--text-muted); transition: transform .2s; }
+    .ft-badge-pill + .ft-chevron { margin-left: -4px; }
+    .ft-chevron > :is(i, svg) { width: 16px; height: 16px; }
+    .ft-group.is-open > button .ft-chevron { transform: rotate(180deg); }
+
+    .ft-badge-pill { flex-shrink: 0; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--surface-3); color: var(--text); font-size: 12px; font-weight: 600; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+    .active .ft-badge-pill { background: var(--primary); color: #fff; }
+    /* An open group shows the numbers on its pages. */
+    .ft-sidebar .ft-group.is-open > button .ft-badge-pill { display: none; }
+
+    .ft-pin-button { flex-shrink: 0; padding: 6px; margin-right: 2px; border-radius: 6px; color: var(--text-muted); opacity: 0; }
+    .ft-pin-button:hover { color: var(--primary); }
+    .ft-pin-button.is-pinned, .ft-pin-button:focus-visible, .ft-submenu-item:hover .ft-pin-button { opacity: 1; }
+    @media (hover: none) { .ft-pin-button { opacity: .6; } }
+    /* With a mouse the pin takes the place of the number, so long labels keep their room. */
+    @media (hover: hover) {
+        .ft-submenu-item { position: relative; }
+        .ft-pin-button:not(.is-pinned) { position: absolute; right: 2px; }
+        .ft-submenu-item[data-pinnable]:not([data-is-pinned]):is(:hover, :focus-within) .ft-badge-pill { opacity: 0; }
     }
 
-    .ft-sidebar.collapsed {
-        width: var(--sidebar-w-collapsed);
+    .ft-fold { display: grid; grid-template-rows: 0fr; visibility: hidden; }
+    .ft-group.is-open > .ft-fold, .is-filtering .ft-fold { grid-template-rows: 1fr; visibility: visible; }
+    .is-ready .ft-fold { transition: grid-template-rows .2s cubic-bezier(.2, 0, 0, 1), visibility .2s; }
+    .is-ready .is-filtering .ft-fold { transition: none; }
+
+    .ft-side-foot { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 8px 10px 8px 8px; border-top: 1px solid var(--border); }
+    .ft-side-user { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; height: 44px; padding: 0 8px; border-radius: 8px; }
+    .ft-side-user:hover { background: var(--hover-overlay); }
+    .ft-side-user .ft-side-wide { min-width: 0; line-height: 1.35; }
+    .ft-side-user :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+    .ft-side-user b { font-size: 13px; font-weight: 600; color: var(--text); }
+    .ft-side-user small { color: var(--text-muted); }
+    .ft-side-avatar { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 16px; background: var(--primary); color: #fff; font-size: 13px; font-weight: 600; }
+
+    .ft-side-tip { position: fixed; left: calc(var(--sidebar-w-collapsed) + 8px); top: 0; z-index: var(--z-tooltip); padding: 6px 10px; border-radius: 6px; background: #1C1E21; color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s; }
+    .ft-side-tip.is-on { opacity: 1; }
+    html.dark .ft-side-tip { background: #E4E6EB; color: #1C1E21; }
+
+    .ft-main {
+        margin-left: var(--sidebar-w);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        background: transparent;
     }
 
-    .ft-submenu {
-        margin: 2px var(--space-1) var(--space-1) var(--space-5);
-        padding-left: var(--space-2);
-        border-left: 1px solid var(--border);
+    @media (min-width: 1024px) {
+        .ft-sidebar.is-ready { transition: width .2s cubic-bezier(.2, 0, 0, 1); }
+        .is-ready :is(.ft-side-wide, .ft-nav-label, .ft-nav-heading span, .ft-side-search input) { transition: opacity .12s; }
+        .ft-rail .ft-main { margin-left: var(--sidebar-w-collapsed); }
+        .ft-rail .ft-sidebar { width: var(--sidebar-w-collapsed); }
+        .ft-rail .ft-sidebar :is(.ft-side-wide, .ft-nav-heading span, .ft-side-search input) { opacity: 0; pointer-events: none; }
+        .ft-rail .ft-nav-item > .ft-nav-label, .ft-rail [data-pinned-section] .ft-nav-label { opacity: 0; }
+        .ft-rail .ft-nav-item > .ft-chevron, .ft-rail .ft-side-logout, .ft-rail [data-pinned-section] .ft-pin-button { display: none; }
+        .ft-rail .ft-side-nav { overflow-x: hidden; }
+        .ft-rail .ft-nav-heading::after { content: ''; position: absolute; inset: 17px 12px auto; border-top: 1px solid var(--border); }
+        .ft-rail .has-active.ft-nav-item { background: var(--primary-light); }
+        /* The number becomes a dot on the icon. */
+        .ft-rail .ft-sidebar .ft-group > .ft-nav-item .ft-badge-pill, .ft-rail .ft-nav-item > .ft-badge-pill { display: block; position: absolute; left: 30px; top: 7px; min-width: 0; width: 8px; height: 8px; padding: 0; background: var(--danger); font-size: 0; box-shadow: 0 0 0 2px var(--surface); }
+
+        .ft-rail .ft-side-nav > .ft-group > .ft-fold { grid-template-rows: 0fr; visibility: hidden; }
+        .ft-rail .ft-side-nav > .ft-group.is-flyout > .ft-fold {
+            position: fixed;
+            top: var(--flyout-top, 48px);
+            left: calc(var(--sidebar-w-collapsed) + 6px);
+            z-index: var(--z-tooltip);
+            display: block;
+            visibility: visible;
+            width: 244px;
+            max-height: calc(100vh - 16px);
+            overflow-y: auto;
+            padding: 6px;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            box-shadow: 0 8px 28px rgba(15, 23, 42, .16);
+            transition: none;
+            animation: ft-flyout-in .12s ease-out;
+        }
+        .ft-rail .is-flyout .ft-fold .ft-fold { grid-template-rows: 1fr; visibility: visible; transition: none; }
+        .ft-rail .is-flyout > .ft-fold > .ft-submenu { margin: 0; padding: 0; border: 0; }
+        .ft-rail .is-flyout .ft-flyout-title { display: block; padding: 4px 8px 6px; font-size: 13px; font-weight: 600; color: var(--text); }
     }
+    @keyframes ft-flyout-in { from { opacity: 0; transform: translateX(-4px); } }
 
     /* Record lists: a table on wide screens, one card per row on phones. Same markup, so pages stay small. */
     /* A field changed in place: looks like text until it is used. */
@@ -450,237 +597,10 @@ html.dark {
     .ft-link { color: var(--primary); }
     .ft-link:hover { text-decoration: underline; }
     .ft-tab { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 12px; font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--text-muted); border-bottom: 2px solid transparent; }
-    .ft-tab[aria-current] { color: var(--primary); border-color: var(--primary); }
+    .ft-tab:is([aria-current], [aria-selected=true]) { color: var(--primary); border-color: var(--primary); }
     .ft-menu { position: absolute; right: 0; top: calc(100% + 4px); z-index: 40; min-width: 200px; padding: 4px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.16); }
     .ft-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; padding: 0 10px; font-size: 13px; text-align: left; color: var(--text); border-radius: 4px; }
     .ft-menu-item:hover, .ft-menu-item[aria-selected="true"] { background: var(--surface-2); }
-
-    .ft-submenu-link { @apply flex items-center gap-2 flex-1 min-w-0 h-full py-1.5 pl-2 no-underline select-none; color: inherit; }
-    .ft-submenu-link > :is(i, svg) { @apply w-3.5 h-3.5 shrink-0; opacity: 0.7; }
-
-    .ft-flyout-title { display: none; }
-
-    .ft-submenu.ft-flyout {
-        position: fixed;
-        top: var(--flyout-top, 48px);
-        left: calc(var(--sidebar-w-collapsed) + 4px);
-        width: 232px;
-        max-height: calc(100vh - 16px);
-        overflow-y: auto;
-        margin: 0;
-        padding: var(--space-2);
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-card);
-        box-shadow: var(--shadow-md);
-        z-index: var(--z-tooltip);
-    }
-
-    .ft-submenu.ft-flyout .ft-flyout-title {
-        display: block;
-        padding: 0 var(--space-2) var(--space-1);
-        font-size: 12px;
-        font-weight: 700;
-        color: var(--text-muted);
-    }
-
-    .ft-nav-item.has-active,
-    .ft-submenu-item.has-active { color: var(--text); font-weight: 600; }
-
-    .ft-sidebar [data-nav-item]:focus-visible,
-    .ft-pin-button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
-
-    .ft-pin-button {
-        padding: 4px;
-        margin-right: 4px;
-        border-radius: var(--radius-btn);
-        color: var(--text-muted);
-        opacity: 0;
-    }
-
-    .ft-pin-button.is-pinned,
-    .ft-pin-button:focus-visible,
-    .ft-submenu-item:hover .ft-pin-button { opacity: 1; }
-
-    @media (hover: none) { .ft-pin-button { opacity: 0.6; } }
-
-    .ft-main {
-        margin-left: var(--sidebar-w);
-        transition: margin-left var(--transition-fast);
-        min-height: 100vh;
-        display: flex;
-        flex-direction: column;
-        background: transparent;
-    }
-
-    .ft-main.sidebar-collapsed {
-        margin-left: var(--sidebar-w-collapsed);
-    }
-
-    /* ── Nav Items ───────────────────────────────────────────────────────── */
-    .ft-nav-item {
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-        height: 32px;
-        padding: 4px 8px;
-        margin: 1px var(--space-1);
-        border-radius: var(--radius-btn);
-        cursor: pointer;
-        text-decoration: none;
-        color: var(--text-secondary);
-        font-size: 12px; /* 12px per spec */
-        font-weight: 400;
-        white-space: nowrap !important;
-        overflow: hidden;
-        transition: background var(--transition-fast), color var(--transition-fast);
-        position: relative;
-    }
-
-    .ft-nav-item:hover {
-        background: var(--hover-overlay);
-        color: var(--text);
-    }
-
-    .ft-nav-item.active {
-        background: #1F2937 !important;
-        color: #FFFFFF !important;
-        font-weight: 600;
-    }
-
-    html.dark .ft-nav-item.active {
-        background: #4B5563 !important;
-        color: #FFFFFF !important;
-        font-weight: 600;
-    }
-
-    .ft-nav-item.active .ft-icon,
-    .ft-nav-item.active svg,
-    .ft-nav-item.active span,
-    .ft-nav-item.active i,
-    html.dark .ft-nav-item.active .ft-icon,
-    html.dark .ft-nav-item.active svg,
-    html.dark .ft-nav-item.active span,
-    html.dark .ft-nav-item.active i {
-        color: #FFFFFF !important;
-        stroke: #FFFFFF !important;
-    }
-
-    .ft-sidebar.collapsed .ft-nav-item {
-        margin: 2px auto;
-        padding: 0;
-        width: var(--space-8);
-        height: var(--space-8);
-        justify-content: center;
-        border-radius: var(--radius-card);
-    }
-
-    .ft-sidebar.collapsed .ft-nav-item.active {
-        background: #1F2937 !important;
-        color: #FFFFFF !important;
-    }
-
-    html.dark .ft-sidebar.collapsed .ft-nav-item.active {
-        background: #4B5563 !important;
-        color: #FFFFFF !important;
-    }
-
-    .ft-nav-item .ft-icon {
-        width: 20px;
-        height: 20px;
-        flex-shrink: 0;
-        stroke-width: 1.5px;
-    }
-
-    .ft-nav-item .ft-nav-label { font-size: 13px; font-weight: 600; text-align: left; }
-    .ft-nav-label {
-        flex: 1;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        transition: opacity var(--transition-fast);
-    }
-
-    /* ── Submenu Nav Items ────────────────────────────────────────────────── */
-    .ft-submenu-item {
-        width: 100%;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        height: 32px;
-        margin: 1px 0;
-        border-radius: var(--radius-btn);
-        cursor: pointer;
-        text-decoration: none;
-        color: var(--text-secondary);
-        font-size: 12px;
-        font-weight: 400;
-        white-space: nowrap !important;
-        overflow: hidden;
-        transition: background var(--transition-fast), color var(--transition-fast);
-        position: relative;
-    }
-
-    .ft-submenu-item:hover {
-        background: var(--hover-overlay);
-        color: var(--text);
-    }
-
-    .ft-submenu-item.active {
-        background: #1F2937 !important;
-        color: #FFFFFF !important;
-        font-weight: 600;
-    }
-
-    html.dark .ft-submenu-item.active {
-        background: #4B5563 !important;
-        color: #FFFFFF !important;
-        font-weight: 600;
-    }
-
-    .ft-submenu-item.active .ft-icon,
-    .ft-submenu-item.active svg,
-    .ft-submenu-item.active span,
-    .ft-submenu-item.active i,
-    .ft-submenu-item.active button,
-    html.dark .ft-submenu-item.active .ft-icon,
-    html.dark .ft-submenu-item.active svg,
-    html.dark .ft-submenu-item.active span,
-    html.dark .ft-submenu-item.active i,
-    html.dark .ft-submenu-item.active button {
-        color: #FFFFFF !important;
-        stroke: #FFFFFF !important;
-    }
-
-    .ft-group-header {
-        padding: var(--space-4) var(--space-4) var(--space-2);
-        font-size: var(--text-xs);
-        font-weight: 700;
-        letter-spacing: 0.06em;
-        text-transform: uppercase;
-        color: var(--text-muted);
-        white-space: nowrap;
-        overflow: hidden;
-        display: flex;
-        align-items: center;
-        gap: var(--space-2);
-    }
-
-    .ft-badge-pill {
-        min-width: 18px;
-        height: 18px;
-        padding: 0 var(--space-1);
-        background: var(--danger);
-        color: #FFFFFF;
-        font-size: var(--text-xs);
-        font-weight: 700;
-        border-radius: var(--radius-avatar);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        margin-left: auto;
-    }
 
     /* ── Sidebar Module Filter Transitions ── */
     .ft-module-enter {
@@ -1283,6 +1203,31 @@ html.dark {
         flex-shrink: 0;
     }
 
+    /* ── Dashboard ───────────────────────────────────────────────────────── */
+    .ft-dash { display: flex; flex-direction: column; gap: 16px; max-width: 80rem; margin: 0 auto; }
+    .ft-dash-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; }
+    .ft-dash-head h1 { font-size: 22px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em; color: var(--text); }
+    .ft-dash-head p { margin-top: 2px; font-size: 13px; color: var(--text-muted); }
+    .ft-segments { display: flex; padding: 3px; border-radius: 8px; background: var(--surface-3); }
+    .ft-segments a { display: flex; align-items: center; min-height: 30px; padding: 0 12px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--text-secondary); }
+    .ft-segments a:hover { color: var(--text); }
+    .ft-segments [aria-current] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+    .ft-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; }
+    .ft-shortcuts a { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 500; white-space: nowrap; color: var(--text); }
+    .ft-shortcuts :is(i, svg) { width: 16px; height: 16px; color: var(--primary); }
+    .ft-shortcuts a:hover, a.ft-kpi:hover, a:hover > .ft-kpi { border-color: var(--primary); }
+    .ft-dash .ft-kpi { height: 100%; padding: 16px; gap: 12px; transition: border-color .12s; }
+    .ft-dash section.mb-4 { margin-bottom: 0; }
+    @media (max-width: 767px) {
+        /* One row to swipe, so the figures stay on the first screen. */
+        .ft-shortcuts { flex-wrap: nowrap; margin: 0 -16px; padding: 0 16px; overflow-x: auto; scrollbar-width: none; }
+        .ft-shortcuts a, .ft-segments a { flex-shrink: 0; min-height: 44px; }
+        .ft-segments { width: 100%; }
+        .ft-segments a { flex: 1; justify-content: center; padding: 0 6px; }
+        .ft-dash-head h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }  /* already in the header bar */
+        .ft-dash .ft-kpi { padding: 12px; }
+    }
+
     /* ── Command Palette — floating: shadow-lg ──────────────────────────── */
     .ft-command-backdrop {
         position: fixed;
@@ -1688,22 +1633,27 @@ html.dark {
     }
 
     @media (max-width: 1023px) {
+        /* Closed it is also out of reach of the Tab key. */
         .ft-sidebar {
+            width: min(300px, 86vw);
             transform: translateX(-100%);
-            transition: transform var(--transition-fast), width var(--transition-fast);
+            visibility: hidden;
+            padding-bottom: env(safe-area-inset-bottom, 0px);
+            transition: transform .22s cubic-bezier(.2, 0, 0, 1), visibility 0s .22s;
         }
 
         .ft-sidebar.mobile-open {
-            transform: translateX(0);
+            transform: none;
+            visibility: visible;
+            transition-delay: 0s;
             z-index: calc(var(--z-dropdown) + 1);
             padding-top: env(safe-area-inset-top, 0px);
         }
 
-        .ft-sidebar .ft-nav-item,
-        .ft-sidebar .ft-submenu-item {
-            min-height: 44px;
-            height: 44px;
-        }
+        .ft-sidebar :is(.ft-nav-item, .ft-submenu-item, .ft-submenu-item.ft-submenu-link, .ft-side-button, .ft-side-search) { height: 44px; }
+        .ft-side-search > :is(i, svg) { top: 13px; }
+        .ft-side-button { width: 44px; }
+        .ft-pin-button { padding: 14px 12px; }
 
         .ft-main {
             margin-left: 0 !important;
@@ -1897,6 +1847,7 @@ html.dark {
 
 @media (prefers-reduced-motion: reduce) {
     .ft-enter { animation: none; }
+    .ft-sidebar, .ft-sidebar * { transition: none !important; animation: none !important; }
     #ft-progress.is-on { transition: none; }
 }
 

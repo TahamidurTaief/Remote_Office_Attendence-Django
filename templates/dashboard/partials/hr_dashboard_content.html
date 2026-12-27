@@ -1,24 +1,10 @@
-    <!-- Header -->
-    <div class="p-4 rounded-xl bg-gradient-to-r from-teal-500/10 via-teal-500/5 to-transparent border border-teal-500/10 flex items-center justify-between">
-      <div>
-        <h2 class="text-xl font-bold text-slate-800 dark:text-white">
-          Organization Workforce Overview
-        </h2>
-        <p class="text-xs text-slate-500 mt-1">Headcount metrics, lifecycle queues, and compliance alerts.</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <a href="{% url 'employees:master_list' %}" class="ft-btn ft-btn-primary ft-btn-sm">
-          Employees
-        </a>
-      </div>
-    </div>
-
+{% load ui_tags %}
     <!-- HR KPI Row -->
     <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
-      <c-kpi-widget title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">
+      {% nav_url 'employee_directory' as page %}<c-kpi-widget href="{{ page }}" title="Total Headcount" value="{{ total_employees }}" label="Active: {{ active_employees_count }}" icon="users" color="teal">
       </c-kpi-widget>
 
-      <c-kpi-widget title="Today Present" value="{{ today_attendance_count }}" label="Late: {{ today_late_count }}" icon="user-check" color="success">
+      {% nav_url 'live_attendance' as page %}<c-kpi-widget href="{{ page }}" title="Today Present" value="{{ today_attendance_count }}" label="Late: {{ today_late_count }}" icon="user-check" color="success">
       </c-kpi-widget>
 
       <c-kpi-widget title="Probation Staff" value="{{ probation_employees_count }}" label="Ending Soon" icon="clock" color="amber">
@@ -27,6 +13,8 @@
       <c-kpi-widget title="Doc Expiry Alerts" value="{{ expiring_documents|length }}" label="Next 30 Days" icon="file-warning" color="rose">
       </c-kpi-widget>
     </div>
+
+    {% include 'crm/_dashboard_row.html' %}
 
     <!-- Attendance Breakdown Charts -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
@@ -37,7 +25,7 @@
           </div>
           <div>
             <h3 class="font-bold text-sm text-slate-800 dark:text-white">Attendance Distribution</h3>
-            <p class="text-2xs text-slate-500">Breakdown of today's status groups</p>
+            <p class="text-[11px] text-slate-500">Breakdown of today's status groups</p>
           </div>
         </div>
         <div class="relative h-64 flex items-center justify-center">
@@ -52,7 +40,7 @@
           </div>
           <div>
             <h3 class="font-bold text-sm text-slate-800 dark:text-white">Daily Operational Requests</h3>
-            <p class="text-2xs text-slate-500">Corrections, overtime and forgot-checkouts</p>
+            <p class="text-[11px] text-slate-500">Corrections, overtime and forgot-checkouts</p>
           </div>
         </div>
         <div class="relative h-64 flex items-center justify-center">

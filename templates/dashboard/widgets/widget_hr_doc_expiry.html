@@ -9,12 +9,7 @@
         <p class="text-xs text-slate-500">Expiring in next 30 days</p>
       </div>
     </div>
-    <button hx-get="{% url 'dashboard' %}?widget=hr_doc_expiry"
-            hx-target="#widget-hr-doc-expiry"
-            hx-swap="outerHTML"
-            class="ft-tap p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-600 transition-colors">
-      <i data-lucide="rotate-cw" class="w-4 h-4"></i>
-    </button>
+    {% include "dashboard/partials/_refresh.html" with widget="hr_doc_expiry" %}
   </div>
 
   {% if expiring_documents %}
