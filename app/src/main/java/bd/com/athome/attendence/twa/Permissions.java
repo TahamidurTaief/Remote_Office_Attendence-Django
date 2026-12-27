@@ -92,8 +92,13 @@ final class Permissions {
         if (isGranted(NOTIFICATIONS)) {
             return;
         }
-        store.edit().putBoolean("notifications_explained", true).apply();
-        enqueue(() -> show(new AlertDialog.Builder(activity)
+        enqueue(() -> {
+            if (store.getBoolean("notifications_explained", false)) { // two pages opened before the first question was answered
+                next();
+                return;
+            }
+            store.edit().putBoolean("notifications_explained", true).apply(); // now, not while another question is still open
+            show(new AlertDialog.Builder(activity)
                 .setTitle(R.string.notifications_title)
                 .setMessage(R.string.notifications_reason)
                 .setPositiveButton(R.string.notifications_allow, (dialog, button) -> ask(NOTIFICATIONS, granted -> {
@@ -101,7 +106,8 @@ final class Permissions {
                         whenAllowed.run();
                     }
                 }))
-                .setNegativeButton(R.string.not_now, null)));
+                .setNegativeButton(R.string.not_now, null));
+        });
     }
 
     /** "granted", "ask", or "blocked" when Android does not ask any more. */

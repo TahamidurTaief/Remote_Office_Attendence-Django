@@ -116,3 +116,6 @@ client_secret*.json
 # Local test environment: virtualenv, PostgreSQL 16, scratch databases (see docs/CRM_RELEASE_NOTES.md)
 /.venv/
 /.devenv/
+
+# Pictures and logs of app/src/androidTest/server/ci.sh
+emulator-report/

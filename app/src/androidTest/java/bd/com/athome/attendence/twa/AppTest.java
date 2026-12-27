@@ -125,8 +125,13 @@ public class AppTest {
         until("location.pathname === '/staff/home/' && !!window.ftApp && document.readyState === 'complete'");
         assertEquals("an app session has no idle lock", "true", run("document.documentElement.outerHTML.includes('ftLockScreen(0')"));
 
+        // The home page asks for the location at once. One question at a time: the one about notifications waits for the answer.
+        assertNotNull("the question about the location", phone.wait(Until.findObject(DENY), WAIT));
+        BySelector reason = By.text(context.getString(R.string.notifications_title));
+        assertFalse(phone.hasObject(reason));
+        click(DENY);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            assertFalse("the reason comes before the question of Android", phone.hasObject(ALLOW));
+            assertNotNull("the reason comes before the question of Android", phone.wait(Until.findObject(reason), WAIT));
             click(By.text(Pattern.compile("(?i)" + context.getString(R.string.notifications_allow))));
             click(ALLOW);
         }
@@ -136,9 +141,7 @@ public class AppTest {
     @Test
     public void b_refusedForGoodOffersTheSettings() throws Exception {
         open("/staff/check-in/");
-        click(DENY); // the location, asked by the page itself
-        run("navigator.geolocation.getCurrentPosition(() => {}, () => {})");
-        click(DENY);
+        click(DENY); // the location for the second time, see a_
         click(OPEN_SETTINGS);
         assertTrue(phone.wait(Until.hasObject(By.pkg("com.android.settings").depth(0)), WAIT));
         allow("ACCESS_COARSE_LOCATION");
