@@ -1,0 +1,12 @@
+/* Only in the Android app (templates/partials/native_app.html): it should feel like an app, not like a website. */
+.ft-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+/* What people type, and what they copy: messages, numbers, codes, addresses. */
+.ft-app :is(input, textarea, select, [contenteditable]:not([contenteditable="false"]), .select-text, .select-all, .ft-selectable, .font-mono, code, pre,
+            a[href^="tel:"], a[href^="mailto:"]) { -webkit-user-select: text; user-select: text; }
+
+.ft-app img { -webkit-user-drag: none; }
+
+/* The big play sign over a camera picture that has not started yet. */
+.ft-app video::-webkit-media-controls-start-playback-button,
+.ft-app video::-webkit-media-controls-overlay-play-button { display: none !important; -webkit-appearance: none; }

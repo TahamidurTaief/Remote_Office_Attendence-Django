@@ -90,21 +90,23 @@
         <line x1="12" y1="20" x2="12.01" y2="20"></line>
       </svg>
     </div>
-    <h1>Internet Connection Nei</h1>
-    <p>Network pawa jacche na. Wi-Fi ba mobile data check kore abar try korun.</p>
+    <h1 id="title">Internet Connection Nei</h1>
+    <p id="text">Network pawa jacche na. Wi-Fi ba mobile data check kore abar try korun.</p>
     <button class="btn" id="retryBtn" type="button">Retry</button>
-    <p class="hint">Connection back ashle page auto-reload hobe.</p>
+    <p class="hint" id="hint">Connection back ashle page auto-reload hobe.</p>
   </div>
   <script>
     (function () {
       var params = new URLSearchParams(window.location.search);
-      var targetUrl = params.get('url') || 'https://trackme.signtechlimited.com/staff/home/';
+      if (params.get('kind') === 'server') {
+        document.title = 'Server problem';
+        document.getElementById('title').textContent = 'Server problem, try again';
+        document.getElementById('text').textContent = 'Your internet works, but our server did not answer properly. Wait a moment and try again.';
+        document.getElementById('retryBtn').textContent = 'Try again';
+        document.getElementById('hint').hidden = true;
+      }
       document.getElementById('retryBtn').addEventListener('click', function () {
-        if (window.AndroidApp && typeof window.AndroidApp.retryLastUrl === 'function') {
-          window.AndroidApp.retryLastUrl();
-        } else {
-          window.location = targetUrl;
-        }
+        window.AndroidApp.retryLastUrl();
       });
     })();
   </script>

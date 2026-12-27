@@ -1,5 +1,6 @@
 import json
 import hashlib
+import re
 from urllib.parse import urlparse
 from django.conf import settings
 from django.db import transaction, IntegrityError
@@ -230,18 +231,12 @@ def notification_feed(request):
 
     results = []
     for n in batch:
-        if n.notif_type == 'missing':
-            msg_lower = (n.message or '').lower()
-            redirect_url = '/attendance/forgot-checkout/' if 'correction' in msg_lower else '/staff/check-in/'
-        else:
-            redirect_url = n.target_url
-
         item_payload = {
             'id': n.id,
             'type': n.notif_type,
             'title': n.title,
             'message': n.message or n.title,
-            'redirect_url': _safe_internal_redirect(redirect_url),
+            'redirect_url': _safe_internal_redirect(n.open_url),
         }
         if n.notif_type == 'missing':
             item_payload['snooze_url'] = '/attendance/reminders/snooze/'
@@ -409,3 +404,22 @@ def push_subscription(request):
     })
     response['Cache-Control'] = 'no-store, no-cache, must-revalidate, private'
     return response
+
+
+@login_required
+@require_POST
+def app_push_token(request):
+    """The Android app says where its notifications go. Only a session of the app may do that, and only for its own phone."""
+    from apps.accounts.models import AppDevice, UserSession
+    from . import app_push
+    token = request.POST.get('token', '').strip()
+    if not re.fullmatch(r'[A-Za-z0-9_:.\-]{20,1000}', token):
+        return JsonResponse({'error': 'Invalid token'}, status=400)
+    session = UserSession.objects.filter(user=request.user, session_key=request.session.session_key, kind=UserSession.APP, is_active=True).first()
+    if session is None or session.app_device_id is None:
+        return JsonResponse({'error': 'Only the app can do this'}, status=403)
+    with transaction.atomic():
+        AppDevice.objects.filter(push_token=token).exclude(pk=session.app_device_id).update(push_token='')
+        saved = AppDevice.objects.filter(pk=session.app_device_id, is_active=True).update(push_token=token)
+    # The app shows news itself unless Firebase does.
+    return _feed({'active': bool(saved and app_push.account())})

@@ -80,7 +80,13 @@ class CustomUser(AbstractBaseUser, PermissionsMixin):
             # An object loaded before a change of rights must not put the old version back.
             self.rbac_version = (type(self)._base_manager.filter(pk=self.pk).values_list('rbac_version', flat=True).first()
                                  or self.rbac_version)
+        fields = kwargs.get('update_fields')
+        # Django keeps the typed password until it is saved. Renewing the hash at sign-in does not count as a change.
+        new_password = bool(self.pk) and not self._state.adding and self._password is not None and (fields is None or 'password' in fields)
         super().save(*args, **kwargs)
+        if new_password or not self.is_active:
+            from .sessions import end_all
+            end_all(self)
 
     def __str__(self):
         return self.email or self.phone or "No Identifier"
@@ -174,7 +180,29 @@ class UserLoginActivity(models.Model):
         return f"{user_str} - {self.status} at {self.timestamp.strftime('%Y-%m-%d %H:%M:%S')}"
 
 
+class AppDevice(models.Model):
+    """A phone with the Android app that somebody signed in on. See apps/accounts/sessions.py."""
+    user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='app_devices')
+    token_hash = models.CharField(max_length=64, unique=True, help_text='SHA-256 of the secret the app keeps on the phone.')
+    name = models.CharField(max_length=255, blank=True)
+    push_token = models.TextField(blank=True, help_text='Address for notifications at Firebase. Empty after signing out.')
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'app_device'
+        indexes = [models.Index(fields=['user', 'is_active'], name='app_device_user')]
+
+    def __str__(self):
+        return f"App of user {self.user_id} ({'active' if self.is_active else 'signed out'})"
+
+
 class UserSession(models.Model):
+    WEB, APP = 'web', 'app'
+    KINDS = [(WEB, 'Browser'), (APP, 'Android app')]
+    kind = models.CharField(max_length=3, choices=KINDS, default=WEB)
+    app_device = models.ForeignKey(AppDevice, on_delete=models.SET_NULL, null=True, blank=True, related_name='sessions')
     user = models.ForeignKey(CustomUser, on_delete=models.CASCADE, related_name='sessions')
     device_id = models.CharField(max_length=255, db_index=True)
     session_key = models.CharField(max_length=255, null=True, blank=True, db_index=True)

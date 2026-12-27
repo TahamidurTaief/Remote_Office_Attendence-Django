@@ -33,6 +33,14 @@ def private_key():
     return getattr(settings, 'WEB_PUSH_PRIVATE_KEY', '') or os.getenv('WEB_PUSH_PRIVATE_KEY', '')
 
 
+def never_left(problem):
+    """True when a requests ConnectionError happened before the message was handed over."""
+    import requests
+    from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
+    reason = getattr(problem.args[0] if problem.args else None, 'reason', None)
+    return isinstance(problem, requests.exceptions.ConnectTimeout) or isinstance(reason, (NewConnectionError, ConnectTimeoutError))
+
+
 def push(subscription, payload_data, ttl=86400, timeout=10):
     """Sends one message. True when the push service took it, False when there is nobody to send it to.
 
@@ -40,7 +48,6 @@ def push(subscription, payload_data, ttl=86400, timeout=10):
     other error through: then nobody knows.
     """
     import requests
-    from urllib3.exceptions import ConnectTimeoutError, NewConnectionError
     from .outbox import GiveUp, NotSent
     key = private_key()
     if not key or not subscription or not subscription.is_active or not subscription.endpoint:
@@ -59,8 +66,7 @@ def push(subscription, payload_data, ttl=86400, timeout=10):
         if status is None:  # keys that cannot be used
             raise GiveUp from problem
     except requests.exceptions.ConnectionError as problem:
-        reason = getattr(problem.args[0] if problem.args else None, 'reason', None)
-        if isinstance(problem, requests.exceptions.ConnectTimeout) or isinstance(reason, (NewConnectionError, ConnectTimeoutError)):
+        if never_left(problem):
             raise NotSent from problem
         raise
     except requests.exceptions.RequestException:

@@ -153,6 +153,8 @@ CRM_INBOUND_ORIGINS = _parse_comma_separated(os.getenv('CRM_INBOUND_ORIGINS')) o
 WEB_PUSH_PUBLIC_KEY = os.getenv('WEB_PUSH_PUBLIC_KEY', '')
 WEB_PUSH_PRIVATE_KEY = os.getenv('WEB_PUSH_PRIVATE_KEY', '')
 WEB_PUSH_SUBJECT = os.getenv('WEB_PUSH_SUBJECT', 'mailto:admin@fieldtrack.com')
+# Notifications in the Android app: the Firebase service account, as JSON on one line or as base64 of the file.
+FCM_SERVICE_ACCOUNT = os.getenv('FCM_SERVICE_ACCOUNT', '')
 
 
 # ── APPLICATION DEFINITION ───────────────────────────────────────────────────

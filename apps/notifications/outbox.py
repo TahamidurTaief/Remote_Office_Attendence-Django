@@ -59,6 +59,19 @@ def enqueue_pushes(notifications):
         enqueue_many([
             OutboxMessage(kind='web_push', payload={'notification': row.pk}, unique_key=f'push:{row.pk}') for row in notifications
             if row.pk and row.notif_type in ALLOWED_PUSH_NOTIFICATION_TYPES and row.actor_id != row.recipient_id])
+    _enqueue_app_pushes(notifications)
+
+
+def _enqueue_app_pushes(notifications):
+    from apps.accounts.models import AppDevice
+    from .app_push import CHANNELS, account
+    rows = [row for row in notifications if row.pk and row.notif_type in CHANNELS and row.actor_id != row.recipient_id]
+    if rows and account():
+        devices = AppDevice.objects.filter(user_id__in={row.recipient_id for row in rows}, is_active=True).exclude(push_token='')
+        phones = dict(devices.values_list('user_id', 'pk'))
+        enqueue_many([
+            OutboxMessage(kind='app_push', payload={'notification': row.pk, 'device': phones[row.recipient_id]}, unique_key=f'app-push:{row.pk}')
+            for row in rows if row.recipient_id in phones])
 
 
 def ring():
@@ -201,6 +214,20 @@ def _web_push_device(payload):
         push(device, notification_payload(row))
 
 
+def _app_push(payload):
+    from apps.accounts.models import AppDevice
+    from . import app_push
+    from .models import Notification
+    try:
+        row = Notification.objects.filter(pk=payload['notification']).first()
+        device = AppDevice.objects.filter(pk=payload['device'], is_active=True, user__is_active=True).exclude(push_token='').first()
+    except Exception as problem:
+        raise NotSent from problem
+    # Signed out, or somebody else signed in on this phone meanwhile: not theirs to see. Read in the open app: no news any more.
+    if row is not None and device is not None and device.user_id == row.recipient_id and not row.is_read:
+        app_push.push(device, row)
+
+
 def _announcement(payload):
     from apps.announcements.services import deliver
     deliver(payload)
@@ -211,7 +238,7 @@ def _announcement_email(payload):
     deliver_email(payload)
 
 
-HANDLERS = {'email': _email, 'web_push': _web_push, 'web_push_device': _web_push_device,
+HANDLERS = {'email': _email, 'web_push': _web_push, 'web_push_device': _web_push_device, 'app_push': _app_push,
             'announcement': _announcement, 'announcement_email': _announcement_email}
 
 

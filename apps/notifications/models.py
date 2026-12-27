@@ -102,6 +102,13 @@ class Notification(models.Model):
             return reverse('staff:my_tasks')
         return reverse('notifications:list')
 
+    @property
+    def open_url(self):
+        """Where a toast or a notification on the phone leads: a check-out reminder goes straight to the check-out."""
+        if self.notif_type == 'missing':
+            return '/attendance/forgot-checkout/' if 'correction' in (self.message or '').lower() else '/staff/check-in/'
+        return self.target_url
+
 
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.contenttypes.fields import GenericForeignKey

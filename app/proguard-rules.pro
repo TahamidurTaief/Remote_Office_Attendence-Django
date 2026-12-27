@@ -1,5 +1,5 @@
-# Keep WebView JavaScript interface methods
--keepclassmembers class bd.com.athome.attendence.twa.MainActivity$WebAppInterface {
+# Pages call these methods by name
+-keepclassmembers class bd.com.athome.attendence.twa.AppBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keepattributes JavascriptInterface

@@ -75,6 +75,10 @@ EXCLUDED_MODELS: dict[str, dict[str, str]] = {
         "category": "otps_and_tokens",
         "reason": "One-time passwords and reset tokens are transient security secrets.",
     },
+    "accounts.AppDevice": {
+        "category": "security_credentials",
+        "reason": "Secrets of signed-in phones and their notification addresses belong to this installation.",
+    },
     "accounts.TrustedDevice": {
         "category": "security_credentials",
         "reason": "Device trust hashes are environment-specific security tokens.",
@@ -181,6 +185,7 @@ _SENSITIVE_AUDIT_OBJECT_TYPES = frozenset({
     "PasswordResetOTP",
     "UserSession",
     "TrustedDevice",
+    "AppDevice",
     "AISetting",
     "WebPushSubscription",
 })
