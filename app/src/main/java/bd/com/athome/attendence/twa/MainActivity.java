@@ -92,7 +92,7 @@ public class MainActivity extends AppCompatActivity {
 
     private long lastBackPress;
     private boolean askingPage;
-    private boolean forgetHistory;
+    private String forgetUpTo; // the page that Back left for Home
 
     private String lastRedirectUrl = "";
     private int redirectCount;
@@ -277,11 +277,21 @@ public class MainActivity extends AppCompatActivity {
         public void onPageFinished(WebView view, String url) {
             firstPageLoaded = true;
             refresh.setRefreshing(false);
-            if (forgetHistory) {
-                forgetHistory = false;
+            forgetHistory(view, url);
+            CookieManager.getInstance().flush();
+        }
+
+        @Override
+        public void onPageCommitVisible(WebView view, String url) { // earlier than finished, but only from Android 6
+            forgetHistory(view, url);
+        }
+
+        /** Android can report the page that is being left once more; clearing then would keep it, and Home would lead back to it. */
+        private void forgetHistory(WebView view, String url) {
+            if (forgetUpTo != null && !forgetUpTo.equals(url)) {
+                forgetUpTo = null;
                 view.clearHistory();
             }
-            CookieManager.getInstance().flush();
         }
 
         @Override
@@ -395,7 +405,7 @@ public class MainActivity extends AppCompatActivity {
             }
             boolean homeFailed = AppUrls.isProblemPage(url) && home.equals(lastFailedUrl);
             if (!atHome && !homeFailed && !home.equals(url)) {
-                forgetHistory = true;
+                forgetUpTo = url;
                 webView.loadUrl(home);
                 return;
             }

@@ -40,7 +40,6 @@ import androidx.test.uiautomator.UiObject2;
 import androidx.test.uiautomator.Until;
 
 import org.json.JSONArray;
-import org.junit.After;
 import org.junit.Before;
 import org.junit.FixMethodOrder;
 import org.junit.Rule;
@@ -87,6 +86,18 @@ public class AppTest {
                 // the failure itself matters more
             }
         }
+
+        @Override
+        protected void finished(Description test) { // here and not in @After, or the picture would show the phone without the app
+            if (scenario != null) {
+                scenario.close();
+            }
+            try {
+                phone.executeShellCommand("cmd statusbar collapse"); // or it would cover the next test
+            } catch (Exception e) {
+                throw new AssertionError(e);
+            }
+        }
     };
 
     @Before
@@ -94,14 +105,6 @@ public class AppTest {
         phone.wakeUp();
         phone.executeShellCommand("settings put secure show_ime_with_hard_keyboard 1");
         phone.executeShellCommand("wm dismiss-keyguard");
-    }
-
-    @After
-    public void close() throws Exception {
-        if (scenario != null) {
-            scenario.close();
-        }
-        phone.executeShellCommand("cmd statusbar collapse"); // or it would cover the next test
     }
 
     // ── The story ───────────────────────────────────────────────────────
@@ -349,8 +352,19 @@ public class AppTest {
 
     /** With a finger: the camera only opens after a real touch. */
     private void tap(String selector) throws Exception {
-        String box = run("(() => { const part = [...document.querySelectorAll('" + selector + "')].find((one) => one.offsetWidth > 0); part.scrollIntoView({block: 'nearest'});"
-                + "const box = part.getBoundingClientRect(); return [(box.left + box.width / 2) * devicePixelRatio, (box.top + box.height / 2) * devicePixelRatio] })()");
+        String find = "[...document.querySelectorAll('" + selector + "')].find((one) => one.offsetWidth > 0)";
+        until("!!" + find);
+        run(find + ".scrollIntoView({block: 'nearest'})");
+        String place = "(() => { const part = " + find + "; if (!part) return null; const box = part.getBoundingClientRect(), x = box.left + box.width / 2, y = box.top + box.height / 2,"
+                + "top = document.elementFromPoint(x, y); return top && (part.contains(top) || top.contains(part)) ? [x * devicePixelRatio, y * devicePixelRatio] : null })()";
+        String box = null, before;
+        long end = SystemClock.uptimeMillis() + WAIT;
+        do { // pages scroll smoothly: a finger waits until the button stands still, and cannot press what is covered
+            assertTrue("never still and free to press: " + selector, SystemClock.uptimeMillis() < end);
+            before = box;
+            SystemClock.sleep(200);
+            box = run(place);
+        } while (box == null || "null".equals(box) || !box.equals(before));
         JSONArray point = new JSONArray(box);
         int[] corner = new int[2];
         instrumentation.runOnMainSync(() -> web().getLocationOnScreen(corner));
